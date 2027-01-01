@@ -322,6 +322,63 @@ impl OpenClawAgentsDefaults {
     }
 }
 
+/// OpenClaw `tools` 策略（`openclaw.json` 的 `tools` 键）：
+/// `profile`（minimal/coding/messaging/full）、`allow[]`、`deny[]`，其余未知字段原样保留。
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct OpenClawToolsConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub allow: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub deny: Vec<String>,
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl OpenClawToolsConfig {
+    /// 从 openclaw.json 的 `tools` 读取（不存在/解析失败返回空）。
+    pub fn from_openclaw_json() -> Self {
+        let Some(h) = home() else { return Self::default() };
+        let p = h.join(".openclaw").join("openclaw.json");
+        let Ok(text) = std::fs::read_to_string(&p) else {
+            return Self::default();
+        };
+        let Ok(root) = serde_json::from_str::<serde_json::Value>(&text) else {
+            return Self::default();
+        };
+        let Some(tools) = root.get("tools").cloned() else {
+            return Self::default();
+        };
+        serde_json::from_value(tools).unwrap_or_default()
+    }
+
+    /// 写回 `tools` 到 openclaw.json（保留其余字段与格式）。
+    pub fn save_to_openclaw_json(&self) -> Result<(), String> {
+        let h = home().ok_or("无法定位 HOME")?;
+        let p = h.join(".openclaw").join("openclaw.json");
+        let mut root: serde_json::Value = if p.exists() {
+            let t = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
+            serde_json::from_str(&t).unwrap_or(serde_json::json!({}))
+        } else {
+            serde_json::json!({})
+        };
+        let obj = root.as_object_mut().ok_or("openclaw.json 根必须是对象")?;
+        obj.insert(
+            "tools".into(),
+            serde_json::to_value(self).map_err(|e| e.to_string())?,
+        );
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let tmp = p.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
+
 /// 是否已有 `agents.defaults`（用于 UI 提示）。
 pub fn openclaw_agents_defaults_exists() -> bool {
     let Some(h) = home() else { return false };
@@ -455,5 +512,29 @@ mod tests {
         let back: OpenClawAgentsDefaults = serde_json::from_value(v).unwrap();
         assert_eq!(back.model.as_ref().unwrap().primary, "x");
         assert_eq!(back.timeout_seconds, Some(60));
+    }
+
+    #[test]
+    fn openclaw_tools_config_preserves_unknown_and_roundtrips() {
+        // 未知字段保留 + 序列化往返（空 allow/deny 不写出）。
+        let mut extra = serde_json::Map::new();
+        extra.insert("alsoAllow".into(), serde_json::json!(["exec"]));
+        let t = OpenClawToolsConfig {
+            profile: Some("coding".into()),
+            allow: vec!["read".into(), "write".into()],
+            deny: vec!["browser".into()],
+            extra,
+        };
+        let v = serde_json::to_value(&t).unwrap();
+        assert_eq!(v["profile"], "coding");
+        assert_eq!(v["alsoAllow"][0], "exec");
+        let back: OpenClawToolsConfig = serde_json::from_value(v).unwrap();
+        assert_eq!(back.profile.as_deref(), Some("coding"));
+        assert_eq!(back.allow, vec!["read", "write"]);
+        assert_eq!(back.deny, vec!["browser"]);
+        assert!(back.extra.contains_key("alsoAllow"));
+        // 空配置不写出 allow/deny。
+        let empty = serde_json::to_value(OpenClawToolsConfig::default()).unwrap();
+        assert!(empty.get("allow").is_none() && empty.get("deny").is_none());
     }
 }

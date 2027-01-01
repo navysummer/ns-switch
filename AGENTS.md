@@ -761,3 +761,9 @@
     - MCP 页头新增「导入本机 MCP」按钮；`render_mcp_discover_dialog`（宽 560、搜索框、可勾选列表、来源工具与传输类型、取消/导入所选）；Esc 关闭接入。
     - 单测 `discover_unmanaged_lists_servers_from_other_tools`（排除已存在、同名合并 Codex+Gemini、换当前工具发现 Claude 的 a）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **343 通过/0 失败**。
+
+- 2026-12-31（续85）：**OpenClaw `tools` 策略结构化编辑**（对比 cc-switch `openclaw/ToolsPanel.tsx`）。
+  - `toolconfig::OpenClawToolsConfig`（`profile: Option<String>` + `allow: Vec<String>` + `deny: Vec<String>` + `#[serde(flatten)] extra` 保留未知字段如 `alsoAllow`；`from_openclaw_json` 读 `openclaw.json` 的 `tools` 键、`save_to_openclaw_json` 原子写回并保留其余字段；空 allow/deny 不写出）。
+  - 工具配置页「代理默认值」旁新增「工具策略」按钮；`render_openclaw_tools_editor` 浮层（Profile 五档 pill：默认/Minimal/Coding/Messaging/Full、Allow/Deny 逗号分隔输入框、状态行、取消/保存）；Esc 关闭。
+  - 单测 `openclaw_tools_config_preserves_unknown_and_roundtrips`。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **344 通过/0 失败**。

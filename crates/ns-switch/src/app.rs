@@ -637,6 +637,16 @@ pub struct SwitchApp {
     pub(crate) oc_defaults_inputs: crate::toolconfig::OpenClawDefaultsInputs,
     /// agents.defaults 保存状态文本。
     pub(crate) oc_defaults_status: String,
+    /// OpenClaw `tools` 策略编辑器是否打开。
+    pub(crate) openclaw_tools_open: bool,
+    /// 当前 tools 配置（保留未知字段）。
+    pub(crate) oc_tools: crate::toolconfig::OpenClawToolsConfig,
+    /// profile 选择（空 = 不设置）。
+    pub(crate) oc_tools_profile: String,
+    /// allow/deny 输入框（逗号分隔）。
+    pub(crate) oc_tools_allow: Option<gpui::Entity<crate::text_field::TextField>>,
+    pub(crate) oc_tools_deny: Option<gpui::Entity<crate::text_field::TextField>>,
+    pub(crate) oc_tools_status: String,
     /// 首次运行欢迎页是否显示。
     pub(crate) welcome_visible: bool,
     /// 更新说明（WhatsNew）浮层是否显示。
@@ -809,6 +819,12 @@ impl SwitchApp {
             oc_defaults: Default::default(),
             oc_defaults_inputs: crate::toolconfig::OpenClawDefaultsInputs::new(cx),
             oc_defaults_status: String::new(),
+            openclaw_tools_open: false,
+            oc_tools: Default::default(),
+            oc_tools_profile: String::new(),
+            oc_tools_allow: Some(cx.new(|cx| crate::text_field::TextField::new("allow（逗号分隔）", cx))),
+            oc_tools_deny: Some(cx.new(|cx| crate::text_field::TextField::new("deny（逗号分隔）", cx))),
+            oc_tools_status: String::new(),
             welcome_visible,
             whats_new_visible,
             deeplink_pending: None,
@@ -4379,6 +4395,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.mcp.sync_targets_open = None;
         } else if self.mcp.dialog_open {
             self.mcp.dialog_open = false;
+        } else if self.openclaw_tools_open {
+            self.openclaw_tools_open = false;
         } else if self.mcp.discover_open {
             self.mcp.discover_open = false;
         } else if self.mcp.scope_open {
@@ -5867,10 +5885,17 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         ),
                     )
                     .child(
+                        widgets::ghost_button("oc-tools-open", "工具策略").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.open_openclaw_tools(cx);
+                            }),
+                        ),
+                    )
+                    .child(
                         div()
                             .text_size(px(10.))
                             .text_color(theme::text_faint())
-                            .child("agents.defaults · 主模型/工作区/超时/并发"),
+                            .child("agents.defaults · 主模型/工作区/超时/并发 · tools 策略"),
                     ),
             )
             .child(
@@ -6418,6 +6443,176 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             }
         }
         cx.notify();
+    }
+
+    /// 打开 OpenClaw `tools` 策略编辑器。
+    fn open_openclaw_tools(&mut self, cx: &mut Context<Self>) {
+        let t = crate::toolconfig::OpenClawToolsConfig::from_openclaw_json();
+        self.oc_tools_profile = t.profile.clone().unwrap_or_default();
+        let allow = t.allow.join(", ");
+        let deny = t.deny.join(", ");
+        if let Some(e) = self.oc_tools_allow.as_ref() {
+            e.update(cx, |f, _| f.set_text(&allow));
+        }
+        if let Some(e) = self.oc_tools_deny.as_ref() {
+            e.update(cx, |f, _| f.set_text(&deny));
+        }
+        self.oc_tools = t;
+        self.oc_tools_status = String::new();
+        self.openclaw_tools_open = true;
+        cx.notify();
+    }
+
+    /// 保存 OpenClaw `tools` 策略。
+    fn save_openclaw_tools(&mut self, cx: &mut Context<Self>) {
+        let text = |e: &Option<gpui::Entity<crate::text_field::TextField>>| {
+            e.as_ref()
+                .map(|x| x.read(cx).text().trim().to_string())
+                .unwrap_or_default()
+        };
+        let split = |s: String| -> Vec<String> {
+            s.split(',')
+                .map(|x| x.trim().to_string())
+                .filter(|x| !x.is_empty())
+                .collect()
+        };
+        let mut t = self.oc_tools.clone();
+        t.profile = if self.oc_tools_profile.is_empty() {
+            None
+        } else {
+            Some(self.oc_tools_profile.clone())
+        };
+        t.allow = split(text(&self.oc_tools_allow));
+        t.deny = split(text(&self.oc_tools_deny));
+        match t.save_to_openclaw_json() {
+            Ok(()) => {
+                self.oc_tools_status = "已保存 tools 策略".into();
+                self.status = "已保存 OpenClaw tools 策略".into();
+                self.status_tone = StatusTone::Success;
+                self.oc_tools = t;
+                self.openclaw_tools_open = false;
+            }
+            Err(e) => {
+                self.oc_tools_status = format!("保存失败: {e}");
+                self.status_tone = StatusTone::Error;
+            }
+        }
+        cx.notify();
+    }
+
+    /// 渲染 OpenClaw `tools` 策略编辑器浮层。
+    fn render_openclaw_tools_editor(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if !self.openclaw_tools_open {
+            return div().into_any_element();
+        }
+        let profiles: [(&str, &str); 5] = [
+            ("", "默认"),
+            ("minimal", "Minimal"),
+            ("coding", "Coding"),
+            ("messaging", "Messaging"),
+            ("full", "Full"),
+        ];
+        div()
+            .id("oc-tools-editor")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(520.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(20.))
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child("OpenClaw 工具策略（tools）"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .child("配置工具 profile 与 allow / deny 名单（逗号分隔）；其余 tools 字段原样保留。"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(widgets::section_label("Profile"))
+                            .children(profiles.into_iter().enumerate().map(|(idx, (value, label))| {
+                                let selected = self.oc_tools_profile == value;
+                                let value = value.to_string();
+                                widgets::ghost_button(
+                                    gpui::ElementId::from(("oc-tools-profile", idx)),
+                                    label,
+                                )
+                                .when(selected, |b| {
+                                    b.bg(theme::accent_a(0.18))
+                                        .border_1()
+                                        .border_color(theme::accent_a(0.5))
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.oc_tools_profile = value.clone();
+                                    cx.notify();
+                                }))
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(widgets::section_label("Allow"))
+                            .when_some(self.oc_tools_allow.clone(), |d, e| d.child(e)),
+                    )
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(widgets::section_label("Deny"))
+                            .when_some(self.oc_tools_deny.clone(), |d, e| d.child(e)),
+                    )
+                    .child(
+                        div()
+                            .min_h(px(20.))
+                            .text_size(px(11.5))
+                            .text_color(theme::text_dim())
+                            .child(self.oc_tools_status.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                widgets::ghost_button("oc-tools-cancel", "取消").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.openclaw_tools_open = false;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::primary_button("oc-tools-save", "保存").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.save_openclaw_tools(cx);
+                                    }),
+                                ),
+                            ),
+                    ),
+            )
+            .into_any_element()
     }
 
     /// 渲染 OpenClaw `agents.defaults` 结构化编辑器浮层。
@@ -15722,6 +15917,11 @@ impl Render for SwitchApp {
             })
             .child(if self.openclaw_defaults_open {
                 self.render_openclaw_defaults_editor(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.openclaw_tools_open {
+                self.render_openclaw_tools_editor(cx)
             } else {
                 div().into_any_element()
             })
