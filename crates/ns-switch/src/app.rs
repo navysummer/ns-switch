@@ -523,6 +523,8 @@ pub struct SwitchApp {
     /// WSL 内的工具探测结果（仅 Windows 有值；其他平台为空）。
     pub(crate) wsl_tools: Vec<ns_tools::ToolInstall>,
     pub(crate) tools_scanning: bool,
+    /// 「安装命令」对话框是否打开。
+    pub(crate) install_cmds_open: bool,
     /// 工具安装/卸载结果消息。
     pub(crate) tool_msg: String,
     /// 待确认卸载的工具（卸载为不可逆操作，先确认）。
@@ -759,6 +761,7 @@ impl SwitchApp {
             tools_result: Vec::new(),
             wsl_tools: Vec::new(),
             tools_scanning: false,
+            install_cmds_open: false,
             tool_msg: String::new(),
             tool_uninstall_pending: None,
             project_name: cx.new(|cx| crate::text_field::TextField::new("项目名…", cx)),
@@ -4395,6 +4398,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.mcp.sync_targets_open = None;
         } else if self.mcp.dialog_open {
             self.mcp.dialog_open = false;
+        } else if self.install_cmds_open {
+            self.install_cmds_open = false;
         } else if self.openclaw_tools_open {
             self.openclaw_tools_open = false;
         } else if self.mcp.discover_open {
@@ -4888,6 +4893,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             ),
                     )
                     .children([
+                        widgets::ghost_button(("tools-install-cmds", 0usize), "安装命令")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.install_cmds_open = true;
+                                cx.notify();
+                            })),
                         widgets::ghost_button(("tools-scan", 0usize), "扫描").on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.scan_tools(cx);
@@ -5777,6 +5787,168 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     /// 渲染工具配置页：OpenClaw 工作区指令 + Hermes 记忆。
+    /// 渲染「安装命令」对话框（手动安装/卸载 CLI 命令，便于复制）。
+    fn render_install_cmds_dialog(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if !self.install_cmds_open {
+            return div().into_any_element();
+        }
+        let tools: [ns_tools::Tool; 5] = [
+            ns_tools::Tool::ClaudeCode,
+            ns_tools::Tool::Codex,
+            ns_tools::Tool::Gemini,
+            ns_tools::Tool::Grok,
+            ns_tools::Tool::Copilot,
+        ];
+        div()
+            .id("install-cmds-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(620.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(20.))
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child("安装命令"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .child("自动安装失败时，可在终端手动执行以下命令（需 Node.js / npm）。"),
+                    )
+                    .child(
+                        div()
+                            .id("install-cmds-list")
+                            .max_h(px(360.))
+                            .overflow_y_scroll()
+                            .flex_col()
+                            .gap(px(8.))
+                            .children(tools.into_iter().enumerate().map(|(idx, t)| {
+                                let install = t.install_command().to_string();
+                                let uninstall = t.uninstall_command().to_string();
+                                let install_copy = install.clone();
+                                div()
+                                    .id(("install-cmds-row", idx))
+                                    .p(px(10.))
+                                    .rounded(px(8.))
+                                    .bg(theme::panel_a(0.4))
+                                    .border_1()
+                                    .border_color(theme::stroke_a(0.1))
+                                    .flex_col()
+                                    .gap(px(6.))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(theme::text())
+                                            .child(t.name().to_string()),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .px(px(8.))
+                                                    .py(px(4.))
+                                                    .rounded(px(6.))
+                                                    .bg(theme::alpha(0x000000, 0.25))
+                                                    .text_size(px(11.5))
+                                                    .font_family("Menlo")
+                                                    .text_color(theme::text_dim())
+                                                    .child(install),
+                                            )
+                                            .child(
+                                                widgets::ghost_button(
+                                                    ("install-cmds-copy", idx),
+                                                    "复制",
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    cx.write_to_clipboard(
+                                                        gpui::ClipboardItem::new_string(
+                                                            install_copy.clone(),
+                                                        ),
+                                                    );
+                                                    this.tool_msg = format!(
+                                                        "已复制安装命令：{}",
+                                                        install_copy
+                                                    );
+                                                    cx.notify();
+                                                })),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .px(px(8.))
+                                                    .py(px(4.))
+                                                    .rounded(px(6.))
+                                                    .bg(theme::alpha(0x000000, 0.25))
+                                                    .text_size(px(11.5))
+                                                    .font_family("Menlo")
+                                                    .text_color(theme::text_faint())
+                                                    .child(uninstall.clone()),
+                                            )
+                                            .child(
+                                                widgets::ghost_button(
+                                                    ("install-cmds-copy-u", idx),
+                                                    "复制卸载",
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    cx.write_to_clipboard(
+                                                        gpui::ClipboardItem::new_string(
+                                                            uninstall.clone(),
+                                                        ),
+                                                    );
+                                                    this.tool_msg = format!(
+                                                        "已复制卸载命令：{}",
+                                                        uninstall
+                                                    );
+                                                    cx.notify();
+                                                })),
+                                            ),
+                                    )
+                                    .into_any_element()
+                            })),
+                    )
+                    .child(
+                        div().flex().justify_end().child(
+                            widgets::ghost_button("install-cmds-close", "关闭").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.install_cmds_open = false;
+                                    cx.notify();
+                                }),
+                            ),
+                        ),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn render_toolconfig_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let files = crate::toolconfig::files();
         div()
@@ -15922,6 +16094,11 @@ impl Render for SwitchApp {
             })
             .child(if self.openclaw_tools_open {
                 self.render_openclaw_tools_editor(cx)
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.install_cmds_open {
+                self.render_install_cmds_dialog(cx)
             } else {
                 div().into_any_element()
             })

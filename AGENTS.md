@@ -767,3 +767,6 @@
   - 工具配置页「代理默认值」旁新增「工具策略」按钮；`render_openclaw_tools_editor` 浮层（Profile 五档 pill：默认/Minimal/Coding/Messaging/Full、Allow/Deny 逗号分隔输入框、状态行、取消/保存）；Esc 关闭。
   - 单测 `openclaw_tools_config_preserves_unknown_and_roundtrips`。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **344 通过/0 失败**。
+
+- 2026-12-31（续86）：**工具页「安装命令」对话框**（对比 cc-switch `apps/InstallCommandsDialog.tsx`）。
+  - 工具管理页头新增「安装命令」按钮，打开 `render_install_cmds_dialog`（宽 620）：列出 Claude Code / Codex / Gemini / Grok / Copilot 五工具，每项显示安装命令（`ns_tools::Tool::install_command`）与卸载命令（`uninstall_command`），各带「复制」/「复制卸载」按钮（写剪贴板 + 状态栏反馈「已复制…」）；Esc/关闭按钮关闭。
