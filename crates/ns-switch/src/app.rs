@@ -534,6 +534,8 @@ pub struct SwitchApp {
     /// 自动更新检查结果（None = 未检查）。
 
     pub(crate) update_status: Option<Result<String, String>>,
+    /// 自动更新提示弹窗待安装版本（右下角提示；同版本「稍后」后不再弹）。
+    pub(crate) update_prompt_version: Option<String>,
     /// 云同步配置输入。
     pub(crate) sync_url: gpui::Entity<crate::text_field::TextField>,
     pub(crate) sync_user: gpui::Entity<crate::text_field::TextField>,
@@ -785,6 +787,7 @@ impl SwitchApp {
             tool_uninstall_pending: None,
             project_name: cx.new(|cx| crate::text_field::TextField::new("项目名…", cx)),
             update_status: None,
+            update_prompt_version: None,
             sync_url: cx.new(|cx| crate::text_field::TextField::new("WebDAV URL…", cx)),
             sync_user: cx.new(|cx| crate::text_field::TextField::new("用户名…", cx)),
             sync_pass: cx.new(|cx| crate::text_field::TextField::new("密码…", cx)),
@@ -958,8 +961,16 @@ impl SwitchApp {
                     this.update(cx, |this, cx| {
                         if this.update_status.is_none() {
                             this.update_status = Some(Ok(format!("发现新版本 {v}")));
-                            cx.notify();
                         }
+                        let dismissed = this
+                            .store
+                            .read()
+                            .map(|s| s.config().settings.dismissed_update_version.clone())
+                            .unwrap_or_default();
+                        if dismissed != v {
+                            this.update_prompt_version = Some(v.clone());
+                        }
+                        cx.notify();
                     })
                     .ok();
                 }
@@ -4669,6 +4680,123 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     /// 首次运行欢迎页（全屏遮罩 + 引导卡片）。
+    /// 渲染自动更新提示（右下角卡片，对齐 cc-switch `AutoUpdatePrompt`）。
+    fn render_update_prompt(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let Some(version) = self.update_prompt_version.clone() else {
+            return div().into_any_element();
+        };
+        let routing_in_use: Vec<&str> = [Tool::Claude, Tool::Codex, Tool::Gemini, Tool::GrokBuild]
+            .into_iter()
+            .filter(|t| self.routing.is_running(*t))
+            .map(|t| t.label())
+            .collect();
+        let installing = self
+            .update_status
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .map(|s| s.starts_with("正在下载"))
+            .unwrap_or(false);
+        div()
+            .id("update-prompt")
+            .absolute()
+            .right(px(20.))
+            .bottom(px(44.))
+            .w(px(320.))
+            .rounded(px(14.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke_a(0.3))
+            .shadow_lg()
+            .p(px(16.))
+            .flex_col()
+            .gap(px(10.))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme::text())
+                    .child(format!("发现新版本 v{version}")),
+            )
+            .when(!routing_in_use.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(theme::danger())
+                        .child(format!(
+                            "本地路由正在使用中（{}），安装并重启会中断经路由的请求。",
+                            routing_in_use.join(" / ")
+                        )),
+                )
+            })
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme::text_faint())
+                    .child(if installing {
+                        "正在下载并安装…".to_string()
+                    } else {
+                        "后台已发现新版本，安装后需重启应用生效。".to_string()
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        widgets::ghost_button("update-prompt-later", "稍后").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                if let Some(v) = this.update_prompt_version.take() {
+                                    let _ = this
+                                        .store
+                                        .write()
+                                        .expect("store lock")
+                                        .set_dismissed_update_version(&v);
+                                }
+                                cx.notify();
+                            }),
+                        ),
+                    )
+                    .child(
+                        widgets::primary_button(
+                            "update-prompt-install",
+                            if installing { "安装中…" } else { "下载并安装" },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let busy = this
+                                .update_status
+                                .as_ref()
+                                .and_then(|r| r.as_ref().ok())
+                                .map(|s| s.starts_with("正在下载"))
+                                .unwrap_or(false);
+                            if busy {
+                                return;
+                            }
+                            let Some(tag) = this.update_prompt_version.clone() else {
+                                return;
+                            };
+                            this.update_status =
+                                Some(Ok(format!("正在下载 {tag} …")));
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                let r = crate::update::download_and_install(&tag);
+                                this.update(cx, |this, cx| {
+                                    this.update_status = Some(match r {
+                                        Ok(m) => Ok(m),
+                                        Err(e) => Err(e),
+                                    });
+                                    this.update_prompt_version = None;
+                                    cx.notify();
+                                })
+                                .ok();
+                            })
+                            .detach();
+                        })),
+                    ),
+            )
+            .into_any_element()
+    }
+
     fn render_welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = ns_ui::theme::active_palette();
         div()
@@ -16856,6 +16984,14 @@ impl Render for SwitchApp {
             })
             .child(if self.install_cmds_open {
                 self.render_install_cmds_dialog(cx)
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.update_prompt_version.is_some()
+                && !self.welcome_visible
+                && !self.whats_new_visible
+            {
+                self.render_update_prompt(cx)
             } else {
                 div().into_any_element()
             })

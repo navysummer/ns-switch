@@ -809,3 +809,8 @@
   - 接线：`SwitchApp::new` 初始化日志并记录启动；`apply_switch` 成功/失败记录 info/error；启动配置冲突扫描记录 warn。
   - 设置 → 关于分区新增「诊断日志」卡片：启用开关（写 store + 立即 `logging::configure`）+ 日志级别五档（error/warn/info/debug/trace）pill 选择。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **356 通过/0 失败**。
+
+- 2026-12-31（续93）：**自动更新提示弹窗**（对比 cc-switch `AutoUpdatePrompt.tsx`）。
+  - `ns-store`：`Settings.dismissed_update_version`（记录「稍后」的版本）+ `Store::set_dismissed_update_version`。
+  - `SwitchApp` 新增 `update_prompt_version`；后台定期检查更新发现新版本且未被「稍后」时写入；`render_update_prompt` 右下角提示卡片（`right 20 / bottom 44 / w 320`）：版本标题、本地路由使用中警告（列出运行中的路由工具，安装会中断请求）、安装状态文案、「稍后」（持久化版本并关闭）、「下载并安装」（复用 `update::download_and_install`，安装中防重复点击）；欢迎页/更新说明显示时不弹出；根渲染接入。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **356 通过/0 失败**。

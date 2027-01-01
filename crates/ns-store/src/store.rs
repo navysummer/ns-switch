@@ -244,6 +244,8 @@ pub struct Settings {
     /// 诊断日志开关与级别（error/warn/info/debug/trace）。
     pub log_enabled: bool,
     pub log_level: String,
+    /// 自动更新提示中已选择「稍后」的版本（同版本不再弹）。
+    pub dismissed_update_version: String,
 }
 
 impl Settings {
@@ -376,6 +378,7 @@ impl Default for Settings {
             codex_quota_protection: CodexQuotaProtection::default(),
             log_enabled: true,
             log_level: "info".into(),
+            dismissed_update_version: String::new(),
         }
     }
 }
@@ -1156,6 +1159,12 @@ impl Store {
     pub fn set_log_config(&mut self, enabled: bool, level: &str) -> Result<()> {
         self.config.settings.log_enabled = enabled;
         self.config.settings.log_level = level.to_string();
+        self.save()
+    }
+
+    /// 记录自动更新提示中已选择「稍后」的版本。
+    pub fn set_dismissed_update_version(&mut self, version: &str) -> Result<()> {
+        self.config.settings.dismissed_update_version = version.to_string();
         self.save()
     }
 
