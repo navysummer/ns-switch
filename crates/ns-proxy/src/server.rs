@@ -87,6 +87,10 @@ pub struct ProxyConfig {
     pub privacy: Option<Arc<ns_store::PrivacyFilterConfig>>,
     /// 请求优化器配置（Thinking 优化 / Cache 注入）。
     pub optimizer: Option<Arc<ns_store::OptimizerConfig>>,
+    /// Codex 官方额度保护配置。
+    pub quota_protection: Option<Arc<ns_store::CodexQuotaProtection>>,
+    /// 额度保护读数（按账号共享）。
+    pub quota_store: Arc<crate::quota::QuotaStore>,
 }
 impl ProxyConfig {
     pub fn new(upstream: Upstream) -> Self {
@@ -107,6 +111,8 @@ impl ProxyConfig {
             failover_enabled: true,
             privacy: None,
             optimizer: None,
+            quota_protection: None,
+            quota_store: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
         }
     }
 
@@ -119,6 +125,12 @@ impl ProxyConfig {
     /// 配置请求优化器。
     pub fn with_optimizer(mut self, cfg: ns_store::OptimizerConfig) -> Self {
         self.optimizer = Some(Arc::new(cfg));
+        self
+    }
+
+    /// 配置 Codex 官方额度保护。
+    pub fn with_quota_protection(mut self, cfg: ns_store::CodexQuotaProtection) -> Self {
+        self.quota_protection = Some(Arc::new(cfg));
         self
     }
 
@@ -312,6 +324,27 @@ pub async fn handle(
             continue;
         }
         let upstream = config.upstreams[i].clone();
+        // Codex 官方额度保护：达到阈值时暂停新的官方请求（第三方模型不受影响）。
+        if let Some(qp) = &config.quota_protection {
+            if crate::quota::is_codex_official(&upstream.provider, &upstream.base_url) {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs() as i64)
+                    .unwrap_or(0);
+                if let Some(reason) =
+                    crate::quota::blocked(&config.quota_store, &upstream.api_key, qp, now)
+                {
+                    record_log(
+                        &config,
+                        &upstream.provider,
+                        requested_model.as_deref(),
+                        StatusCode::FORBIDDEN.as_u16(),
+                        started.elapsed(),
+                    );
+                    return Ok(err_response(StatusCode::FORBIDDEN, &reason));
+                }
+            }
+        }
         // 上行：Anthropic 入站按上游格式转换；否则原样（已脱敏则用改写后的 JSON）。
         let outbound = if inbound_anthropic {
             let mut parsed = parsed_body.clone().unwrap_or(Value::Null);
@@ -343,6 +376,23 @@ pub async fn handle(
         {
             Ok(resp) => {
                 let status = resp.status();
+                // Codex 官方额度保护：记录响应头中的 5h/周窗口用量读数。
+                if crate::quota::is_codex_official(&upstream.provider, &upstream.base_url) {
+                    let headers: Vec<(String, String)> = resp
+                        .headers()
+                        .iter()
+                        .filter_map(|(k, v)| {
+                            v.to_str()
+                                .ok()
+                                .map(|v| (k.as_str().to_string(), v.to_string()))
+                        })
+                        .collect();
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs() as i64)
+                        .unwrap_or(0);
+                    crate::quota::observe(&config.quota_store, &upstream.api_key, &headers, now);
+                }
                 // 流式请求：上游若返回 SSE，逐行转换分块为 Anthropic SSE 帧。
                 let is_sse = resp
                     .headers()

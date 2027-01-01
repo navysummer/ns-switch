@@ -154,6 +154,42 @@ impl Default for OptimizerConfig {
     }
 }
 
+/// Codex 官方额度保护（对齐 cc-switch `CodexQuotaProtection`）：
+/// 依据官方响应头记录的 5h/周窗口用量，达到阈值后暂停新的官方请求（403），
+/// 第三方模型不受影响。阈值范围 1..=99。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CodexQuotaProtection {
+    pub enabled: bool,
+    #[serde(rename = "fiveHourThreshold")]
+    pub five_hour_threshold: u32,
+    #[serde(rename = "weeklyThreshold")]
+    pub weekly_threshold: u32,
+}
+
+impl Default for CodexQuotaProtection {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            five_hour_threshold: 95,
+            weekly_threshold: 98,
+        }
+    }
+}
+
+impl CodexQuotaProtection {
+    /// 校验阈值范围（1..=99）；非法返回错误说明。
+    pub fn validate(&self) -> Result<(), String> {
+        if !(1..=99).contains(&self.five_hour_threshold) {
+            return Err("5 小时阈值需在 1-99 之间".into());
+        }
+        if !(1..=99).contains(&self.weekly_threshold) {
+            return Err("周阈值需在 1-99 之间".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -203,6 +239,8 @@ pub struct Settings {
     pub privacy_filter: crate::privacy::PrivacyFilterConfig,
     /// 请求优化器（Thinking 优化 + Cache 断点注入）。
     pub optimizer: OptimizerConfig,
+    /// Codex 官方额度保护。
+    pub codex_quota_protection: CodexQuotaProtection,
 }
 
 impl Settings {
@@ -332,6 +370,7 @@ impl Default for Settings {
             disabled_apps: Vec::new(),
             privacy_filter: crate::privacy::PrivacyFilterConfig::default(),
             optimizer: OptimizerConfig::default(),
+            codex_quota_protection: CodexQuotaProtection::default(),
         }
     }
 }
@@ -1095,6 +1134,17 @@ impl Store {
     /// 读取请求优化器配置。
     pub fn optimizer(&self) -> &OptimizerConfig {
         &self.config.settings.optimizer
+    }
+
+    /// 设置 Codex 官方额度保护（保存）。
+    pub fn set_codex_quota_protection(&mut self, cfg: CodexQuotaProtection) -> Result<()> {
+        self.config.settings.codex_quota_protection = cfg;
+        self.save()
+    }
+
+    /// 读取 Codex 官方额度保护配置。
+    pub fn codex_quota_protection(&self) -> &CodexQuotaProtection {
+        &self.config.settings.codex_quota_protection
     }
 
     /// 设置自定义模型定价（保存）。
@@ -2381,5 +2431,24 @@ mod app_toggle_tests {
         let v = serde_json::to_value(&cfg).unwrap();
         let back: OptimizerConfig = serde_json::from_value(v).unwrap();
         assert!(back.enabled && !back.thinking_optimizer && back.cache_injection);
+    }
+
+    #[test]
+    fn codex_quota_protection_defaults_validation_and_serde() {
+        let d = CodexQuotaProtection::default();
+        assert!(d.enabled && d.five_hour_threshold == 95 && d.weekly_threshold == 98);
+        assert!(d.validate().is_ok());
+        let bad = CodexQuotaProtection { enabled: true, five_hour_threshold: 0, weekly_threshold: 98 };
+        assert!(bad.validate().is_err());
+        let bad2 = CodexQuotaProtection { enabled: true, five_hour_threshold: 95, weekly_threshold: 100 };
+        assert!(bad2.validate().is_err());
+        // 兼容 cc-switch 驼峰字段名。
+        let back: CodexQuotaProtection = serde_json::from_str(
+            r#"{"enabled":false,"fiveHourThreshold":90,"weeklyThreshold":97}"#,
+        )
+        .unwrap();
+        assert!(!back.enabled && back.five_hour_threshold == 90 && back.weekly_threshold == 97);
+        let out = serde_json::to_value(&back).unwrap();
+        assert!(out.get("fiveHourThreshold").is_some());
     }
 }

@@ -788,3 +788,10 @@
   - 新增 `crates/ns-switch/src/ip_diag.rs`：`ExitSample{source,ip,latency_ms,error}`、`IpLocation{ip,country,region,city,isp,org,asn}`、`IpReport`；`diagnose(proxy_url)` 经 curl 子进程（`-sS --max-time 8 -L`，可 `-x` 指定代理）采样 `ipv4.icanhazip.com` 与 `api.ipify.org` 并校验 IPv4，再用 `ipwho.is` 解析归属地（`parse_location`）；2 单测（ipwho 解析、IPv4 校验）。
   - 设置 → 网络分区新增「出口 IP 诊断」卡片（位于隐私过滤卡片前）：路由切换（已保存代理 / 自定义代理）+ 自定义 URL 输入 + 「诊断」按钮（后台 `cx.spawn` 执行）+ 采样结果（来源/IP/延迟或失败原因）+ 归属地行（IP · 国家/地区/城市 · ISP · ASN）；状态色按成功/失败。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **352 通过/0 失败**。
+
+- 2026-12-31（续90）：**Codex 官方额度保护**（对比 cc-switch `CodexQuotaProtectionSettings.tsx` + `proxy/codex_quota_protection.rs` 精简版）。
+  - `ns-store`：新增 `CodexQuotaProtection { enabled(默认 true), five_hour_threshold(95), weekly_threshold(98) }`（serde 字段名对齐 cc-switch 驼峰 `fiveHourThreshold`/`weeklyThreshold`）+ `validate()`（1..=99）+ `Settings.codex_quota_protection` + `Store::set_codex_quota_protection`/`codex_quota_protection()`；单测 `codex_quota_protection_defaults_validation_and_serde`。
+  - `ns-proxy`：新增 `quota.rs` —— `observe(store, key, headers, now)` 解析 `x-codex-primary/secondary-used-percent`、`-reset-at`、`-window-minutes`（300→5h / 10080→周，同窗口取更高读数）按 api_key 记录；`blocked(store, key, cfg, now)` 在读数 300 秒内且窗口未重置时，5h/周用量 ≥ 阈值返回拦截原因；`is_codex_official(provider, base_url)`（含 codex / chatgpt.com / api.openai.com）；2 单测（观察/拦截/过期/窗口重置/关闭开关/周阈值、官方判定）。
+  - `ProxyConfig` 新增 `quota_protection` + `with_quota_protection` + `quota_store`（跨请求共享）；`handle` 选上游后对 Codex 官方检查 `blocked` → 403 JSON（记录请求日志），响应到达时 `observe` 响应头；`routing::ensure_running_with` 新增 `quota_protection` 参数并接线。
+  - 设置 → 应用配置新增「Codex 官方额度保护」卡片：总开关 + 5 小时阈值 / 周阈值 ± 步进（1-99，保存校验）；`SwitchApp::update_quota_protection` 统一更新。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **355 通过/0 失败**。

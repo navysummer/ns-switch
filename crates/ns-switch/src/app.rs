@@ -8626,6 +8626,18 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     /// 应用配置分区：每个工具的配置目录与关键能力概览。
+    /// 更新 Codex 官方额度保护配置（校验 + 保存）。
+    fn update_quota_protection<F: FnOnce(&mut ns_store::CodexQuotaProtection)>(
+        &mut self,
+        f: F,
+    ) -> Result<(), String> {
+        let mut s = self.store.write().expect("store lock");
+        let mut cfg = s.codex_quota_protection().clone();
+        f(&mut cfg);
+        cfg.validate()?;
+        s.set_codex_quota_protection(cfg).map_err(|e| e.to_string())
+    }
+
     fn render_settings_appconfig(&self, cx: &mut Context<Self>) -> impl IntoElement {
 
         div()
@@ -8807,6 +8819,210 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             ),
                     )
             }))
+            .child({
+                let cfg = self
+                    .store
+                    .read()
+                    .map(|s| s.codex_quota_protection().clone())
+                    .unwrap_or_default();
+                div()
+                    .flex_col()
+                    .gap(px(8.))
+                    .pt(px(8.))
+                    .child(widgets::section_label("Codex 官方额度保护"))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(16.))
+                            .px(px(16.))
+                            .py(px(12.))
+                            .min_h(px(28.))
+                            .rounded(px(10.))
+                            .bg(theme::surface())
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(theme::text())
+                                            .child("启用官方额度保护"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(theme::text_faint())
+                                            .child("依据官方响应头记录的 5h/周窗口用量，达到阈值后暂停新的官方请求（第三方模型不受影响）"),
+                                    ),
+                            )
+                            .child(
+                                widgets::ghost_button(
+                                    "quota-protect-toggle",
+                                    if cfg.enabled { "开启" } else { "关闭" },
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let r = this.update_quota_protection(|c| c.enabled = !c.enabled);
+                                    let ok = r.is_ok();
+                                    this.status = match r {
+                                        Ok(()) => "Codex 官方额度保护已保存".into(),
+                                        Err(e) => format!("保存失败: {e}"),
+                                    };
+                                    this.status_tone = if ok { StatusTone::Success } else { StatusTone::Error };
+                                    cx.notify();
+                                })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(16.))
+                            .px(px(16.))
+                            .py(px(12.))
+                            .min_h(px(28.))
+                            .rounded(px(10.))
+                            .bg(theme::surface())
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(theme::text())
+                                            .child("5 小时窗口阈值"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(theme::text_faint())
+                                            .child(format!("用量达到 {}% 时暂停官方请求（范围 1-99）", cfg.five_hour_threshold)),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(
+                                        widgets::ghost_button("quota-5h-minus", "−").on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                let r = this.update_quota_protection(|c| {
+                                                    c.five_hour_threshold = c.five_hour_threshold.saturating_sub(1).max(1);
+                                                });
+                                                this.status = match r {
+                                                    Ok(()) => "已保存".into(),
+                                                    Err(e) => format!("保存失败: {e}"),
+                                                };
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text())
+                                            .child(format!("{}%", cfg.five_hour_threshold)),
+                                    )
+                                    .child(
+                                        widgets::ghost_button("quota-5h-plus", "+").on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                let r = this.update_quota_protection(|c| {
+                                                    c.five_hour_threshold = (c.five_hour_threshold + 1).min(99);
+                                                });
+                                                this.status = match r {
+                                                    Ok(()) => "已保存".into(),
+                                                    Err(e) => format!("保存失败: {e}"),
+                                                };
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(16.))
+                            .px(px(16.))
+                            .py(px(12.))
+                            .min_h(px(28.))
+                            .rounded(px(10.))
+                            .bg(theme::surface())
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(theme::text())
+                                            .child("周窗口阈值"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(theme::text_faint())
+                                            .child(format!("用量达到 {}% 时暂停官方请求（范围 1-99）", cfg.weekly_threshold)),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(
+                                        widgets::ghost_button("quota-wk-minus", "−").on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                let r = this.update_quota_protection(|c| {
+                                                    c.weekly_threshold = c.weekly_threshold.saturating_sub(1).max(1);
+                                                });
+                                                this.status = match r {
+                                                    Ok(()) => "已保存".into(),
+                                                    Err(e) => format!("保存失败: {e}"),
+                                                };
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text())
+                                            .child(format!("{}%", cfg.weekly_threshold)),
+                                    )
+                                    .child(
+                                        widgets::ghost_button("quota-wk-plus", "+").on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                let r = this.update_quota_protection(|c| {
+                                                    c.weekly_threshold = (c.weekly_threshold + 1).min(99);
+                                                });
+                                                this.status = match r {
+                                                    Ok(()) => "已保存".into(),
+                                                    Err(e) => format!("保存失败: {e}"),
+                                                };
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    ),
+                            ),
+                    )
+            })
     }
 
     /// 路由分区：监听地址/端口汇总 + 每工具故障转移设置。
@@ -13977,7 +14193,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             cx.notify();
             return;
         }
-        let (listen_addr, failover_enabled, breaker_threshold, breaker_cooldown, rectify_enabled, rectify_thinking, rectify_image, privacy, optimizer) = {
+        let (listen_addr, failover_enabled, breaker_threshold, breaker_cooldown, rectify_enabled, rectify_thinking, rectify_image, privacy, optimizer, quota_protection) = {
             let s = self.store.read().expect("store lock");
             let rc = s.config().settings.routing_for(tool);
             (
@@ -13990,6 +14206,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 rc.rectify_image,
                 s.privacy_filter().clone(),
                 s.optimizer().clone(),
+                s.codex_quota_protection().clone(),
             )
         };
         let tool = tool;
@@ -14009,6 +14226,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     rectify_image,
                     Some(privacy),
                     Some(optimizer),
+                    Some(quota_protection),
                 )
                 .await
             {

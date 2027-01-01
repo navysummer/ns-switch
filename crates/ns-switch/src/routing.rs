@@ -66,6 +66,7 @@ impl RoutingRuntime {
         rectify_image: u32,
         privacy: Option<ns_store::PrivacyFilterConfig>,
         optimizer: Option<ns_store::OptimizerConfig>,
+        quota_protection: Option<ns_store::CodexQuotaProtection>,
     ) -> anyhow::Result<u16> {
         if let Some(p) = self.proxies.get_mut(&tool) {
             return Ok(p.port);
@@ -100,6 +101,10 @@ impl RoutingRuntime {
         };
         let config = match optimizer {
             Some(cfg) => config.with_optimizer(cfg),
+            None => config,
+        };
+        let config = match quota_protection {
+            Some(cfg) => config.with_quota_protection(cfg),
             None => config,
         };
         let breakers = config.breakers.clone();
@@ -299,7 +304,7 @@ mod tests {
         let mut rt = RoutingRuntime::new();
         let upstream = Upstream::new("http://127.0.0.1:9", "sk"); // 无需可达，仅生命周期。
         let port = rt
-            .ensure_running_with(Tool::Claude, vec![upstream], None, "127.0.0.1", true, 3, 30, true, false, 0, None, None)
+            .ensure_running_with(Tool::Claude, vec![upstream], None, "127.0.0.1", true, 3, 30, true, false, 0, None, None, None)
             .await
             .unwrap();
         assert!(port > 0);
@@ -318,6 +323,7 @@ mod tests {
                 true,
                 false,
                 0,
+                None,
                 None,
                 None,
             )
@@ -341,6 +347,7 @@ mod tests {
                 true,
                 false,
                 0,
+                None,
                 None,
                 None,
             )
