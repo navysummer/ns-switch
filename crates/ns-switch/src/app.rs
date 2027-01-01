@@ -4622,6 +4622,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.mcp.sync_targets_open = None;
         } else if self.mcp.dialog_open {
             self.mcp.dialog_open = false;
+        } else if self.skills.backup_open {
+            self.skills.backup_open = false;
         } else if self.prompts.copy_open {
             self.prompts.copy_open = false;
         } else if self.skills_repo_open {
@@ -13466,6 +13468,12 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     })),
                             )
                             .child(
+                                widgets::ghost_button(("skills-backups", 0usize), "备份")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.skills.open_backups(cx);
+                                    })),
+                            )
+                            .child(
                                 widgets::ghost_button(("skills-repo", 0usize), "仓库")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.open_skills_repo(cx);
@@ -13881,6 +13889,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div().into_any_element()
             })
+            .child(if self.skills.backup_open {
+                self.render_skill_backup_dialog(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
             .child(if self.skills.confirm_close {
                 self.render_skill_confirm_close(cx).into_any_element()
             } else {
@@ -14122,6 +14135,138 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     /// Skills 删除确认浮层。
+    /// 渲染 Skills「从备份恢复」对话框（对齐 cc-switch `SkillRestoreDialog`）。
+    fn render_skill_backup_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let list = self.skills.backup_list.clone();
+        div()
+            .id("skill-backup-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(600.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(24.))
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child("从备份恢复"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .child("卸载技能前会自动备份；恢复后会在 Claude / Codex / Gemini 启用。"),
+                    )
+                    .child(
+                        div()
+                            .id("skill-backup-list")
+                            .max_h(px(280.))
+                            .overflow_y_scroll()
+                            .flex_col()
+                            .gap(px(6.))
+                            .children(if list.is_empty() {
+                                vec![div()
+                                    .py(px(24.))
+                                    .text_size(px(12.))
+                                    .text_color(theme::text_faint())
+                                    .child("暂无备份")
+                                    .into_any_element()]
+                            } else {
+                                list.into_iter()
+                                    .enumerate()
+                                    .map(|(i, b)| {
+                                        let id = b.id.clone();
+                                        let id2 = b.id.clone();
+                                        let when = if b.created_at == 0 {
+                                            "时间未知".to_string()
+                                        } else {
+                                            let secs = b.created_at / 1000;
+                                            format!("时间戳 {secs}")
+                                        };
+                                        div()
+                                            .id(("skill-backup-row", i))
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .p(px(8.))
+                                            .rounded(px(8.))
+                                            .bg(theme::panel_a(0.4))
+                                            .border_1()
+                                            .border_color(theme::stroke_a(0.1))
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .flex_col()
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(13.))
+                                                            .text_color(theme::text())
+                                                            .child(b.name.clone()),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(10.5))
+                                                            .text_color(theme::text_faint())
+                                                            .child(when),
+                                                    ),
+                                            )
+                                            .child(
+                                                widgets::ghost_button(
+                                                    ("skill-backup-restore", i),
+                                                    "恢复",
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.skills.restore_backup(&id, cx);
+                                                })),
+                                            )
+                                            .child(
+                                                widgets::danger_button(
+                                                    ("skill-backup-delete", i),
+                                                    "删除",
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.skills.delete_backup(&id2, cx);
+                                                })),
+                                            )
+                                            .into_any_element()
+                                    })
+                                    .collect()
+                            }),
+                    )
+                    .child(
+                        div()
+                            .min_h(px(18.))
+                            .text_size(px(11.5))
+                            .text_color(theme::text_dim())
+                            .child(self.skills.backup_msg.clone()),
+                    )
+                    .child(
+                        div().flex().justify_end().child(
+                            widgets::ghost_button("skill-backup-close", "关闭").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.skills.backup_open = false;
+                                    cx.notify();
+                                }),
+                            ),
+                        ),
+                    ),
+            )
+    }
+
     fn render_skill_confirm_delete(&self, name: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let name = name.to_string();
         div()

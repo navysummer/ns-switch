@@ -43,9 +43,142 @@ pub fn write_tool(
     }
 }
 
-/// 删除某工具的一个技能。
+/// 删除某工具的一个技能（删除前先备份技能目录到 `~/.ns-switch/backups/skills/`）。
 pub fn remove_tool(tool: Tool, paths: &SkillPaths, name: &str) -> Result<(), String> {
+    let _ = backup_skill(tool, paths, name);
     tools::remove_tool(tool, paths, name)
+}
+
+/// 技能备份条目（卸载/更新前自动留存，可从备份恢复）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkillBackup {
+    pub id: String,
+    pub name: String,
+    pub created_at: u64,
+}
+
+fn backup_root() -> PathBuf {
+    if let Some(h) = std::env::var_os("NS_SWITCH_HOME") {
+        return PathBuf::from(h).join("backups").join("skills");
+    }
+    std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join(".ns-switch").join("backups").join("skills"))
+        .unwrap_or_else(|| PathBuf::from(".ns-switch/backups/skills"))
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    let rd = std::fs::read_dir(src).map_err(|e| e.to_string())?;
+    for entry in rd.flatten() {
+        let p = entry.path();
+        let target = dst.join(entry.file_name());
+        if p.is_dir() {
+            copy_dir_recursive(&p, &target)?;
+        } else {
+            std::fs::copy(&p, &target).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// 备份某工具的一个技能目录（不存在则返回 None）。
+pub fn backup_skill(tool: Tool, paths: &SkillPaths, name: &str) -> Result<Option<SkillBackup>, String> {
+    let src = tools::skills_dir(tool, paths).join(name);
+    if !src.exists() {
+        return Ok(None);
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let root = backup_root();
+    let mut id = format!("{name}-{ts}");
+    let mut n = 1;
+    while root.join(&id).exists() {
+        id = format!("{name}-{ts}-{n}");
+        n += 1;
+    }
+    let dir = root.join(&id);
+    copy_dir_recursive(&src, &dir)?;
+    let meta = serde_json::json!({ "name": name, "created_at": ts });
+    let _ = std::fs::write(dir.join("meta.json"), serde_json::to_string(&meta).unwrap_or_default());
+    Ok(Some(SkillBackup {
+        id,
+        name: name.to_string(),
+        created_at: ts,
+    }))
+}
+
+/// 列出技能备份（新 → 旧）。
+pub fn list_skill_backups() -> Vec<SkillBackup> {
+    let root = backup_root();
+    let Ok(rd) = std::fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in rd.flatten() {
+        let dir = entry.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let id = dir
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let meta = std::fs::read_to_string(dir.join("meta.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+        let name = meta
+            .as_ref()
+            .and_then(|m| m.get("name"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| id.split('-').next().unwrap_or(&id).to_string());
+        let created_at = meta
+            .as_ref()
+            .and_then(|m| m.get("created_at"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        out.push(SkillBackup {
+            id,
+            name,
+            created_at,
+        });
+    }
+    out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(a.id.cmp(&b.id)));
+    out
+}
+
+/// 从备份恢复技能到目标工具。
+pub fn restore_skill_backup(
+    id: &str,
+    paths: &SkillPaths,
+    targets: &[Tool],
+) -> Result<String, String> {
+    if id.contains('/') || id.contains("..") {
+        return Err("非法备份 id".into());
+    }
+    let dir = backup_root().join(id);
+    let skill = tools::parse_skill_dir(&dir)
+        .ok_or_else(|| format!("备份中缺少有效 SKILL.md: {id}"))?;
+    let mut ok = 0;
+    for &tool in targets {
+        tools::write_tool(tool, paths, &skill)?;
+        ok += 1;
+    }
+    Ok(format!("已恢复技能 {} 到 {} 个工具", skill.name, ok))
+}
+
+/// 删除技能备份。
+pub fn delete_skill_backup(id: &str) -> Result<(), String> {
+    if id.contains('/') || id.contains("..") {
+        return Err("非法备份 id".into());
+    }
+    let dir = backup_root().join(id);
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// 同步一个技能到一组工具。
@@ -593,5 +726,43 @@ mod tests {
         // 不存在的技能报错。
         assert!(install_from_repo(&url, "nope", "", "", &paths, &[Tool::Claude]).is_err());
         let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn skill_backup_and_restore_roundtrip() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let base = std::env::temp_dir().join(format!("ns-skill-backup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        unsafe {
+            std::env::set_var("NS_SWITCH_HOME", &base);
+        }
+        let paths = temp_paths();
+        let skill = Skill {
+            name: "demo".into(),
+            description: "d".into(),
+            body: "hello".into(),
+            enabled: true,
+            ..Default::default()
+        };
+        tools::write_tool(Tool::Claude, &paths, &skill).unwrap();
+        // 删除前自动备份。
+        remove_tool(Tool::Claude, &paths, "demo").unwrap();
+        assert!(read_tool(Tool::Claude, &paths).unwrap().is_empty());
+        let backups = list_skill_backups();
+        assert_eq!(backups.len(), 1, "{backups:?}");
+        assert_eq!(backups[0].name, "demo");
+        // 从备份恢复到 Gemini。
+        let msg = restore_skill_backup(&backups[0].id, &paths, &[Tool::Gemini]).unwrap();
+        assert!(msg.contains("demo"));
+        let g = read_tool(Tool::Gemini, &paths).unwrap();
+        assert_eq!(g[0].name, "demo");
+        assert_eq!(g[0].body.trim(), "hello");
+        // 删除备份。
+        delete_skill_backup(&backups[0].id).unwrap();
+        assert!(list_skill_backups().is_empty());
+        // 非法 id 拒绝。
+        assert!(restore_skill_backup("../x", &paths, &[Tool::Gemini]).is_err());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

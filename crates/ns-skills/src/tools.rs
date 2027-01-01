@@ -53,7 +53,7 @@ pub fn skills_dir(tool: Tool, paths: &SkillPaths) -> PathBuf {
 }
 
 /// 解析单个技能文件（SKILL.md 或 `<name>.md`）。
-fn parse_skill_file(path: &Path) -> Option<Skill> {
+pub fn parse_skill_file(path: &Path) -> Option<Skill> {
     let text = std::fs::read_to_string(path).ok()?;
     let (meta, body) = split_frontmatter(&text);
     let name = meta
@@ -124,6 +124,11 @@ fn split_frontmatter(text: &str) -> (serde_json::Map<String, serde_json::Value>,
         }
     }
     (meta, body)
+}
+
+/// 解析技能目录（`<dir>/SKILL.md`）。
+pub fn parse_skill_dir(dir: &Path) -> Option<Skill> {
+    parse_skill_file(&dir.join("SKILL.md"))
 }
 
 /// 写入一个技能到某工具（`<dir>/<name>/SKILL.md`）。

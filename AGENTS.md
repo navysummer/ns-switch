@@ -841,3 +841,8 @@
 
 - 2026-12-31（续98）：**工具升级确认对话框**（对比 cc-switch `ToolUpgradeConfirmDialog.tsx`）。
   - `SwitchApp` 新增 `upgrade_confirm: Option<Vec<ns_tools::Tool>>`；工具页「升级」（已安装时）与「全部升级」改为弹出 `render_upgrade_confirm_dialog`（宽 560）：标题（确认升级 N 个工具）、影响提示（全局 npm 安装替换当前版本）、待升级工具列表（名称 + 安装命令）、取消 / 确认升级（确认后逐个 `install_cli`）；「安装」（未安装）仍直接执行；Esc 关闭。
+
+- 2026-12-31（续99）：**Skills 备份与恢复**（对比 cc-switch `SkillRestoreDialog.tsx`）。
+  - `ns-skills::manager`：`SkillBackup { id, name, created_at }`、`backup_root()`（`~/.ns-switch/backups/skills/`，跟随 `NS_SWITCH_HOME`）、`backup_skill(tool, paths, name)`（递归复制技能目录 + `meta.json`）、`list_skill_backups`（新→旧）、`restore_skill_backup(id, paths, targets)`（解析 SKILL.md 写回目标工具，拒绝路径穿越）、`delete_skill_backup`；`remove_tool` 删除前自动备份；`tools::parse_skill_dir` 暴露解析函数；单测 `skill_backup_and_restore_roundtrip`。
+  - Skills 页头新增「备份」按钮；`SkillsPanel` 新增 `backup_open`/`backup_list`/`backup_msg` + `open_backups`/`restore_backup`（恢复到 Claude/Codex/Gemini）/`delete_backup`；`render_skill_backup_dialog`（宽 600：备份列表名称/时间戳 + 恢复/删除 + 消息 + 关闭）；Esc 关闭。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **360 通过/0 失败**。

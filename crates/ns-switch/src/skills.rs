@@ -41,6 +41,10 @@ pub struct SkillsPanel {
     pub discover_results: Vec<(String, String)>,
     /// 发现页搜索状态/消息。
     pub discover_status: String,
+    /// 「从备份恢复」对话框是否打开 + 备份列表 + 消息。
+    pub backup_open: bool,
+    pub backup_list: Vec<manager::SkillBackup>,
+    pub backup_msg: String,
 }
 
 /// Skills 安装来源（GitHub / 本地目录）。
@@ -89,6 +93,9 @@ impl SkillsPanel {
             discover_query: cx.new(|cx| TextField::new("搜索 skills.sh / GitHub…", cx)),
             discover_results: Vec::new(),
             discover_status: String::new(),
+            backup_open: false,
+            backup_list: Vec::new(),
+            backup_msg: String::new(),
         }
     }
 
@@ -255,6 +262,46 @@ impl SkillsPanel {
     }
 
     /// 打开 GitHub 安装对话框。
+    /// 打开「从备份恢复」对话框（列出卸载/更新前自动留存的技能备份）。
+    pub fn open_backups(&mut self, cx: &mut Context<crate::app::SwitchApp>) {
+        self.backup_list = manager::list_skill_backups();
+        self.backup_msg = if self.backup_list.is_empty() {
+            "暂无备份（卸载技能前会自动备份）".into()
+        } else {
+            format!("共 {} 个备份", self.backup_list.len())
+        };
+        self.backup_open = true;
+        cx.notify();
+    }
+
+    /// 从备份恢复技能到 Claude/Codex/Gemini。
+    pub fn restore_backup(&mut self, id: &str, cx: &mut Context<crate::app::SwitchApp>) {
+        let paths = self.paths(cx);
+        let targets = [Tool::Claude, Tool::Codex, Tool::Gemini];
+        match manager::restore_skill_backup(id, &paths, &targets) {
+            Ok(msg) => {
+                self.backup_msg = msg.clone();
+                self.write_msg = msg;
+                self.backup_list = manager::list_skill_backups();
+                self.load(cx);
+            }
+            Err(e) => self.backup_msg = format!("恢复失败: {e}"),
+        }
+        cx.notify();
+    }
+
+    /// 删除技能备份。
+    pub fn delete_backup(&mut self, id: &str, cx: &mut Context<crate::app::SwitchApp>) {
+        match manager::delete_skill_backup(id) {
+            Ok(()) => {
+                self.backup_msg = "已删除备份".into();
+                self.backup_list = manager::list_skill_backups();
+            }
+            Err(e) => self.backup_msg = format!("删除失败: {e}"),
+        }
+        cx.notify();
+    }
+
     pub fn open_install(&mut self, cx: &mut Context<crate::app::SwitchApp>) {
         self.install_open = true;
         cx.notify();
