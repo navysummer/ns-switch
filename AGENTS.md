@@ -820,3 +820,8 @@
   - `toolconfig` 新增 `HermesMemoryKind`（`file_id`/`config_key`：`memory_enabled`/`user_profile_enabled`）、`HermesMemoryLimits`（默认 2200/1375/true/true）、`parse_hermes_memory_limits`（解析 `config.yaml` 的 `memory` 段，缺省/非法回退默认）、`hermes_memory_limits()`、`set_hermes_memory_enabled(kind, enabled)`（保留 `memory` 段其余字段与 config.yaml 其他内容，原子写）；单测 `parses_hermes_memory_limits_and_defaults`。
   - 工具配置页新增「Hermes 记忆」分区：两份记忆行显示字符数/预算（超出预算朱色提示「Hermes 加载时会截断」）、启用/停用切换、编辑按钮（复用文件编辑器）；`ns-switch` 新增 `serde_yaml = "0.9"` 依赖。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **357 通过/0 失败**。
+
+- 2026-12-31（续95）：**OpenClaw 工作区文件清单与路径修正**（对比 cc-switch `workspace/WorkspaceFilesPanel.tsx` + `commands/workspace.rs`）。
+  - `toolconfig::files()` 的 OpenClaw 文件由 2 个（`~/.openclaw/AGENTS.md`、`SOUL.md`，路径错误）改为 `~/.openclaw/workspace/` 下完整 9 个白名单文件：AGENTS.md / SOUL.md / USER.md / IDENTITY.md / TOOLS.md / MEMORY.md / HEARTBEAT.md / BOOTSTRAP.md / BOOT.md（id：`openclaw-agents`/`-soul`/`-user`/`-identity`/`-tools`/`-memory`/`-heartbeat`/`-bootstrap`/`-boot`），加 openclaw-config 与 hermes-memory/user 共 12 项。
+  - 单测 `files_list_includes_both_tools` 扩展断言 9 个工作区文件存在且路径位于 `.openclaw/workspace`。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **357 通过/0 失败**。

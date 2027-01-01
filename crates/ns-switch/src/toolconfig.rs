@@ -25,24 +25,67 @@ fn home() -> Option<PathBuf> {
 /// 可编辑配置文件清单。
 pub fn files() -> Vec<ConfigFile> {
     let h = home().unwrap_or_default();
+    let ws = h.join(".openclaw").join("workspace");
     vec![
         ConfigFile {
             id: "openclaw-agents",
             label: "OpenClaw 工作区指令",
-            hint: "AGENTS.md · 工作区规则（OpenClaw）",
-            path: h.join(".openclaw").join("AGENTS.md"),
+            hint: "AGENTS.md · 工作区规则（OpenClaw workspace）",
+            path: ws.join("AGENTS.md"),
+        },
+        ConfigFile {
+            id: "openclaw-soul",
+            label: "OpenClaw Persona",
+            hint: "SOUL.md · 人格定义（OpenClaw workspace）",
+            path: ws.join("SOUL.md"),
+        },
+        ConfigFile {
+            id: "openclaw-user",
+            label: "OpenClaw 用户档案",
+            hint: "USER.md · 用户信息（OpenClaw workspace）",
+            path: ws.join("USER.md"),
+        },
+        ConfigFile {
+            id: "openclaw-identity",
+            label: "OpenClaw 身份",
+            hint: "IDENTITY.md · 身份定义（OpenClaw workspace）",
+            path: ws.join("IDENTITY.md"),
+        },
+        ConfigFile {
+            id: "openclaw-tools",
+            label: "OpenClaw 工具说明",
+            hint: "TOOLS.md · 工具笔记（OpenClaw workspace）",
+            path: ws.join("TOOLS.md"),
+        },
+        ConfigFile {
+            id: "openclaw-memory",
+            label: "OpenClaw 长期记忆",
+            hint: "MEMORY.md · 长期记忆（OpenClaw workspace）",
+            path: ws.join("MEMORY.md"),
+        },
+        ConfigFile {
+            id: "openclaw-heartbeat",
+            label: "OpenClaw 心跳",
+            hint: "HEARTBEAT.md · 心跳任务（OpenClaw workspace）",
+            path: ws.join("HEARTBEAT.md"),
+        },
+        ConfigFile {
+            id: "openclaw-bootstrap",
+            label: "OpenClaw 引导",
+            hint: "BOOTSTRAP.md · 首次引导（OpenClaw workspace）",
+            path: ws.join("BOOTSTRAP.md"),
+        },
+        ConfigFile {
+            id: "openclaw-boot",
+            label: "OpenClaw 启动",
+            hint: "BOOT.md · 启动说明（OpenClaw workspace）",
+            path: ws.join("BOOT.md"),
         },
         ConfigFile {
             id: "openclaw-config",
             label: "OpenClaw 配置",
             hint: "openclaw.json · env / tools / agents / workspace（OpenClaw）",
             path: h.join(".openclaw").join("openclaw.json"),
-        },
-        ConfigFile {
-            id: "openclaw-soul",
-            label: "OpenClaw Persona",
-            hint: "SOUL.md · 人格定义（OpenClaw）",
-            path: h.join(".openclaw").join("SOUL.md"),
         },
         ConfigFile {
             id: "hermes-memory",
@@ -542,6 +585,27 @@ mod tests {
         assert!(fs.iter().any(|f| f.id == "openclaw-agents"));
         assert!(fs.iter().any(|f| f.id == "hermes-memory"));
         assert!(fs.iter().any(|f| f.id == "hermes-user"));
+        // OpenClaw 工作区 9 文件齐全，路径在 ~/.openclaw/workspace 下。
+        for id in [
+            "openclaw-soul",
+            "openclaw-user",
+            "openclaw-identity",
+            "openclaw-tools",
+            "openclaw-memory",
+            "openclaw-heartbeat",
+            "openclaw-bootstrap",
+            "openclaw-boot",
+        ] {
+            let f = fs
+                .iter()
+                .find(|f| f.id == id)
+                .unwrap_or_else(|| panic!("缺少 {id}"));
+            assert!(
+                f.path.to_string_lossy().contains(".openclaw/workspace"),
+                "{id} 路径应在 workspace 下: {:?}",
+                f.path
+            );
+        }
     }
 
     #[test]
