@@ -795,3 +795,10 @@
   - `ProxyConfig` 新增 `quota_protection` + `with_quota_protection` + `quota_store`（跨请求共享）；`handle` 选上游后对 Codex 官方检查 `blocked` → 403 JSON（记录请求日志），响应到达时 `observe` 响应头；`routing::ensure_running_with` 新增 `quota_protection` 参数并接线。
   - 设置 → 应用配置新增「Codex 官方额度保护」卡片：总开关 + 5 小时阈值 / 周阈值 ± 步进（1-99，保存校验）；`SwitchApp::update_quota_protection` 统一更新。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **355 通过/0 失败**。
+
+- 2026-12-31（续91）：**首次运行「初始设置」选择**（对比 cc-switch `InitialSetupChoices.tsx`）。
+  - 欢迎页（`render_welcome`）新增初始设置区：
+    - 「选择要启用的应用」：13 个工具勾选按钮（`☑/☐ 名称`，写 `set_tool_enabled`）+「全选」「全不选」（列表限高 150 滚动）；
+    - 「选择要启用的功能」：8 个功能开关勾选按钮（写 `set_feature_enabled`）+「全部启用」「仅切换供应商」（仅保留 `providers`，对齐 cc-switch providers-only 预设）；
+    - 勾选状态从 `Settings.disabled_apps`/`disabled_features` 实时读取，点击即保存。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **355 通过/0 失败**。

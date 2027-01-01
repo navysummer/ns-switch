@@ -4711,6 +4711,149 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 pal,
                             )),
                     )
+                    .child({
+                        // 初始设置（对齐 cc-switch InitialSetupChoices）：选择启用的应用与功能。
+                        let (disabled_apps, disabled_features) = self
+                            .store
+                            .read()
+                            .map(|s| {
+                                let st = &s.config().settings;
+                                (st.disabled_apps.clone(), st.disabled_features.clone())
+                            })
+                            .unwrap_or_default();
+                        div()
+                            .flex_col()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(px(12.))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(theme::text_dim())
+                                            .child("选择要启用的应用（可在设置中随时调整）"),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .gap(px(6.))
+                                            .child(
+                                                widgets::ghost_button("welcome-apps-all", "全选")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        {
+                                                            let mut s = this.store.write().expect("store lock");
+                                                            for t in Tool::ALL {
+                                                                let _ = s.set_tool_enabled(t, true);
+                                                            }
+                                                        }
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                            .child(
+                                                widgets::ghost_button("welcome-apps-none", "全不选")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        {
+                                                            let mut s = this.store.write().expect("store lock");
+                                                            for t in Tool::ALL {
+                                                                let _ = s.set_tool_enabled(t, false);
+                                                            }
+                                                        }
+                                                        cx.notify();
+                                                    })),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("welcome-apps-list")
+                                    .max_h(px(150.))
+                                    .overflow_y_scroll()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(6.))
+                                    .children(Tool::ALL.iter().enumerate().map(|(i, t)| {
+                                        let enabled = !disabled_apps.iter().any(|id| id == t.id_str());
+                                        let tool = *t;
+                                        widgets::ghost_button(
+                                            ("welcome-app", i),
+                                            format!("{} {}", if enabled { "☑" } else { "☐" }, t.label()),
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            {
+                                                let mut s = this.store.write().expect("store lock");
+                                                let _ = s.set_tool_enabled(tool, !enabled);
+                                            }
+                                            cx.notify();
+                                        }))
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(px(12.))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(theme::text_dim())
+                                            .child("选择要启用的功能"),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .gap(px(6.))
+                                            .child(
+                                                widgets::ghost_button("welcome-features-all", "全部启用")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        {
+                                                            let mut s = this.store.write().expect("store lock");
+                                                            for (key, _) in FEATURE_TOGGLES.iter() {
+                                                                let _ = s.set_feature_enabled(key, true);
+                                                            }
+                                                        }
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                            .child(
+                                                widgets::ghost_button("welcome-features-providers", "仅切换供应商")
+                                                    .on_click(cx.listener(|this, _, _, cx| {
+                                                        {
+                                                            let mut s = this.store.write().expect("store lock");
+                                                            for (key, _) in FEATURE_TOGGLES.iter() {
+                                                                let _ = s.set_feature_enabled(key, *key == "providers");
+                                                            }
+                                                        }
+                                                        cx.notify();
+                                                    })),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(6.))
+                                    .children(FEATURE_TOGGLES.iter().enumerate().map(|(i, (key, label))| {
+                                        let enabled = !disabled_features.iter().any(|k| k == key);
+                                        let key = key.to_string();
+                                        widgets::ghost_button(
+                                            ("welcome-feature", i),
+                                            format!("{} {}", if enabled { "☑" } else { "☐" }, label),
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            {
+                                                let mut s = this.store.write().expect("store lock");
+                                                let _ = s.set_feature_enabled(&key, !enabled);
+                                            }
+                                            cx.notify();
+                                        }))
+                                    })),
+                            )
+                    })
                     .child(
                         div()
                             .flex()
