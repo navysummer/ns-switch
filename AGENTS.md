@@ -846,3 +846,7 @@
   - `ns-skills::manager`：`SkillBackup { id, name, created_at }`、`backup_root()`（`~/.ns-switch/backups/skills/`，跟随 `NS_SWITCH_HOME`）、`backup_skill(tool, paths, name)`（递归复制技能目录 + `meta.json`）、`list_skill_backups`（新→旧）、`restore_skill_backup(id, paths, targets)`（解析 SKILL.md 写回目标工具，拒绝路径穿越）、`delete_skill_backup`；`remove_tool` 删除前自动备份；`tools::parse_skill_dir` 暴露解析函数；单测 `skill_backup_and_restore_roundtrip`。
   - Skills 页头新增「备份」按钮；`SkillsPanel` 新增 `backup_open`/`backup_list`/`backup_msg` + `open_backups`/`restore_backup`（恢复到 Claude/Codex/Gemini）/`delete_backup`；`render_skill_backup_dialog`（宽 600：备份列表名称/时间戳 + 恢复/删除 + 消息 + 关闭）；Esc 关闭。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **360 通过/0 失败**。
+
+- 2026-12-31（续100）：**设置页整流器配置 UI**（对比 cc-switch `RectifierConfigPanel.tsx` 的 Thinking/媒体策略）。
+  - 设置 → 路由分区每工具行新增整流器控件（行改为可换行布局）：整流器 开/关（`rectify_enabled`）、Thinking 支持/剥离（`rectify_thinking`）、图像策略循环（保留/丢弃/文本占位，`rectify_image`）；新增 `SwitchApp::update_routing(tool, f, cx)` 统一保存并提示「已运行的路由代理需重启后生效」。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **360 通过/0 失败**。

@@ -10086,6 +10086,32 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             })
     }
 
+    /// 更新某工具的路由配置（整流器/故障转移等）并保存。
+    fn update_routing<F: FnOnce(&mut ns_store::RoutingConfig)>(
+        &mut self,
+        tool: Tool,
+        f: F,
+        cx: &mut Context<Self>,
+    ) {
+        let r = {
+            let mut s = self.store.write().expect("store lock");
+            let mut rc = s.config().settings.routing_for(tool);
+            f(&mut rc);
+            s.set_routing(tool, rc)
+        };
+        match r {
+            Ok(()) => {
+                self.status = "路由配置已保存（已运行的路由代理需重启后生效）".into();
+                self.status_tone = StatusTone::Success;
+            }
+            Err(e) => {
+                self.status = format!("保存失败: {e}");
+                self.status_tone = StatusTone::Error;
+            }
+        }
+        cx.notify();
+    }
+
     /// 路由分区：监听地址/端口汇总 + 每工具故障转移设置。
     fn render_settings_routing(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let routable = [Tool::Claude, Tool::Codex, Tool::Gemini, Tool::GrokBuild];
@@ -10097,11 +10123,18 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .children(routable.into_iter().enumerate().map(|(i, tool)| {
                 let rc = config.settings.routing_for(tool);
                 let running = self.routing.is_running(tool);
+                let tool_for_ctrl = tool;
+                let img_label = match rc.rectify_image {
+                    1 => "丢弃",
+                    2 => "文本占位",
+                    _ => "保留",
+                };
                 div()
                     .id(("settings-route-row", i))
                     .flex()
+                    .flex_wrap()
                     .items_center()
-                    .gap(px(16.))
+                    .gap(px(12.))
                     .px(px(16.))
                     .py(px(12.))
                     .min_h(px(28.))
@@ -10112,6 +10145,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(
                         div()
                             .flex_1()
+                            .min_w(px(220.))
                             .flex_col()
                             .gap(px(2.))
                             .child(
@@ -10142,6 +10176,45 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             rc.listen_addr, rc.port
                                         )
                                     }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                widgets::ghost_button(
+                                    ("route-rectify", i),
+                                    if rc.rectify_enabled { "整流器 开" } else { "整流器 关" },
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.update_routing(tool_for_ctrl, |c| {
+                                        c.rectify_enabled = !c.rectify_enabled;
+                                    }, cx);
+                                })),
+                            )
+                            .child(
+                                widgets::ghost_button(
+                                    ("route-thinking", i),
+                                    if rc.rectify_thinking { "Thinking 支持" } else { "剥离 Thinking" },
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.update_routing(tool_for_ctrl, |c| {
+                                        c.rectify_thinking = !c.rectify_thinking;
+                                    }, cx);
+                                })),
+                            )
+                            .child(
+                                widgets::ghost_button(
+                                    ("route-image", i),
+                                    format!("图像：{img_label}"),
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.update_routing(tool_for_ctrl, |c| {
+                                        c.rectify_image = (c.rectify_image + 1) % 3;
+                                    }, cx);
+                                })),
                             ),
                     )
                     .child(widgets::pill(
