@@ -752,3 +752,12 @@
   - UI：会话页来源切换/标题/空态图标（⌘）/`open_session_view` 分支新增 Agy；用量页图表筛选与请求明细来源列新增 Agy。
   - 单测：`parses_agy_transcript`（用户输入解包、同 step_index 取最后、模型提取、恢复命令、`parse_session` 自动识别）、`parses_agy_transcript_usage`（草稿覆盖、token 汇总、tool 标签）、`real_agy_usage_scan_no_panic`。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **342 通过/0 失败**。**未验证项（逻辑已写完）**：本机 `~/.gemini/antigravity-cli/brain` 为空（无 agy 会话），Agy 会话与用量扫描仅经合成数据单测覆盖。
+
+- 2026-12-31（续84）：**MCP「导入本机 MCP」发现对话框 + Agy 真实会话验证**（对比 cc-switch `McpDiscoveryImportDialog` 第 25 轮）。
+  - **Agy 真实会话验证**（用户已添加会话 `d1a0cbf7-…`）：本机 transcript 含 2 条记录（USER_INPUT `hello`、PLANNER_RESPONSE 回复，`model: deepseek-flash@effort-high`，`input_tokens: 10572`/`output_tokens: 33`，`created_at` 为 RFC3339 字符串）；`list_agy_sessions`/`parse_agy_session` 真实解析通过（标题 `hello`、2 条消息）；修复 `parse_agy_usage` 支持 `created_at` RFC3339 → 毫秒（新增 `rfc3339_to_ms`），真实用量生成每日统计。
+  - **MCP 发现导入**：
+    - `ns-mcp::manager::discover_unmanaged(current, paths)`：扫描其余 MCP 工具中当前工具尚未纳管的服务器（同名合并来源工具列表）。
+    - `McpPanel` 新增 `discover_open`/`discover_list`/`discover_selected`/`discover_query`/`discover_msg` + `open_discover`/`import_discovered`（勾选写入当前工具、保留传输配置、状态反馈）。
+    - MCP 页头新增「导入本机 MCP」按钮；`render_mcp_discover_dialog`（宽 560、搜索框、可勾选列表、来源工具与传输类型、取消/导入所选）；Esc 关闭接入。
+    - 单测 `discover_unmanaged_lists_servers_from_other_tools`（排除已存在、同名合并 Codex+Gemini、换当前工具发现 Claude 的 a）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **343 通过/0 失败**。

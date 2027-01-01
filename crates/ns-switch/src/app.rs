@@ -4379,6 +4379,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.mcp.sync_targets_open = None;
         } else if self.mcp.dialog_open {
             self.mcp.dialog_open = false;
+        } else if self.mcp.discover_open {
+            self.mcp.discover_open = false;
         } else if self.mcp.scope_open {
             self.mcp.scope_open = false;
         } else if self.skills.dialog_open {
@@ -10665,6 +10667,12 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 ),
                             )
                             .child(
+                                widgets::ghost_button(("mcp-discover", 0usize), "导入本机 MCP")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.mcp.open_discover(cx);
+                                    })),
+                            )
+                            .child(
                                 widgets::ghost_button(("mcp-scope", 0usize), "项目作用域")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.mcp.open_scope(cx);
@@ -10886,6 +10894,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div().into_any_element()
             })
+            .child(if self.mcp.discover_open {
+                self.render_mcp_discover_dialog(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
             .child(if let Some(name) = confirm_delete {
                 self.render_mcp_confirm_delete(&name, cx).into_any_element()
             } else {
@@ -11009,6 +11022,165 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                         this.mcp.save(cx);
                                     }),
                                 ),
+                            ),
+                    ),
+            )
+    }
+
+    /// MCP「导入本机 MCP」发现对话框：列出其他工具中尚未纳管的服务器，勾选导入。
+    fn render_mcp_discover_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let query = self.mcp.discover_query.read(cx).text().trim().to_lowercase();
+        let list = self.mcp.discover_list.clone();
+        let selected = self.mcp.discover_selected.clone();
+        let msg = self.mcp.discover_msg.clone();
+        let visible: Vec<(ns_mcp::model::McpServer, Vec<Tool>)> = list
+            .into_iter()
+            .filter(|(srv, tools)| {
+                query.is_empty()
+                    || srv.name.to_lowercase().contains(&query)
+                    || tools
+                        .iter()
+                        .any(|t| t.label().to_lowercase().contains(&query))
+            })
+            .collect();
+        div()
+            .id("mcp-discover-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(560.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(20.))
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child("导入本机 MCP"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .child("勾选要导入的未纳管 MCP 服务器，导入到当前工具并保留其传输配置。"),
+                    )
+                    .child(self.mcp.discover_query.clone())
+                    .child(
+                        div()
+                            .id("mcp-discover-list")
+                            .max_h(px(260.))
+                            .overflow_y_scroll()
+                            .flex_col()
+                            .gap(px(6.))
+                            .children(if visible.is_empty() {
+                                vec![div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::text_faint())
+                                    .child("没有可导入的服务器")
+                                    .into_any_element()]
+                            } else {
+                                visible
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(idx, (srv, tools))| {
+                                        let name = srv.name.clone();
+                                        let checked = selected.get(&name).copied().unwrap_or(false);
+                                        let sources = tools
+                                            .iter()
+                                            .map(|t| t.label())
+                                            .collect::<Vec<_>>()
+                                            .join(" / ");
+                                        let transport = match srv.transport {
+                                            ns_mcp::model::McpTransport::Stdio => "stdio",
+                                            ns_mcp::model::McpTransport::Http => "http",
+                                            ns_mcp::model::McpTransport::Sse => "sse",
+                                            ns_mcp::model::McpTransport::Ws => "ws",
+                                        };
+                                        div()
+                                            .id(("mcp-discover-row", idx))
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(10.))
+                                            .p(px(8.))
+                                            .rounded(px(8.))
+                                            .bg(theme::panel_a(0.4))
+                                            .border_1()
+                                            .border_color(theme::stroke_a(0.1))
+                                            .child(
+                                                widgets::ghost_button(
+                                                    ("mcp-discover-check", idx),
+                                                    if checked { "☑" } else { "☐" },
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let cur = this
+                                                        .mcp
+                                                        .discover_selected
+                                                        .get(&name)
+                                                        .copied()
+                                                        .unwrap_or(false);
+                                                    this.mcp.discover_selected.insert(name.clone(), !cur);
+                                                    cx.notify();
+                                                })),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .flex_col()
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(13.))
+                                                            .text_color(theme::text())
+                                                            .child(srv.name.clone()),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(11.))
+                                                            .text_color(theme::text_faint())
+                                                            .child(format!("{transport} · 来源：{sources}")),
+                                                    ),
+                                            )
+                                            .into_any_element()
+                                    })
+                                    .collect()
+                            }),
+                    )
+                    .child(
+                        div()
+                            .min_h(px(20.))
+                            .text_size(px(11.5))
+                            .text_color(theme::text_dim())
+                            .child(msg),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                widgets::ghost_button("mcp-discover-cancel", "取消").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.mcp.discover_open = false;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::primary_button("mcp-discover-import", "导入所选")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.mcp.import_discovered(cx);
+                                    })),
                             ),
                     ),
             )

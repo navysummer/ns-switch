@@ -58,6 +58,16 @@ pub struct McpPanel {
     pub sync_targets_open: Option<String>,
     /// 同步目标勾选（target tool id_str → 是否选中）。
     pub sync_target_selected: BTreeMap<String, bool>,
+    /// 「导入本机 MCP」发现对话框是否打开。
+    pub discover_open: bool,
+    /// 发现到的未纳管服务器：(服务器, 来源工具列表)。
+    pub discover_list: Vec<(McpServer, Vec<Tool>)>,
+    /// 发现列表勾选（服务器名 → 是否选中）。
+    pub discover_selected: BTreeMap<String, bool>,
+    /// 发现对话框搜索词。
+    pub discover_query: Entity<TextField>,
+    /// 发现对话框状态消息。
+    pub discover_msg: String,
 }
 
 impl McpPanel {
@@ -76,7 +86,57 @@ impl McpPanel {
             scope_result: String::new(),
             sync_targets_open: None,
             sync_target_selected: BTreeMap::new(),
+            discover_open: false,
+            discover_list: Vec::new(),
+            discover_selected: BTreeMap::new(),
+            discover_query: cx.new(|cx| TextField::new("搜索服务器名或来源工具", cx)),
+            discover_msg: String::new(),
         }
+    }
+
+    /// 打开「导入本机 MCP」：扫描其他 MCP 工具中尚未纳管的服务器。
+    pub fn open_discover(&mut self, cx: &mut Context<crate::app::SwitchApp>) {
+        let paths = McpPaths::from_env();
+        let list = manager::discover_unmanaged(self.tool, &paths);
+        self.discover_selected.clear();
+        for (s, _) in &list {
+            self.discover_selected.insert(s.name.clone(), true);
+        }
+        self.discover_msg = if list.is_empty() {
+            "未发现其他工具中存在未纳管的 MCP 服务器".into()
+        } else {
+            format!("发现 {} 个未纳管服务器", list.len())
+        };
+        self.discover_list = list;
+        self.discover_open = true;
+        cx.notify();
+    }
+
+    /// 导入选中的发现服务器到当前工具（保留其传输配置）。
+    pub fn import_discovered(&mut self, cx: &mut Context<crate::app::SwitchApp>) {
+        let selected: Vec<McpServer> = self
+            .discover_list
+            .iter()
+            .filter(|(s, _)| self.discover_selected.get(&s.name).copied().unwrap_or(false))
+            .map(|(s, _)| s.clone())
+            .collect();
+        if selected.is_empty() {
+            self.discover_msg = "请至少勾选一个服务器".into();
+            cx.notify();
+            return;
+        }
+        let paths = McpPaths::from_env();
+        match manager::write_tool(self.tool, &paths, &[], &selected) {
+            Ok(_) => {
+                let n = selected.len();
+                self.discover_msg = format!("已导入 {n} 个服务器");
+                self.discover_open = false;
+                self.write_msg = format!("已导入本机 {n} 个 MCP 服务器");
+                self.load(cx);
+            }
+            Err(e) => self.discover_msg = format!("导入失败: {e}"),
+        }
+        cx.notify();
     }
 }
 

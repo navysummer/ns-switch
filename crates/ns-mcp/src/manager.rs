@@ -33,6 +33,44 @@ pub fn read_tool(tool: Tool, paths: &McpPaths) -> Result<Vec<McpServer>, String>
     }
 }
 
+/// 发现本机其他 MCP 工具里存在、但当前工具尚未纳管的服务器。
+///
+/// 返回 `(server, 发现它的工具列表)`（同名服务器合并工具列表）。
+pub fn discover_unmanaged(
+    current: Tool,
+    paths: &McpPaths,
+) -> Vec<(McpServer, Vec<Tool>)> {
+    let existing: std::collections::BTreeSet<String> = read_tool(current, paths)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| s.name)
+        .collect();
+    let mut found: std::collections::BTreeMap<String, (McpServer, Vec<Tool>)> =
+        std::collections::BTreeMap::new();
+    for tool in ns_presets::Tool::ALL.iter().copied() {
+        if tool == current {
+            continue;
+        }
+        let Ok(servers) = read_tool(tool, paths) else {
+            continue;
+        };
+        for s in servers {
+            if existing.contains(&s.name) {
+                continue;
+            }
+            found
+                .entry(s.name.clone())
+                .and_modify(|(_, tools)| {
+                    if !tools.contains(&tool) {
+                        tools.push(tool);
+                    }
+                })
+                .or_insert_with(|| (s, vec![tool]));
+        }
+    }
+    found.into_values().collect()
+}
+
 /// 对某工具应用一次写：删除 `remove`、写入/更新 `upserts`。
 ///
 /// 返回是否发生任何变更（用于避免无谓写盘）。写前会先读现有内容，
@@ -324,6 +362,33 @@ mod tests {
             enabled: true,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn discover_unmanaged_lists_servers_from_other_tools() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let (paths, _base) = temp_paths();
+        // Claude 已有 a；Codex 有 b、shared；Gemini 有 shared。
+        write_tool(Tool::Claude, &paths, &[], &[server("a", "npx")]).unwrap();
+        write_tool(
+            Tool::Codex,
+            &paths,
+            &[],
+            &[server("b", "uvx"), server("shared", "node")],
+        )
+        .unwrap();
+        write_tool(Tool::Gemini, &paths, &[], &[server("shared", "node")]).unwrap();
+        let found = discover_unmanaged(Tool::Claude, &paths);
+        let names: Vec<&str> = found.iter().map(|(s, _)| s.name.as_str()).collect();
+        assert!(names.contains(&"b"), "{names:?}");
+        assert!(names.contains(&"shared"), "{names:?}");
+        assert!(!names.contains(&"a"), "已存在的应排除");
+        // shared 合并来源工具（Codex + Gemini）。
+        let (_, tools) = found.iter().find(|(s, _)| s.name == "shared").unwrap();
+        assert!(tools.contains(&Tool::Codex) && tools.contains(&Tool::Gemini));
+        // 当前工具已是 Codex 时，Claude 的 a 也被发现。
+        let found_codex = discover_unmanaged(Tool::Codex, &paths);
+        assert!(found_codex.iter().any(|(s, _)| s.name == "a"));
     }
 
     #[test]
