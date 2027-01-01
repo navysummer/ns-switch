@@ -783,3 +783,8 @@
   - `routing::ensure_running_with` 新增 `optimizer` 参数并 `.with_optimizer`；`app.rs` 启动代理时从 `store.optimizer()` 传入。
   - 设置 → 路由分区新增「请求优化器（Anthropic 上游）」卡片：优化器总开关 / Thinking 优化 / Cache 断点注入 三行开关（保存到 settings，提示已运行代理需重启生效）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **350 通过/0 失败**。
+
+- 2026-12-31（续89）：**设置页出口 IP 诊断**（对比 cc-switch `settings/IpDiagnostics.tsx` + `services/ip_diagnostics.rs`）。
+  - 新增 `crates/ns-switch/src/ip_diag.rs`：`ExitSample{source,ip,latency_ms,error}`、`IpLocation{ip,country,region,city,isp,org,asn}`、`IpReport`；`diagnose(proxy_url)` 经 curl 子进程（`-sS --max-time 8 -L`，可 `-x` 指定代理）采样 `ipv4.icanhazip.com` 与 `api.ipify.org` 并校验 IPv4，再用 `ipwho.is` 解析归属地（`parse_location`）；2 单测（ipwho 解析、IPv4 校验）。
+  - 设置 → 网络分区新增「出口 IP 诊断」卡片（位于隐私过滤卡片前）：路由切换（已保存代理 / 自定义代理）+ 自定义 URL 输入 + 「诊断」按钮（后台 `cx.spawn` 执行）+ 采样结果（来源/IP/延迟或失败原因）+ 归属地行（IP · 国家/地区/城市 · ISP · ASN）；状态色按成功/失败。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **352 通过/0 失败**。

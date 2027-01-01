@@ -576,6 +576,13 @@ pub struct SwitchApp {
     pub(crate) proxy_status: String,
     /// 全局代理测试结果（(成功, 延迟毫秒, 错误)）。
     pub(crate) proxy_test: Option<(bool, u64, Option<String>)>,
+    /// 出口 IP 诊断：是否使用自定义代理。
+    pub(crate) ip_diag_use_custom: bool,
+    /// 出口 IP 诊断：自定义代理 URL。
+    pub(crate) ip_diag_custom: Option<gpui::Entity<crate::text_field::TextField>>,
+    /// 出口 IP 诊断：最近一次报告。
+    pub(crate) ip_diag_report: Option<crate::ip_diag::IpReport>,
+    pub(crate) ip_diag_status: String,
     /// 扫描到的本地代理（(URL, 协议, 端口)）。
     pub(crate) proxy_scan: Vec<(String, String, u16)>,
     pub(crate) provider_mode: ProviderMode,
@@ -790,6 +797,10 @@ impl SwitchApp {
             plugin_source: cx.new(|cx| crate::text_field::TextField::new("插件 id 或市场来源（URL/路径）", cx)),
             proxy_status: String::new(),
             proxy_test: None,
+            ip_diag_use_custom: false,
+            ip_diag_custom: Some(cx.new(|cx| crate::text_field::TextField::new("http://proxy.example:8080", cx))),
+            ip_diag_report: None,
+            ip_diag_status: String::new(),
             proxy_scan: Vec::new(),
             provider_mode: ProviderMode::Direct,
             config_dir_inputs: Default::default(),
@@ -1179,6 +1190,163 @@ impl SwitchApp {
             .ok();
         })
         .detach();
+    }
+
+    /// 运行出口 IP 诊断（后台 curl 采样）。
+    fn run_ip_diag(&mut self, cx: &mut Context<Self>) {
+        let url = if self.ip_diag_use_custom {
+            self.ip_diag_custom
+                .as_ref()
+                .map(|e| e.read(cx).text().trim().to_string())
+                .unwrap_or_default()
+        } else {
+            self.store
+                .read()
+                .ok()
+                .and_then(|s| s.config().settings.global_proxy().map(|p| p.to_string()))
+                .unwrap_or_default()
+        };
+        self.ip_diag_status = "正在诊断出口 IP…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let report = crate::ip_diag::diagnose(&url);
+            this.update(cx, |this, cx| {
+                let any_ok = report.samples.iter().any(|s| s.ip.is_some());
+                this.ip_diag_status = if any_ok {
+                    "诊断完成".into()
+                } else {
+                    "诊断失败：所有出口采样均不可达".into()
+                };
+                this.status_tone = if any_ok { StatusTone::Success } else { StatusTone::Error };
+                this.ip_diag_report = Some(report);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 渲染出口 IP 诊断卡片（设置 → 网络）。
+    fn render_ip_diag_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let report = self.ip_diag_report.clone();
+        div()
+            .flex_col()
+            .gap(px(8.))
+            .pt(px(8.))
+            .child(widgets::section_label("出口 IP 诊断"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        widgets::ghost_button(
+                            "ip-diag-saved",
+                            if self.ip_diag_use_custom { "已保存代理" } else { "已保存代理 ✓" },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.ip_diag_use_custom = false;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        widgets::ghost_button(
+                            "ip-diag-custom",
+                            if self.ip_diag_use_custom { "自定义代理 ✓" } else { "自定义代理" },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.ip_diag_use_custom = true;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        widgets::primary_button("ip-diag-run", "诊断").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.run_ip_diag(cx);
+                            },
+                        )),
+                    ),
+            )
+            .when(self.ip_diag_use_custom, |el| {
+                el.child(
+                    div()
+                        .when_some(self.ip_diag_custom.clone(), |d, e| d.child(e)),
+                )
+            })
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme::text_faint())
+                    .child("采样 icanhazip.com 与 ipify.org 的出口 IP，并用 ipwho.is 解析归属地。"),
+            )
+            .when(!self.ip_diag_status.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(match self.status_tone {
+                            StatusTone::Success => theme::jade(),
+                            StatusTone::Error => theme::danger(),
+                            StatusTone::Neutral => theme::text_dim(),
+                        })
+                        .child(self.ip_diag_status.clone()),
+                )
+            })
+            .when_some(report, |el, r| {
+                let mut col = el.child(
+                    div()
+                        .flex_col()
+                        .gap(px(4.))
+                        .children(r.samples.iter().map(|s| {
+                            let text = match &s.ip {
+                                Some(ip) => format!("{}: {ip}（{}ms）", s.source, s.latency_ms),
+                                None => format!(
+                                    "{}: 失败（{}）",
+                                    s.source,
+                                    s.error.as_deref().unwrap_or("unknown")
+                                ),
+                            };
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(theme::text_dim())
+                                .child(text)
+                        })),
+                );
+                if let Some(loc) = r.location {
+                    let mut parts = Vec::new();
+                    if let Some(c) = loc.country {
+                        parts.push(c);
+                    }
+                    if let Some(reg) = loc.region {
+                        parts.push(reg);
+                    }
+                    if let Some(city) = loc.city {
+                        parts.push(city);
+                    }
+                    let geo = parts.join(" · ");
+                    let isp = loc.isp.or(loc.org).unwrap_or_default();
+                    let mut line = format!("归属地：{}（{}）", loc.ip, geo);
+                    if !isp.is_empty() {
+                        line.push_str(&format!(" · {isp}"));
+                    }
+                    if let Some(asn) = loc.asn {
+                        line.push_str(&format!(" · AS{asn}"));
+                    }
+                    col = col.child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(theme::text_dim())
+                            .child(line),
+                    );
+                } else if let Some(e) = r.location_error {
+                    col = col.child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(theme::text_faint())
+                            .child(format!("归属地解析失败：{e}")),
+                    );
+                }
+                col
+            })
     }
 
     /// 扫描本地常见代理端口。
@@ -9774,6 +9942,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         }),
                 ),
             )
+            .child(self.render_ip_diag_card(cx))
             .child(self.render_privacy_filter_card(cx))
             .child(
                 div()
