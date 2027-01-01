@@ -241,6 +241,9 @@ pub struct Settings {
     pub optimizer: OptimizerConfig,
     /// Codex 官方额度保护。
     pub codex_quota_protection: CodexQuotaProtection,
+    /// 诊断日志开关与级别（error/warn/info/debug/trace）。
+    pub log_enabled: bool,
+    pub log_level: String,
 }
 
 impl Settings {
@@ -371,6 +374,8 @@ impl Default for Settings {
             privacy_filter: crate::privacy::PrivacyFilterConfig::default(),
             optimizer: OptimizerConfig::default(),
             codex_quota_protection: CodexQuotaProtection::default(),
+            log_enabled: true,
+            log_level: "info".into(),
         }
     }
 }
@@ -1145,6 +1150,13 @@ impl Store {
     /// 读取 Codex 官方额度保护配置。
     pub fn codex_quota_protection(&self) -> &CodexQuotaProtection {
         &self.config.settings.codex_quota_protection
+    }
+
+    /// 设置诊断日志配置（保存）。
+    pub fn set_log_config(&mut self, enabled: bool, level: &str) -> Result<()> {
+        self.config.settings.log_enabled = enabled;
+        self.config.settings.log_level = level.to_string();
+        self.save()
     }
 
     /// 设置自定义模型定价（保存）。

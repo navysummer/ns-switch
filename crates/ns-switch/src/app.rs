@@ -682,6 +682,18 @@ impl SwitchApp {
                 })
             }),
         ));
+        // 初始化诊断日志（设置 → 关于：开关与级别）。
+        {
+            let s = store.read().expect("store lock");
+            crate::logging::configure(
+                s.config().settings.log_enabled,
+                &s.config().settings.log_level,
+            );
+            crate::logging::info(&format!(
+                "ns-switch 启动 v{}",
+                crate::update::CURRENT_VERSION
+            ));
+        }
         // 同步全局主题（P1-1：light/system 实际应用）。
         let init_mode = theme::ThemeMode::parse(
             &store
@@ -1020,6 +1032,10 @@ impl SwitchApp {
             };
             this.update(_cx, |this, _| {
                 if !conflicts.is_empty() {
+                    crate::logging::warn(&format!(
+                        "启动检测到 {} 处配置冲突",
+                        conflicts.len()
+                    ));
                     this.startup_conflicts = conflicts;
                 }
             }).ok();
@@ -2689,8 +2705,19 @@ impl SwitchApp {
                     Err(e) => format!("切换失败: {e}"),
                 };
                 self.status_tone = StatusTone::Success;
+                crate::logging::info(&format!(
+                    "切换供应商成功: {} → {} ({})",
+                    tool.id_str(),
+                    provider.name,
+                    provider.id
+                ));
             }
             Err(e) => {
+                crate::logging::error(&format!(
+                    "切换供应商失败: {} → {}: {e}",
+                    tool.id_str(),
+                    provider.name
+                ));
                 self.status = format!("切换失败: {e}");
                 self.status_tone = StatusTone::Error;
             }
@@ -7422,6 +7449,9 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 self.settings_section == SettingsSection::AppConfig,
                 |el| el.child(self.render_settings_appconfig(cx)),
             )
+            .when(self.settings_section == SettingsSection::About, |el| {
+                el.child(self.render_log_config_card(cx))
+            })
             .when(
                 self.settings_section == SettingsSection::Routing,
                 |el| el.child(self.render_settings_routing(cx)),
@@ -8769,6 +8799,126 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     /// 应用配置分区：每个工具的配置目录与关键能力概览。
+    /// 渲染诊断日志配置卡片（设置 → 关于）。
+    fn render_log_config_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (enabled, level) = self
+            .store
+            .read()
+            .map(|s| {
+                (
+                    s.config().settings.log_enabled,
+                    s.config().settings.log_level.clone(),
+                )
+            })
+            .unwrap_or((true, "info".into()));
+        let levels = ["error", "warn", "info", "debug", "trace"];
+        div()
+            .flex_col()
+            .gap(px(8.))
+            .pt(px(8.))
+            .child(widgets::section_label("诊断日志"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .min_h(px(28.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(theme::text())
+                                    .child("启用诊断日志"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_faint())
+                                    .child("写入 ~/.ns-switch/logs/ns-switch.log（单文件 1 MiB 轮转）"),
+                            ),
+                    )
+                    .child(
+                        widgets::ghost_button(
+                            "log-enabled-toggle",
+                            if enabled { "开启" } else { "关闭" },
+                        )
+                        .on_click(cx.listener({
+                            let level_for_toggle = level.clone();
+                            move |this, _, _, cx| {
+                            let r = {
+                                let mut s = this.store.write().expect("store lock");
+                                let cur = s.config().settings.log_enabled;
+                                let lvl = s.config().settings.log_level.clone();
+                                s.set_log_config(!cur, &lvl)
+                            };
+                            crate::logging::configure(!enabled, &level_for_toggle);
+                            let ok = r.is_ok();
+                            this.status = match r {
+                                Ok(()) => "诊断日志配置已保存".into(),
+                                Err(e) => format!("保存失败: {e}"),
+                            };
+                            this.status_tone = if ok { StatusTone::Success } else { StatusTone::Error };
+                            cx.notify();
+                        }})),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .min_h(px(28.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(theme::text())
+                            .child("日志级别"),
+                    )
+                    .children(levels.into_iter().enumerate().map(|(i, lv)| {
+                        let selected = level == lv;
+                        let lv = lv.to_string();
+                        widgets::ghost_button(
+                            ("log-level", i),
+                            if selected { format!("{lv} ✓") } else { lv.clone() },
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let r = {
+                                let mut s = this.store.write().expect("store lock");
+                                let en = s.config().settings.log_enabled;
+                                s.set_log_config(en, &lv)
+                            };
+                            crate::logging::configure(enabled, &lv);
+                            let ok = r.is_ok();
+                            this.status = match r {
+                                Ok(()) => format!("日志级别已设为 {lv}"),
+                                Err(e) => format!("保存失败: {e}"),
+                            };
+                            this.status_tone = if ok { StatusTone::Success } else { StatusTone::Error };
+                            cx.notify();
+                        }))
+                    })),
+            )
+    }
+
     /// 更新 Codex 官方额度保护配置（校验 + 保存）。
     fn update_quota_protection<F: FnOnce(&mut ns_store::CodexQuotaProtection)>(
         &mut self,

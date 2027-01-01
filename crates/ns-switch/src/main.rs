@@ -28,6 +28,7 @@ mod envcheck;
 mod plugins;
 mod custom_icons;
 mod ip_diag;
+mod logging;
 mod assets;
 
 use gpui::{App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, px, size};

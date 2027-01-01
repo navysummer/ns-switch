@@ -802,3 +802,10 @@
     - 「选择要启用的功能」：8 个功能开关勾选按钮（写 `set_feature_enabled`）+「全部启用」「仅切换供应商」（仅保留 `providers`，对齐 cc-switch providers-only 预设）；
     - 勾选状态从 `Settings.disabled_apps`/`disabled_features` 实时读取，点击即保存。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **355 通过/0 失败**。
+
+- 2026-12-31（续92）：**诊断日志配置**（对比 cc-switch `LogConfigPanel.tsx`）。
+  - `ns-store`：`Settings.log_enabled`（默认 true）+ `Settings.log_level`（默认 `info`）+ `Store::set_log_config`。
+  - 新增 `crates/ns-switch/src/logging.rs`：`configure(enabled, level)`（`AtomicBool`/`AtomicU8`）、`log_path()`（`~/.ns-switch/logs/ns-switch.log`）、`log/level_from_str/level_name`、`info/warn/error`（按级别过滤、超过 1 MiB 轮转为 `.old`）；单测 `level_mapping_roundtrip`。
+  - 接线：`SwitchApp::new` 初始化日志并记录启动；`apply_switch` 成功/失败记录 info/error；启动配置冲突扫描记录 warn。
+  - 设置 → 关于分区新增「诊断日志」卡片：启用开关（写 store + 立即 `logging::configure`）+ 日志级别五档（error/warn/info/debug/trace）pill 选择。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **356 通过/0 失败**。
