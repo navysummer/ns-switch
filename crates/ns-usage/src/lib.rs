@@ -11,6 +11,8 @@ pub use pricing::{
 };
 mod session;
 pub use session::*;
+mod xlsx;
+pub use xlsx::*;
 mod gemini;
 pub use gemini::*;
 

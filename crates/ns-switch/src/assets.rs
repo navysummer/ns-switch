@@ -1,0 +1,82 @@
+//! 静态资源（品牌 SVG 图标）：供 GPUI `svg()` 元素加载。
+//!
+//! 图标为 24×24 描边 SVG（不透明黑色），由 GPUI 渲染为 alpha 蒙版后按
+//! `text_color` 着色（与 lucide 图标一致的着色方式）。
+
+use std::borrow::Cow;
+
+use gpui::{AssetSource, Result, SharedString};
+
+/// 品牌图标资源表：`(路径, SVG 字节)`。
+const ICON_ASSETS: &[(&str, &[u8])] = &[
+    ("icons/anthropic.svg", include_bytes!("../assets/icons/anthropic.svg")),
+    ("icons/openai.svg", include_bytes!("../assets/icons/openai.svg")),
+    ("icons/google.svg", include_bytes!("../assets/icons/google.svg")),
+    ("icons/grok.svg", include_bytes!("../assets/icons/grok.svg")),
+    ("icons/copilot.svg", include_bytes!("../assets/icons/copilot.svg")),
+    ("icons/api.svg", include_bytes!("../assets/icons/api.svg")),
+    ("icons/router.svg", include_bytes!("../assets/icons/router.svg")),
+    ("icons/cloud.svg", include_bytes!("../assets/icons/cloud.svg")),
+    ("icons/code.svg", include_bytes!("../assets/icons/code.svg")),
+    ("icons/sub.svg", include_bytes!("../assets/icons/sub.svg")),
+    ("icons/flow.svg", include_bytes!("../assets/icons/flow.svg")),
+    ("icons/local.svg", include_bytes!("../assets/icons/local.svg")),
+    ("icons/mini.svg", include_bytes!("../assets/icons/mini.svg")),
+    ("icons/kimi.svg", include_bytes!("../assets/icons/kimi.svg")),
+    ("icons/pi.svg", include_bytes!("../assets/icons/pi.svg")),
+    ("icons/hermes.svg", include_bytes!("../assets/icons/hermes.svg")),
+    ("icons/claw.svg", include_bytes!("../assets/icons/claw.svg")),
+    ("icons/omp.svg", include_bytes!("../assets/icons/omp.svg")),
+];
+
+/// 品牌图标资源（`AssetSource` 实现）。
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        Ok(ICON_ASSETS
+            .iter()
+            .find(|(p, _)| *p == path)
+            .map(|(_, bytes)| Cow::Borrowed(*bytes)))
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        Ok(ICON_ASSETS
+            .iter()
+            .filter(|(p, _)| p.starts_with(path))
+            .map(|(p, _)| SharedString::from(*p))
+            .collect())
+    }
+}
+
+/// 图标 id → SVG 资源路径（未知返回 None，调用方回退字形）。
+pub fn icon_svg_path(icon_id: &str) -> Option<&'static str> {
+    let id = icon_id.trim();
+    if id.is_empty() {
+        return None;
+    }
+    ICON_ASSETS
+        .iter()
+        .find(|(p, _)| p.strip_prefix("icons/") == Some(&format!("{id}.svg")))
+        .map(|(p, _)| *p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icon_assets_cover_all_brand_icons() {
+        for (id, _, _) in ns_presets::ICONS {
+            let path = icon_svg_path(id).unwrap_or_else(|| panic!("缺少图标资源: {id}"));
+            let bytes = Assets.load(path).unwrap().expect("asset 可加载");
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(text.contains("<svg"), "{id} 不是 SVG");
+            assert!(text.contains("viewBox=\"0 0 24 24\""), "{id} viewBox 不符");
+        }
+        assert!(icon_svg_path("unknown-brand").is_none());
+        assert!(icon_svg_path("").is_none());
+        assert!(Assets.load("icons/nope.svg").unwrap().is_none());
+        assert!(!Assets.list("icons/").unwrap().is_empty());
+    }
+}

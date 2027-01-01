@@ -107,11 +107,11 @@ pub(crate) enum Page {
     Universal,
     ToolConfig,
     Settings,
-
+    Plugins,
 }
 
 impl Page {
-    const ALL: [Page; 14] = [
+    const ALL: [Page; 15] = [
         Page::Providers,
         Page::Routing,
         Page::Mcp,
@@ -126,6 +126,7 @@ impl Page {
         Page::Universal,
         Page::ToolConfig,
         Page::Settings,
+        Page::Plugins,
     ];
 }
 
@@ -146,6 +147,7 @@ fn page_i18n_key(page: Page) -> &'static str {
         Page::Universal => "sidebar.universal",
         Page::ToolConfig => "sidebar.toolconfig",
         Page::Settings => "sidebar.settings",
+        Page::Plugins => "sidebar.plugins",
     }
 }
 
@@ -201,6 +203,33 @@ fn merge_details(
 }
 
 /// Page → 侧栏图标字形（纯文本，后续可换 SVG）。
+/// 页面所属功能键（cc-switch `disabledFeatures`：mcp/skills/prompts/usage/sessions/accounts/routing）。
+fn page_feature(page: Page) -> Option<&'static str> {
+    match page {
+        Page::Routing => Some("routing"),
+        Page::Mcp => Some("mcp"),
+        Page::Skills => Some("skills"),
+        Page::Prompts => Some("prompts"),
+        Page::Usage => Some("usage"),
+        Page::Sessions => Some("sessions"),
+        Page::Accounts => Some("accounts"),
+        Page::Plugins => Some("plugins"),
+        _ => None,
+    }
+}
+
+/// 功能开关的显示名（设置页「功能」卡片用）。
+const FEATURE_TOGGLES: [(&str, &str); 8] = [
+    ("routing", "本地路由"),
+    ("mcp", "MCP"),
+    ("skills", "Skills"),
+    ("prompts", "Prompts"),
+    ("usage", "用量统计"),
+    ("sessions", "会话"),
+    ("accounts", "账号"),
+    ("plugins", "插件"),
+];
+
 fn page_glyph(page: Page) -> &'static str {
     match page {
         Page::Providers => "▤",
@@ -217,6 +246,7 @@ fn page_glyph(page: Page) -> &'static str {
         Page::Universal => "◈",
         Page::ToolConfig => "⚙",
         Page::Settings => "⚙",
+        Page::Plugins => "⧉",
     }
 }
 
@@ -235,6 +265,84 @@ impl ProviderMode {
             ProviderMode::Route => "路由",
             ProviderMode::Stack => "聚合",
         }
+    }
+}
+
+/// 侧栏导航行（对齐 cc-switch NavItem）：展开 h 28 / px 8 / gap 8 / 圆角 6 / 图标 18 / 13px；
+/// 收起 mx auto h 32 w 36 居中图标；选中 bg-selected + 500 字重；hover bg-subtle。
+fn sidebar_nav_row(
+    collapsed: bool,
+    id: (&'static str, usize),
+    glyph: &str,
+    label: &str,
+    active: bool,
+    compact: bool,
+) -> gpui::Stateful<gpui::Div> {
+    use gpui::prelude::*;
+    let mut row = gpui::div()
+        .id(id)
+        .flex()
+        .items_center()
+        .rounded(gpui::px(6.))
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::subtle()))
+        .when(active, |el| el.bg(theme::selected()).font_weight(gpui::FontWeight::MEDIUM));
+    if collapsed {
+        return row
+            .mx_auto()
+            .h(gpui::px(32.))
+            .w(gpui::px(36.))
+            .justify_center()
+            .child(
+                gpui::div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(gpui::px(16.))
+                    .text_color(theme::text_dim())
+                    .child(glyph.to_string()),
+            );
+    }
+    row = row
+        .px(gpui::px(8.))
+        .gap(gpui::px(8.))
+        .child(
+            gpui::div()
+                .w(gpui::px(18.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(gpui::px(14.))
+                .text_color(theme::text_dim())
+                .child(glyph.to_string()),
+        )
+        .child(
+            gpui::div()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_size(gpui::px(13.))
+                .text_color(theme::text())
+                .child(label.to_string()),
+        );
+    if compact {
+        row.flex_grow().flex_shrink().min_w_0().h(gpui::px(28.))
+    } else {
+        row.mx(gpui::px(8.)).w(gpui::px(184.)).h(gpui::px(28.)).flex_none()
+    }
+}
+
+/// 设置目录图标（cc-switch SETTINGS_ITEMS）。
+fn settings_section_glyph(section: SettingsSection) -> &'static str {
+    match section {
+        SettingsSection::General => "⚙",
+        SettingsSection::AppConfig => "📁",
+        SettingsSection::Routing => "⇄",
+        SettingsSection::Network => "🌐",
+        SettingsSection::Data => "🗄",
+        SettingsSection::About => "ℹ",
     }
 }
 
@@ -311,7 +419,8 @@ pub struct SwitchApp {
     pub(crate) store: Arc<RwLock<Store>>,
     pub(crate) active_tool: Tool,
     pub(crate) page: Page,
-    pub(crate) sidebar_visible: bool,
+    /// 侧栏收起为图标轨（持久化于 settings.sidebar_collapsed，对齐 cc-switch 侧栏收起）。
+    pub(crate) sidebar_collapsed: bool,
     pub(crate) status: String,
     /// 状态栏语义色（中性默认、成功玉色、错误朱色）。
     pub(crate) status_tone: StatusTone,
@@ -411,6 +520,8 @@ pub struct SwitchApp {
     pub(crate) session_filter: gpui::Entity<crate::text_field::TextField>,
     /// M11 工具扫描结果（工具, 安装）。
     pub(crate) tools_result: Vec<(ns_tools::Tool, Option<ns_tools::ToolInstall>)>,
+    /// WSL 内的工具探测结果（仅 Windows 有值；其他平台为空）。
+    pub(crate) wsl_tools: Vec<ns_tools::ToolInstall>,
     pub(crate) tools_scanning: bool,
     /// 工具安装/卸载结果消息。
     pub(crate) tool_msg: String,
@@ -441,6 +552,24 @@ pub struct SwitchApp {
     pub(crate) pricing_status: String,
     /// 全局出站代理 URL 输入。
     pub(crate) global_proxy_url: gpui::Entity<crate::text_field::TextField>,
+    /// 隐私过滤：自定义规则输入（匹配内容）。
+    pub(crate) privacy_pattern: gpui::Entity<crate::text_field::TextField>,
+    /// 隐私过滤：自定义规则输入（占位符）。
+    pub(crate) privacy_placeholder: gpui::Entity<crate::text_field::TextField>,
+    /// 隐私过滤：自定义规则是否按正则。
+    pub(crate) privacy_is_regex: bool,
+    /// 隐私过滤：预览输入。
+    pub(crate) privacy_preview_input: gpui::Entity<crate::text_field::TextField>,
+    /// 隐私过滤：预览输出（脱敏后文本 + 替换次数）。
+    pub(crate) privacy_preview_output: String,
+    /// 隐私过滤：操作状态。
+    pub(crate) privacy_status: String,
+    /// 插件页面板状态（已装/目录/市场）。
+    pub(crate) plugins: crate::plugins::PluginsPanel,
+    /// 插件页：目录搜索框。
+    pub(crate) plugin_query: gpui::Entity<crate::text_field::TextField>,
+    /// 插件页：安装/添加市场来源输入。
+    pub(crate) plugin_source: gpui::Entity<crate::text_field::TextField>,
     /// 全局代理操作状态（保存/测试/扫描反馈）。
     pub(crate) proxy_status: String,
     /// 全局代理测试结果（(成功, 延迟毫秒, 错误)）。
@@ -561,7 +690,10 @@ impl SwitchApp {
             store: store.clone(),
             active_tool: Tool::Claude,
             page: Page::Providers,
-            sidebar_visible: true,
+            sidebar_collapsed: store
+                .read()
+                .map(|s| s.config().settings.sidebar_collapsed)
+                .unwrap_or(false),
             status: "就绪".into(),
             status_tone: StatusTone::Neutral,
             switch_conflicts: Vec::new(),
@@ -615,6 +747,7 @@ impl SwitchApp {
             session_collapsed: Vec::new(),
             session_filter: cx.new(|cx| crate::text_field::TextField::new("会话内搜索…", cx)),
             tools_result: Vec::new(),
+            wsl_tools: Vec::new(),
             tools_scanning: false,
             tool_msg: String::new(),
             tool_uninstall_pending: None,
@@ -633,6 +766,15 @@ impl SwitchApp {
             price_cache: cx.new(|cx| crate::text_field::TextField::new("缓存读 $/1M（可选）", cx)),
             pricing_status: String::new(),
             global_proxy_url: cx.new(|cx| crate::text_field::TextField::new("http://127.0.0.1:7890", cx)),
+            privacy_pattern: cx.new(|cx| crate::text_field::TextField::new("关键词或正则", cx)),
+            privacy_placeholder: cx.new(|cx| crate::text_field::TextField::new("占位符（默认 [REDACTED]）", cx)),
+            privacy_is_regex: false,
+            privacy_preview_input: cx.new(|cx| crate::text_field::TextField::new("输入待检测文本…", cx)),
+            privacy_preview_output: String::new(),
+            privacy_status: String::new(),
+            plugins: crate::plugins::PluginsPanel::default(),
+            plugin_query: cx.new(|cx| crate::text_field::TextField::new("搜索插件…", cx)),
+            plugin_source: cx.new(|cx| crate::text_field::TextField::new("插件 id 或市场来源（URL/路径）", cx)),
             proxy_status: String::new(),
             proxy_test: None,
             proxy_scan: Vec::new(),
@@ -1033,13 +1175,48 @@ impl SwitchApp {
     }
 
     fn select_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        // 已禁用的应用不可进入（cc-switch managedApps）。
+        if !self.store.read().map(|s| s.tool_enabled(tool)).unwrap_or(true) {
+            self.status = "该应用已在 设置 → 应用配置 中禁用".into();
+            self.status_tone = StatusTone::Error;
+            cx.notify();
+            return;
+        }
         self.active_tool = tool;
         self.page = Page::Providers;
         cx.notify();
     }
 
+    /// 当前页（若所在功能已关闭则回退到供应商页）。
+    fn effective_page(&self) -> Page {
+        if let Some(key) = page_feature(self.page) {
+            if !self.store.read().map(|s| s.feature_enabled(key)).unwrap_or(true) {
+                return Page::Providers;
+            }
+        }
+        self.page
+    }
+
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        // 功能关闭的页面不可进入（cc-switch：关闭的功能不出现在侧栏也不可访问）。
+        if let Some(key) = page_feature(page) {
+            let enabled = self
+                .store
+                .read()
+                .map(|s| s.feature_enabled(key))
+                .unwrap_or(true);
+            if !enabled {
+                self.status = "该功能已在 设置 → 通用 → 功能 中关闭".into();
+                self.status_tone = StatusTone::Error;
+                cx.notify();
+                return;
+            }
+        }
         self.page = page;
+        // 进入插件页即自动加载（CLI 驱动，后台线程执行）。
+        if page == Page::Plugins && !self.plugins.loaded {
+            self.load_plugins(cx);
+        }
         // 进入 Sessions 页即自动加载会话列表（否则首屏空态，需手动点「刷新」）。
         if page == Page::Sessions && self.sessions.is_empty() && !self.sessions_loading {
             self.load_sessions(cx);
@@ -1065,70 +1242,80 @@ impl SwitchApp {
         cx.notify();
     }
 
+    /// 侧栏顶区（cc-switch SidebarTopBar，macOS 展开态）：44px 红绿灯拖拽条 → 36px 品牌行
+    /// （logo 20 + 名字 14px/600 + 折叠钮 28×28，贴右）。
     fn render_topbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .h(px(44.))
-            .px(px(14.))
+        let toggle = div()
+            .id("topbar-collapse")
+            .cursor_pointer()
+            .size(px(28.))
+            .flex_none()
+            .rounded(px(6.))
             .flex()
             .items_center()
-            .justify_between()
-            .bg(theme::bg_1().opacity(0.78))
-            .border_b_1()
-            .border_color(theme::stroke_a(0.1))
+            .justify_center()
+            .text_size(px(13.))
+            .text_color(theme::text_dim())
+            .hover(|s| s.bg(theme::subtle()))
+            .active(|s| s.text_color(theme::text()))
+            .child(if self.sidebar_collapsed { "»" } else { "«" })
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar_collapse(cx)));
+        if self.sidebar_collapsed {
+            // 收起态（cc-switch macOS rail）：44px 红绿灯条 + 上移 16px 的 32px 居中折叠钮。
+            return div()
+                .flex_shrink_0()
+                .flex_col()
+                .child(div().h(px(44.)))
+                .child(
+                    div()
+                        .mt(px(-16.))
+                        .h(px(32.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(toggle),
+                )
+                .into_any_element();
+        }
+        // 展开态（cc-switch SidebarTopBar）：44px 红绿灯拖拽条 + 36px 品牌行（底距 8）。
+        div()
+            .flex_shrink_0()
+            .flex_col()
+            .child(div().h(px(44.)))
             .child(
                 div()
+                    .h(px(36.))
+                    .mb(px(8.))
+                    .pl(px(16.))
+                    .pr(px(8.))
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(widgets::brand_mark(22.))
+                    .child(widgets::brand_mark(20.))
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_size(px(14.))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme::text())
                             .child("ns-switch"),
                     )
-                    .child(
-                        div()
-                            .id("topbar-collapse")
-                            .cursor_pointer()
-                            .size(px(26.))
-                            .rounded(px(6.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(11.))
-                            .text_color(theme::text_dim())
-                            .hover(|s| s.bg(theme::stroke_a(0.08)))
-                            .child(if self.sidebar_visible { "«" } else { "»" })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.sidebar_visible = !this.sidebar_visible;
-                                cx.notify();
-                            })),
-                    ),
+                    .child(toggle),
             )
-            .when(
-                self.store
-                    .read()
-                    .map(|s| s.config().settings.project_switcher)
-                    .unwrap_or(false),
-                |el| {
-                    el.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(widgets::section_label("项目"))
-                            .child(
-                                widgets::ghost_button("top-project", "切换项目…")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.open_menu = Some("project".to_string());
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                },
-            )
+            .into_any_element()
+    }
+
+    /// 切换侧栏收起（图标轨）并持久化（对齐 cc-switch useSidebarCollapsed 手动收起）。
+    fn toggle_sidebar_collapse(&mut self, cx: &mut Context<Self>) {
+        self.sidebar_collapsed = !self.sidebar_collapsed;
+        if let Ok(mut s) = self.store.write() {
+            let _ = s.set_sidebar_collapsed(self.sidebar_collapsed);
+        }
+        cx.notify();
     }
 
     /// 侧栏（cc-switch v7 布局）：顶条 → 应用列表滚动区 → 分隔线 → 全局页面项（贴底）→ 分隔线 → 底栏（应用/设置）。
@@ -1140,12 +1327,67 @@ impl SwitchApp {
                 .map(|s| s.config().settings.language.clone())
                 .unwrap_or_else(|_| "zh-cn".into()),
         );
-        // 全局页面项（cc-switch MainDirectory 的 globals：MCP/Skills/Prompts/Usage/Sessions 等）。
-        const GLOBAL_PAGES: [Page; 11] = [
+        let collapsed = self.sidebar_collapsed;
+
+        let sep_top = if collapsed {
+            div().h(px(1.)).flex_shrink_0().mx_auto().w(px(36.)).my(px(6.)).bg(theme::stroke())
+        } else {
+            div().h(px(1.)).flex_shrink_0().mx(px(16.)).mt(px(2.)).mb(px(6.)).bg(theme::stroke())
+        };
+        let sep_mid = if collapsed {
+            div().h(px(1.)).flex_shrink_0().mx_auto().w(px(36.)).my(px(6.)).bg(theme::stroke())
+        } else {
+            div().h(px(1.)).flex_shrink_0().mx(px(16.)).my(px(6.)).bg(theme::stroke())
+        };
+
+        // 设置页：整条侧栏换成设置目录（对齐 cc-switch SettingsDirectory）。
+        if self.page == Page::Settings {
+            return div()
+                .w(px(if collapsed { 76. } else { 200. }))
+                .flex_none()
+                .h_full()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .bg(theme::bg_1())
+                .border_r_1()
+                .border_color(theme::stroke())
+                .child(self.render_topbar(cx))
+                .child(
+                    div()
+                        .id("settings-directory")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .pt(px(2.))
+                        .pb(px(8.))
+                        .flex()
+                        .flex_col()
+                        .children(SettingsSection::ALL.into_iter().enumerate().map(|(i, section)| {
+                            sidebar_nav_row(
+                                collapsed,
+                                ("settings-sec", i),
+                                settings_section_glyph(section),
+                                section.label(),
+                                self.settings_section == section,
+                                false,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.settings_section = section;
+                                cx.notify();
+                            }))
+                        })),
+                )
+                .into_any_element();
+        }
+
+        // 全局页面项（对齐 cc-switch MainDirectory 的 globals：行高 28、图标 18、文字 13）。
+        const GLOBAL_PAGES: [Page; 12] = [
             Page::Routing,
             Page::Tools,
             Page::Mcp,
             Page::Skills,
+            Page::Plugins,
             Page::Prompts,
             Page::Usage,
             Page::Sessions,
@@ -1156,13 +1398,17 @@ impl SwitchApp {
         ];
         // 当前生效模式缓存（每工具：路由/聚合/直连）。
         let store = self.store.read().expect("store lock");
+        // 关闭的功能不出现在侧栏（cc-switch `isViewListed`）。
+        let feature_enabled: std::collections::BTreeMap<&'static str, bool> = FEATURE_TOGGLES
+            .iter()
+            .map(|(k, _)| (*k, store.feature_enabled(k)))
+            .collect();
         let tools = store
             .tool_order()
             .into_iter()
-            .filter(|&t| store.tool_visible(t))
+            .filter(|&t| store.tool_visible(t) && store.tool_enabled(t))
             .collect::<Vec<_>>();
         let mut mode_map = std::collections::BTreeMap::new();
-        let mut usage_map = std::collections::BTreeMap::new();
         for &t in &tools {
             let rc = store.config().settings.routing_for(t);
             let agg = store.config().aggregation_for(t);
@@ -1176,41 +1422,21 @@ impl SwitchApp {
                     ProviderMode::Direct
                 },
             );
-            if let Some(u) = self.usage.get(t.id_str()) {
-                if u.remaining.is_some() || u.total.is_some() {
-                    usage_map.insert(t.id_str().to_string(), u.clone());
-                }
-            }
         }
         drop(store);
 
         div()
-            .w(px(200.))
+            .w(px(if collapsed { 76. } else { 200. }))
             .flex_none()
             .h_full()
             .flex()
             .flex_col()
-            .bg(theme::bg_1().opacity(0.56))
+            .overflow_hidden()
+            .bg(theme::bg_1())
             .border_r_1()
-            .border_color(theme::stroke_a(0.1))
-            // 顶条
-            .child(
-                div()
-                    .h(px(36.))
-                    .px(px(12.))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .border_b_1()
-                    .border_color(theme::stroke_a(0.08))
-                    .child(widgets::section_label("AI 工具"))
-                    .child(
-                        div()
-                            .text_size(px(9.5))
-                            .text_color(theme::text_faint())
-                            .child(format!("{} 个", tools.len())),
-                    ),
-            )
+            .border_color(theme::stroke())
+            // 顶区：44px 红绿灯拖拽条 + 品牌行 / 收起态折叠钮（对齐 cc-switch SidebarTopBar）
+            .child(self.render_topbar(cx))
             // 应用列表（唯一滚动区）
             .child(
                 div()
@@ -1218,86 +1444,110 @@ impl SwitchApp {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .py(px(6.))
-                    .px(px(6.))
+                    .pt(px(2.))
+                    .pb(px(8.))
                     .flex()
                     .flex_col()
                     .children({
                         tools.into_iter().enumerate().map(|(i, tool)| {
                             let active = tool == self.active_tool;
                             let mode = mode_map.get(tool.id_str()).copied().unwrap_or(ProviderMode::Direct);
-                            let usage = usage_map.get(tool.id_str()).cloned();
+                            if collapsed {
+                                return div()
+                                    .id(("tool-item", i))
+                                    .mx_auto()
+                                    .h(px(32.))
+                                    .w(px(36.))
+                                    .flex_none()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(6.))
+                                    .cursor_pointer()
+                                    .hover(|style| style.bg(theme::subtle()))
+                                    .when(active, |el| el.bg(theme::selected()))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.select_tool(tool, cx);
+                                    }))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .text_size(px(15.))
+                                            .text_color(theme::text_dim())
+                                            .child(tool.glyph()),
+                                    );
+                            }
                             div()
                                 .id(("tool-item", i))
-                                .h(px(30.))
+                                .mx(px(8.))
+                                .w(px(184.))
+                                .flex_none()
+                                .h(px(28.))
                                 .px(px(8.))
                                 .flex()
                                 .items_center()
                                 .gap(px(8.))
                                 .rounded(px(6.))
-                                .bg(if active {
-                                    theme::accent_a(0.12)
-                                } else {
-                                    theme::alpha(0xffffff, 0.0)
-                                })
                                 .cursor_pointer()
-                                .hover(|style| style.bg(theme::stroke_a(0.07)))
+                                .hover(|style| style.bg(theme::subtle()))
+                                .when(active, |el| el.bg(theme::selected()).font_weight(gpui::FontWeight::MEDIUM))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.select_tool(tool, cx);
                                 }))
                                 .child(
                                     div()
-                                        .w(px(18.))
-                                        .text_size(px(12.))
-                                        .text_color(rgb(if active {
-                                            theme::ACCENT
-                                        } else {
-                                            theme::TEXT_FAINT
-                                        }))
+                                        .w(px(16.))
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_size(px(13.))
+                                        .text_color(theme::text_dim())
                                         .child(tool.glyph()),
                                 )
                                 .child(
                                     div()
-                                        .flex_1()
                                         .min_w_0()
+                                        .flex_1()
                                         .overflow_hidden()
                                         .text_ellipsis()
                                         .whitespace_nowrap()
-                                        .text_size(px(11.5))
-                                        .text_color(if active {
-                                            theme::text()
-                                        } else {
-                                            theme::text_dim()
-                                        })
+                                        .text_size(px(13.))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+
+                                        .text_color(theme::text())
                                         .child(tool.label()),
                                 )
+                                // 模式标签（对齐 cc-switch modeTag：高 18、px 6、圆角全、11px/500、软底无描边；选中的不显示）
                                 .child(if !active {
-                                    // 模式状态标签（对齐 cc-switch AppNavItem modeTag）。
                                     match mode {
-                                        ProviderMode::Route => widgets::pill("路由", theme::jade()),
-                                        ProviderMode::Stack => widgets::pill("聚合", theme::accent()),
+                                        ProviderMode::Route => div()
+                                            .h(px(18.))
+                                            .px(px(6.))
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .rounded_full()
+                                            .bg(theme::route_soft())
+                                            .text_size(px(11.))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(theme::route_text())
+                                            .child("路由"),
+                                        ProviderMode::Stack => div()
+                                            .h(px(18.))
+                                            .px(px(6.))
+                                            .flex_shrink_0()
+                                            .flex()
+                                            .items_center()
+                                            .rounded_full()
+                                            .bg(theme::stack_soft())
+                                            .text_size(px(11.))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(theme::stack_text())
+                                            .child("聚合"),
                                         ProviderMode::Direct => div(),
-                                    }
-                                } else {
-                                    div()
-                                })
-                                .child(if let Some(u) = usage {
-                                    // 用量尾注（对齐 cc-switch 今日用量）。
-                                    let mut line = String::new();
-                                    let unit = if u.unit.is_empty() { String::new() } else { format!(" {}", u.unit) };
-                                    let currency = u.currency.as_deref().unwrap_or("");
-                                    if let Some(total) = u.total {
-                                        line.push_str(&format!("{total}{unit}{currency}"));
-                                    } else if let Some(rem) = u.remaining {
-                                        line.push_str(&format!("剩 {rem}{unit}{currency}"));
-                                    }
-                                    if !line.is_empty() {
-                                        div()
-                                            .text_size(px(9.))
-                                            .text_color(theme::text_faint())
-                                            .child(line)
-                                    } else {
-                                        div()
                                     }
                                 } else {
                                     div()
@@ -1305,167 +1555,64 @@ impl SwitchApp {
                         })
                     }),
             )
-            // 分隔线
-            .child(
-                div()
-                    .h(px(1.))
-                    .flex_shrink_0()
-                    .mx(px(10.))
-                    .my(px(4.))
-                    .bg(theme::stroke_a(0.1)),
-            )
+            .child(sep_top)
             // 全局页面项（贴底）
             .child(
                 div()
                     .flex_none()
                     .flex_col()
-                    .children(GLOBAL_PAGES.into_iter().enumerate().map(|(i, page)| {
-                        let active = page == self.page;
-                        div()
-                            .id(("page-item", i))
-                            .h(px(26.))
-                            .px(px(8.))
-                            .mx(px(4.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .rounded(px(6.))
-                            .bg(if active {
-                                theme::accent_a(0.12)
-                            } else {
-                                theme::alpha(0xffffff, 0.0)
-                            })
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme::stroke_a(0.07)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.select_page(page, cx);
-                            }))
-                            .child(
-                                div()
-                                    .w(px(18.))
-                                    .text_size(px(11.))
-                                    .text_color(rgb(if active {
-                                        theme::ACCENT
-                                    } else {
-                                        theme::TEXT_FAINT
-                                    }))
-                                    .child(page_glyph(page)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(if active {
-                                        theme::text()
-                                    } else {
-                                        theme::text_dim()
-                                    })
-                                    .child(crate::i18n::t(lang, page_i18n_key(page))),
-                            )
+                    .children(GLOBAL_PAGES.into_iter().enumerate().filter(|(_, page)| {
+                        page_feature(*page).map(|k| feature_enabled.get(k).copied().unwrap_or(true)).unwrap_or(true)
+                    }).map(|(i, page)| {
+                        sidebar_nav_row(
+                            collapsed,
+                            ("page-item", i),
+                            page_glyph(page),
+                            crate::i18n::t(lang, page_i18n_key(page)),
+                            page == self.page,
+                            false,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.select_page(page, cx);
+                        }))
                     })),
             )
-            // 分隔线
+            .child(sep_mid)
+            // 底栏：应用管理 + 设置（cc-switch：展开 flex gap-1 px-2 pb-2 两项 compact；收起竖排）
             .child(
                 div()
-                    .h(px(1.))
                     .flex_shrink_0()
-                    .mx(px(10.))
-                    .my(px(4.))
-                    .bg(theme::stroke_a(0.1)),
-            )
-            // 底栏：应用管理 + 设置
-            .child(
-                div()
-                    .h(px(38.))
-                    .px(px(8.))
-                    .pb(px(6.))
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
+                    .pb(px(8.))
+                    .when(collapsed, |el| el.flex_col().items_center())
+                    .when(!collapsed, |el| el.px(px(8.)).flex().items_center().gap(px(4.)))
                     .child(
-                        div()
-                            .id(("page-item", 99usize))
-                            .flex_1()
-                            .h(px(28.))
-                            .px(px(8.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .rounded(px(6.))
-                            .bg(if self.page == Page::Apps {
-                                theme::accent_a(0.12)
-                            } else {
-                                theme::alpha(0xffffff, 0.0)
-                            })
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme::stroke_a(0.07)))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.select_page(Page::Apps, cx);
-                            }))
-                            .child(
-                                div()
-                                    .w(px(18.))
-                                    .text_size(px(11.))
-                                    .text_color(rgb(if self.page == Page::Apps {
-                                        theme::ACCENT
-                                    } else {
-                                        theme::TEXT_FAINT
-                                    }))
-                                    .child("▦"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(if self.page == Page::Apps {
-                                        theme::text()
-                                    } else {
-                                        theme::text_dim()
-                                    })
-                                    .child(crate::i18n::t(lang, page_i18n_key(Page::Apps))),
-                            ),
+                        sidebar_nav_row(
+                            collapsed,
+                            ("page-item", 99usize),
+                            "▦",
+                            crate::i18n::t(lang, page_i18n_key(Page::Apps)),
+                            self.page == Page::Apps,
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.select_page(Page::Apps, cx);
+                        })),
                     )
                     .child(
-                        div()
-                            .id(("page-item", 100usize))
-                            .flex_1()
-                            .h(px(28.))
-                            .px(px(8.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .rounded(px(6.))
-                            .bg(if self.page == Page::Settings {
-                                theme::accent_a(0.12)
-                            } else {
-                                theme::alpha(0xffffff, 0.0)
-                            })
-                            .cursor_pointer()
-                            .hover(|style| style.bg(theme::stroke_a(0.07)))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.select_page(Page::Settings, cx);
-                            }))
-                            .child(
-                                div()
-                                    .w(px(18.))
-                                    .text_size(px(11.))
-                                    .text_color(rgb(if self.page == Page::Settings {
-                                        theme::ACCENT
-                                    } else {
-                                        theme::TEXT_FAINT
-                                    }))
-                                    .child("⚙"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(if self.page == Page::Settings {
-                                        theme::text()
-                                    } else {
-                                        theme::text_dim()
-                                    })
-                                    .child(crate::i18n::t(lang, page_i18n_key(Page::Settings))),
-                            ),
+                        sidebar_nav_row(
+                            collapsed,
+                            ("page-item", 100usize),
+                            "⚙",
+                            crate::i18n::t(lang, page_i18n_key(Page::Settings)),
+                            self.page == Page::Settings,
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.select_page(Page::Settings, cx);
+                        })),
                     ),
             )
+            .into_any_element()
     }
 
     fn render_provider_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1495,78 +1642,117 @@ impl SwitchApp {
             .h_full()
             .flex()
             .flex_col()
-            // 页头（cc-switch AppPageHeader：高 52，左图标+标题+副标题，右操作区）
+            // 页头（cc-switch AppPageHeader app 变体：高 52、pl 24 pr 16、gap 20、
+            // 图标 22 盒 + 标题 16/600 + 副标题 13 fg-3；右侧 搜索 32×32、实心「＋ 添加供应商」、⋯ 32×32）
             .child(
                 div()
                     .h(px(52.))
-                    .px(px(20.))
+                    .flex_shrink_0()
+                    .pl(px(24.))
+                    .pr(px(16.))
                     .flex()
                     .items_center()
-                    .justify_between()
                     .gap(px(20.))
                     .border_b_1()
-                    .border_color(theme::stroke_a(0.08))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(10.))
                             .child(
-                                // 工具图标（对齐 AppPageHeader icon）
                                 div()
                                     .size(px(22.))
+                                    .flex_shrink_0()
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_size(px(12.))
-                                    .text_color(theme::accent())
+                                    .text_size(px(16.))
+                                    .text_color(theme::text())
                                     .child(self.active_tool.glyph()),
                             )
                             .child(
                                 div()
-                                    .text_size(px(15.))
+                                    .text_size(px(16.))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child(self.active_tool.label()),
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(px(13.))
                                     .text_color(theme::text_faint())
                                     .child("供应商"),
-                            )
-                            .child(widgets::pill(
-                                if self.active_tool.is_switch() { "切换" } else { "共存" },
-                                theme::jade(),
-                            )),
+                            ),
                     )
+                    .child(div().flex_1())
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(10.))
+                            .gap(px(8.))
+                            .when(
+                                self.store
+                                    .read()
+                                    .map(|s| s.config().settings.project_switcher)
+                                    .unwrap_or(false),
+                                |el| {
+                                    // 项目切换器（设置开启后显示，对齐 cc-switch 页头 ProfileSwitcher）
+                                    el.child(
+                                        widgets::ghost_button("top-project", "切换项目…")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.open_menu = Some("project".to_string());
+                                                cx.notify();
+                                            })),
+                                    )
+                                },
+                            )
                             .child(
                                 div()
-                                    .text_size(px(11.))
-                                    .text_color(theme::text_faint())
-                                    .child(format!("{} 个供应商", providers.len())),
-                            )
-                            .child(
-                                widgets::ghost_button("page-export", "导出")
-                                    .on_click(cx.listener(Self::export_providers)),
-                            )
-                            .child(
-                                widgets::ghost_button("page-import-current", "从当前配置导入")
-                                    .on_click(cx.listener(Self::import_current_provider)),
-                            )
-                            .child(
-                                widgets::ghost_button("page-import", "导入")
-                                    .on_click(cx.listener(Self::import_providers)),
+                                    .id("page-search")
+                                    .cursor_pointer()
+                                    .size(px(32.))
+                                    .flex_shrink_0()
+                                    .rounded(px(6.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(15.))
+                                    .text_color(theme::text_dim())
+                                    .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
+                                    .child("⌕")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let handle = this.provider_search.read(cx).focus_handle();
+                                        window.focus(&handle);
+                                    })),
                             )
                             .child(
                                 widgets::primary_button("page-add", "＋ 添加供应商")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.open_add_dialog(cx);
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id("page-more")
+                                    .cursor_pointer()
+                                    .size(px(32.))
+                                    .flex_shrink_0()
+                                    .rounded(px(6.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(15.))
+                                    .text_color(theme::text_dim())
+                                    .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
+                                    .child("⋯")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_menu = if this.open_menu.as_deref() == Some("page-more") {
+                                            None
+                                        } else {
+                                            Some("page-more".to_string())
+                                        };
+                                        cx.notify();
                                     })),
                             ),
                     ),
@@ -1633,10 +1819,12 @@ impl SwitchApp {
                     .id("provider-scroll")
                     .flex_1()
                     .overflow_y_scroll()
-                    .p(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
                     .flex()
                     .flex_col()
-                    .gap(px(10.))
+                    .gap(px(16.))
                     .on_drop(cx.listener(move |this, drag: &ProviderDrag, _, cx| {
                         if let Some(target) = this.drop_target.clone() {
                             this.move_provider(&drag.id, &target, cx);
@@ -1646,7 +1834,7 @@ impl SwitchApp {
                         cx.notify();
                     }))
                     .child(
-                        // 列表首行：分区标题（左）+ 搜索框（右），对齐 cc-switch searchField
+                        // 列表首行：分区标题（caption 12/600 fg-2）+（非路由工具）搜索框
                         div()
                             .flex()
                             .items_center()
@@ -1654,7 +1842,7 @@ impl SwitchApp {
                             .gap(px(12.))
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(px(12.))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text_dim())
                                     .child(if providers.is_empty() {
@@ -1663,26 +1851,28 @@ impl SwitchApp {
                                         "全部供应商".to_string()
                                     }),
                             )
-                            .child(
-                                div()
-                                    .w(px(200.))
-                                    .h(px(30.))
-                                    .px(px(10.))
-                                    .rounded(px(8.))
-                                    .bg(theme::alpha(0x000000, 0.25))
-                                    .border_1()
-                                    .border_color(theme::stroke_a(0.14))
-                                    .flex()
-                                    .items_center()
-                                    .child(self.provider_search.clone()),
-                            ),
+                            .when(!self.active_tool.supports_routing(), |el| {
+                                el.child(
+                                    div()
+                                        .w(px(256.))
+                                        .h(px(32.))
+                                        .px(px(10.))
+                                        .rounded(px(6.))
+                                        .bg(theme::surface())
+                                        .border_1()
+                                        .border_color(theme::border_strong())
+                                        .flex()
+                                        .items_center()
+                                        .child(self.provider_search.clone()),
+                                )
+                            }),
                     )
                     .child(if providers.is_empty() {
                         self.render_empty_state(cx).into_any_element()
                     } else {
                         div()
                             .flex_col()
-                            .gap(px(10.))
+                            .gap(px(8.))
                             .children(
                                 providers
                                     .iter()
@@ -1719,7 +1909,9 @@ impl SwitchApp {
             )
     }
 
-    /// 供应商页模式标签（直连/路由/聚合，对齐 cc-switch ModeTabs）。
+    /// 供应商页模式标签（直连/路由/聚合，对齐 cc-switch ModeTabs）：
+    /// 行高 min 48、左右 24、上 12；分段控件高 36 圆角 10 底 subtle 内边距 3 gap 2；
+    /// 段高 30 最小宽 96 左右 16 gap 6 圆角 7 13px；选中段抬升底、生效模式文字着色 + 6px 圆点。
     fn render_provider_mode_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tool = self.active_tool;
         let supports_stack = tool.supports_aggregation();
@@ -1746,50 +1938,85 @@ impl SwitchApp {
         } else {
             ProviderMode::Direct
         };
+        let mode_tone = |mode: ProviderMode| -> Hsla {
+            match mode {
+                ProviderMode::Direct => theme::mode_color(theme::ModeColor::Direct),
+                ProviderMode::Route => theme::mode_color(theme::ModeColor::Route),
+                ProviderMode::Stack => theme::mode_color(theme::ModeColor::Stack),
+            }
+        };
+        let mode_glyph = |mode: ProviderMode| -> &'static str {
+            match mode {
+                ProviderMode::Direct => "⊕",
+                ProviderMode::Route => "⇄",
+                ProviderMode::Stack => "▤",
+            }
+        };
 
+        // 非路由工具（如共存型）无模式切换行，对齐 cc-switch（只有 modeAppId 才渲染 ModeTabs）。
+        if !tool.supports_routing() {
+            return div().into_any_element();
+        }
         div()
-            .px(px(16.))
-            .py(px(8.))
+            .flex_shrink_0()
+            .min_h(px(48.))
+            .px(px(24.))
+            .pt(px(12.))
             .flex()
             .items_center()
-            .gap(px(10.))
+            .gap(px(16.))
             .child(
                 div()
+                    .h(px(36.))
+                    .p(px(3.))
                     .flex()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(2.))
+                    .rounded(px(10.))
+                    .bg(theme::subtle())
                     .children(modes.into_iter().enumerate().map(|(i, mode)| {
                         let selected = self.provider_mode == mode;
                         let is_active = active_mode == mode;
+                        let text_color = if is_active {
+                            mode_tone(mode)
+                        } else if selected {
+                            theme::text()
+                        } else {
+                            theme::text_dim()
+                        };
                         div()
                             .id(("provider-mode", i))
-                            .px(px(14.))
                             .h(px(30.))
+                            .min_w(px(96.))
+                            .px(px(16.))
                             .flex()
                             .items_center()
+                            .justify_center()
                             .gap(px(6.))
-                            .rounded(px(8.))
+                            .rounded(px(7.))
                             .cursor_pointer()
-                            .bg(if selected {
-                                theme::accent_a(0.18)
+                            .when(selected, |el| el.bg(theme::surface()))
+                            .text_color(text_color)
+                            .text_size(px(13.))
+                            .font_weight(if selected || is_active {
+                                gpui::FontWeight::SEMIBOLD
                             } else {
-                                theme::surface_a(0.4)
+                                gpui::FontWeight::MEDIUM
                             })
-                            .border_1()
-                            .border_color(if selected {
-                                theme::accent_a(0.5)
-                            } else {
-                                theme::stroke_a(0.1)
-                            })
-                            .text_color(if selected {
-                                theme::accent()
-                            } else {
-                                theme::text_dim()
-                            })
-                            .text_size(px(12.))
+                            .hover(|style| style.text_color(theme::text()))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(if selected { text_color } else { theme::text_dim() })
+                                    .child(mode_glyph(mode)),
+                            )
                             .child(mode.label())
                             .child(if is_active {
-                                widgets::status_dot(theme::jade(), 6.)
+                                div()
+                                    .size(px(6.))
+                                    .flex_shrink_0()
+                                    .rounded_full()
+                                    .bg(mode_tone(mode))
                             } else {
                                 div()
                             })
@@ -1799,6 +2026,29 @@ impl SwitchApp {
                             }))
                     })),
             )
+            // 右侧弹性空白 + 搜索框（cc-switch ModeTabs searchSlot：w-64=256、h 32、圆角 6、surface 底）
+            .child(div().flex_1())
+            .child(
+                div()
+                    .w(px(256.))
+                    .h(px(32.))
+                    .px(px(10.))
+                    .rounded(px(6.))
+                    .bg(theme::surface())
+                    .border_1()
+                    .border_color(theme::border_strong())
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(theme::text_faint())
+                            .child("⌕"),
+                    )
+                    .child(div().flex_1().min_w_0().child(self.provider_search.clone())),
+            )
+            .into_any_element()
     }
 
     /// 拖拽排序：把 `from` 移到 `to` 之前（列表其余顺延）。
@@ -1832,10 +2082,145 @@ impl SwitchApp {
         cx.notify();
     }
 
+    /// 导出当前请求明细为 CSV（cc-switch 用量导出 CSV 形态）。
+    /// 导出用量为 Excel（xlsx：请求明细/模型统计/每日趋势 三工作表）。
+    fn export_usage_xlsx(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) {
+        let details = self.usage_details.clone();
+        let stats = self.session_stats.clone();
+        if details.is_empty() && stats.is_empty() {
+            self.status = "暂无可导出的用量数据（先刷新用量）".into();
+            self.status_tone = StatusTone::Error;
+            cx.notify();
+            return;
+        }
+        // 合并每日趋势（按工具拆分 → 按日聚合）。
+        let mut daily_map: std::collections::BTreeMap<String, ns_usage::DailyCount> =
+            std::collections::BTreeMap::new();
+        for list in self.usage_daily_by_tool.values() {
+            for d in list {
+                let e = daily_map
+                    .entry(d.date.clone())
+                    .or_insert_with(|| ns_usage::DailyCount {
+                        date: d.date.clone(),
+                        ..Default::default()
+                    });
+                e.requests += d.requests;
+                e.input_tokens += d.input_tokens;
+                e.output_tokens += d.output_tokens;
+            }
+        }
+        let daily: Vec<ns_usage::DailyCount> = daily_map.into_values().collect();
+        // 供应商维度：本地路由请求日志（含上游供应商名）。
+        let proxy_rows: Vec<ns_usage::ProxyLogRow> = self
+            .routing
+            .request_log
+            .snapshot()
+            .into_iter()
+            .map(|e| ns_usage::ProxyLogRow {
+                ts_ms: e.ts_ms,
+                tool: e.tool,
+                provider: e.provider,
+                requested_model: e.requested_model,
+                actual_model: e.actual_model,
+                status: e.status,
+                elapsed_ms: e.elapsed_ms,
+            })
+            .collect();
+        let bytes = ns_usage::usage_workbook_with_proxy(&details, &stats, &daily, &proxy_rows);
+        let dir = std::env::current_dir().unwrap_or_else(|_| std::env::temp_dir());
+        let receiver = cx.prompt_for_new_path(&dir, Some("ns-switch-usage.xlsx"));
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(p))) => Some(p),
+                Ok(Ok(None)) => None,
+                Ok(Err(e)) => {
+                    this.update(cx, |this, cx| {
+                        this.status = format!("导出失败: {e}");
+                        this.status_tone = StatusTone::Error;
+                        cx.notify();
+                    })
+                    .ok();
+                    None
+                }
+                Err(_) => None,
+            };
+            if let Some(path) = path {
+                let res = std::fs::write(&path, &bytes);
+                this.update(cx, |this, cx| {
+                    match res {
+                        Ok(()) => {
+                            this.status = format!(
+                                "已导出 Excel（{} 条明细 / {} 模型 / {} 天 / 4 工作表）→ {}",
+                                details.len(),
+                                stats.len(),
+                                daily.len(),
+                                path.display()
+                            );
+                            this.status_tone = StatusTone::Success;
+                        }
+                        Err(e) => {
+                            this.status = format!("导出失败: {e}");
+                            this.status_tone = StatusTone::Error;
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn export_usage_csv(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) {
+        let details = self.usage_details.clone();
+        if details.is_empty() {
+            self.status = "暂无可导出的请求明细（先刷新用量）".into();
+            self.status_tone = StatusTone::Error;
+            cx.notify();
+            return;
+        }
+        let csv = ns_usage::details_to_csv(&details);
+        let dir = std::env::current_dir().unwrap_or_else(|_| std::env::temp_dir());
+        let receiver = cx.prompt_for_new_path(&dir, Some("ns-switch-usage.csv"));
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(p))) => Some(p),
+                Ok(Ok(None)) => None,
+                Ok(Err(e)) => {
+                    this.update(cx, |this, cx| {
+                        this.status = format!("导出失败: {e}");
+                        this.status_tone = StatusTone::Error;
+                        cx.notify();
+                    })
+                    .ok();
+                    None
+                }
+                Err(_) => None,
+            };
+            if let Some(path) = path {
+                let res = std::fs::write(&path, &csv);
+                this.update(cx, |this, cx| {
+                    match res {
+                        Ok(()) => {
+                            this.status = format!("已导出 {} 条请求明细 → {}", details.len(), path.display());
+                            this.status_tone = StatusTone::Success;
+                        }
+                        Err(e) => {
+                            this.status = format!("导出失败: {e}");
+                            this.status_tone = StatusTone::Error;
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
     /// 导出当前工具供应商到 JSON 文件（通过系统保存对话框）。
     fn export_providers(
         &mut self,
-        _: &gpui::ClickEvent,
         _: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
@@ -1883,7 +2268,6 @@ impl SwitchApp {
     /// 从 JSON 文件导入供应商（通过系统打开对话框）。
     fn import_providers(
         &mut self,
-        _: &gpui::ClickEvent,
         _: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
@@ -1935,7 +2319,6 @@ impl SwitchApp {
     /// 从当前客户端 live 配置导入为供应商（Claude/Desktop/Codex/Gemini/Grok）。
     fn import_current_provider(
         &mut self,
-        _: &gpui::ClickEvent,
         _: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
@@ -2034,6 +2417,13 @@ impl SwitchApp {
         current_provider: Option<&ns_presets::Provider>,
         cx: &mut Context<Self>,
     ) {
+        // 应用已禁用：不读写其客户端配置（cc-switch managedApps）。
+        if !self.store.read().map(|s| s.tool_enabled(tool)).unwrap_or(true) {
+            self.status = format!("{} 已禁用，切换被拒绝（设置 → 应用配置 启用）", tool.label());
+            self.status_tone = StatusTone::Error;
+            cx.notify();
+            return;
+        }
         // 写入前冲突检测：目标 live 文件被手动改动/他方占用 → 暂停并请求确认。
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let conflicts = home
@@ -2463,24 +2853,78 @@ impl SwitchApp {
                             s.push(gs);
                         }
                     }
+                    // OpenClaw 统计合并（CLI 会话级 token）。
+                    let mut extra_stats = Vec::new();
+                    for os in ns_usage::scan_openclaw_sessions(h, 0) {
+                        extra_stats.push(os);
+                    }
+                    // Pi / Omp / OpenCode / Kimi / Mcode 用量扫描（按工具返回 stats/details/daily）。
+                    let (pi_s, pi_d, pi_dl) = ns_usage::scan_pi_usage(h);
+                    let (omp_s, omp_d, omp_dl) = ns_usage::scan_omp_usage(h);
+                    let (oc_s, oc_d, oc_dl) = ns_usage::scan_opencode_usage(h);
+                    let (kimi_s, kimi_d, kimi_dl) = ns_usage::scan_kimi_usage(h);
+                    let (mc_s, mc_d, mc_dl) = ns_usage::scan_mcode_usage(h);
+                    let (gk_s, gk_d, gk_dl) = ns_usage::scan_grokbuild_usage(h);
+                    let (hm_s, hm_d, hm_dl) = ns_usage::scan_hermes_usage(h);
+                    let (agy_s, agy_d, agy_dl) = ns_usage::scan_agy_usage(h);
+                    extra_stats.extend(agy_s);
+                    extra_stats.extend(gk_s);
+                    extra_stats.extend(hm_s);
+                    extra_stats.extend(pi_s);
+                    extra_stats.extend(omp_s);
+                    extra_stats.extend(oc_s);
+                    extra_stats.extend(kimi_s);
+                    extra_stats.extend(mc_s);
+                    for os in extra_stats {
+                        if let Some(existing) = s.iter_mut().find(|e| e.model == os.model) {
+                            existing.requests += os.requests;
+                            existing.input_tokens += os.input_tokens;
+                            existing.output_tokens += os.output_tokens;
+                            existing.cache_read_tokens += os.cache_read_tokens;
+                            existing.cost_usd = ns_usage::cost_with_custom(
+                                &existing.model,
+                                existing.input_tokens,
+                                existing.output_tokens,
+                                existing.cache_read_tokens,
+                                &custom,
+                            );
+                        } else {
+                            s.push(os);
+                        }
+                    }
                     s.sort_by(|a, b| b.requests.cmp(&a.requests));
                     let range = this_usage_range;
                     let claude_daily = ns_usage::scan_claude_daily(h, range);
                     let codex_daily = ns_usage::scan_codex_daily(h, range);
                     let gemini_daily = ns_usage::scan_gemini_daily(h, range);
+                    let openclaw_daily = ns_usage::scan_openclaw_daily(h, range);
                     let by_tool = {
                         let mut m = std::collections::BTreeMap::new();
                         m.insert("claude".to_string(), claude_daily.clone());
                         m.insert("codex".to_string(), codex_daily.clone());
                         m.insert("gemini".to_string(), gemini_daily.clone());
+                        m.insert("openclaw".to_string(), openclaw_daily.clone());
+                        m.insert("pi".to_string(), pi_dl.clone());
+                        m.insert("omp".to_string(), omp_dl.clone());
+                        m.insert("opencode".to_string(), oc_dl.clone());
+                        m.insert("kimi".to_string(), kimi_dl.clone());
+                        m.insert("mcode".to_string(), mc_dl.clone());
+                        m.insert("grokbuild".to_string(), gk_dl.clone());
+                        m.insert("hermes".to_string(), hm_dl.clone());
+                        m.insert("agy".to_string(), agy_dl.clone());
                         m
                     };
-                    (
-                        s,
+                    let mut all_daily = merge_daily(
                         merge_daily(
                             merge_daily(claude_daily, codex_daily),
                             gemini_daily,
                         ),
+                        openclaw_daily,
+                    );
+                    for dl in [pi_dl, omp_dl, oc_dl, kimi_dl, mc_dl, gk_dl, hm_dl, agy_dl] {
+                        all_daily = merge_daily(all_daily, dl);
+                    }
+                    let mut all_details = merge_details(
                         merge_details(
                             merge_details(
                                 ns_usage::scan_claude_details(h),
@@ -2488,8 +2932,12 @@ impl SwitchApp {
                             ),
                             ns_usage::scan_gemini_details(h),
                         ),
-                        by_tool,
-                    )
+                        ns_usage::scan_openclaw_details(h),
+                    );
+                    for d in [pi_d, omp_d, oc_d, kimi_d, mc_d, gk_d, hm_d, agy_d] {
+                        all_details = merge_details(all_details, d);
+                    }
+                    (s, all_daily, all_details, by_tool)
                 }
                 None => (Vec::new(), Vec::new(), Vec::new(), Default::default()),
             };
@@ -2501,7 +2949,10 @@ impl SwitchApp {
                 this.usage_daily_by_tool = by_tool;
                 // 首次扫描时默认全选。
                 if this.usage_chart_tools.is_empty() {
-                    for k in ["claude", "codex", "gemini"] {
+                    for k in [
+                        "claude", "codex", "gemini", "openclaw", "pi", "omp", "opencode", "kimi",
+                        "mcode", "grokbuild", "hermes", "agy",
+                    ] {
                         this.usage_chart_tools.insert(k.to_string(), true);
                     }
                 }
@@ -2532,36 +2983,49 @@ impl SwitchApp {
                 .collect()
         };
         div()
-            .id("usage-scroll")
             .flex_1()
             .h_full()
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .overflow_y_scroll()
+            .min_h_0()
             .child(
+
                 div()
+                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(
                         div()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(16.))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_size(px(18.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child("用量统计"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(px(13.))
                                     .text_color(theme::text_faint())
                                     .child("配额 / 余额 / 重置倒计时"),
                             ),
+                    )
+                    .child(
+                        widgets::ghost_button(("usage-export-csv", 0usize), "导出 CSV").on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.export_usage_csv(window, cx);
+                            }),
+                        ),
+                    )
+                    .child(
+                        widgets::ghost_button(("usage-export-xlsx", 0usize), "导出 Excel").on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.export_usage_xlsx(window, cx);
+                            }),
+                        ),
                     )
                     .child(
                         widgets::ghost_button(("usage-refresh-all", 0usize), "全部刷新").on_click(
@@ -2572,7 +3036,20 @@ impl SwitchApp {
                             }),
                         ),
                     ),
+            
             )
+            .child(
+                div()
+                    .id("usage-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
             .children(rows.into_iter().enumerate().map(|(i, (tool, provider))| {
                 let key = tool.id_str().to_string();
                 let u = usage.get(&key).cloned();
@@ -2894,6 +3371,7 @@ impl SwitchApp {
                     ),
             )
             .child(self.render_usage_charts(cx))
+            )
         }
 
     /// 渲染 M9 趋势图 + 热力图 + 请求明细（按工具筛选）。
@@ -2935,6 +3413,7 @@ impl SwitchApp {
                 // 按工具筛选（对齐 cc-switch 用量面板 app filter）。
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(8.))
                     .child(widgets::section_label("图表包含"))
@@ -2943,6 +3422,15 @@ impl SwitchApp {
                             ("claude", "Claude"),
                             ("codex", "Codex"),
                             ("gemini", "Gemini"),
+                            ("openclaw", "OpenClaw"),
+                            ("pi", "Pi"),
+                            ("omp", "Omp"),
+                            ("opencode", "OpenCode"),
+                            ("kimi", "Kimi"),
+                            ("mcode", "Mcode"),
+                            ("grokbuild", "Grok"),
+                            ("hermes", "Hermes"),
+                            ("agy", "Agy"),
                         ]
                         .into_iter()
                         .enumerate()
@@ -3167,6 +3655,15 @@ impl SwitchApp {
                                                         "claude" => "Claude",
                                                         "codex" => "Codex",
                                                         "gemini" => "Gemini",
+                                                        "openclaw" => "OpenClaw",
+                                                        "pi" => "Pi",
+                                                        "omp" => "Omp",
+                                                        "opencode" => "OpenCode",
+                                                        "kimi" => "Kimi",
+                                                        "mcode" => "Mcode",
+                                                        "grokbuild" => "Grok",
+                                                        "hermes" => "Hermes",
+                                                        "agy" => "Agy",
                                                         _ => "-",
                                                     }),
                                             )
@@ -3185,7 +3682,6 @@ impl SwitchApp {
                     }),
             )
     }
-
 
     /// 加载会话列表（异步扫描，按当前 session_tool）。
     fn load_sessions(&mut self, cx: &mut Context<Self>) {
@@ -3266,6 +3762,11 @@ impl SwitchApp {
                 home.as_deref()
                     .map(|h| ns_sessions::parse_openclaw_session(h, &session_id))
                     .unwrap_or_default()
+            } else if inferred_tool == "agy" {
+                let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+                home.as_deref()
+                    .map(|h| ns_sessions::parse_agy_session(h, &session_id))
+                    .unwrap_or_default()
             } else {
                 ns_sessions::parse_session(std::path::Path::new(&path))
             };
@@ -3328,11 +3829,11 @@ impl SwitchApp {
                             .child(
                                 div()
                                     .flex_col()
-                                    .gap(px(4.))
+                                    .gap(px(2.))
                                     .child(
                                         div()
-                                            .text_size(px(16.))
-                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .text_size(px(18.))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(theme::text())
                                             .child(format!("会话 {}", session_id)),
                                     )
@@ -4284,8 +4785,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = ns_tools::detect_all();
+            let wsl = ns_tools::wsl_tools();
             this.update(cx, |this, cx| {
                 this.tools_result = result;
+                this.wsl_tools = wsl;
                 this.tools_scanning = false;
                 cx.notify();
             })
@@ -4334,32 +4837,32 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     fn render_tools_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let scanning = self.tools_scanning;
         div()
-            .id("tools-scroll")
             .flex_1()
             .h_full()
+            .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .overflow_y_scroll()
+            .min_h_0()
             .child(
+
                 div()
+                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(
                         div()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(16.))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_size(px(18.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child("工具管理"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(px(13.))
                                     .text_color(theme::text_faint())
                                     .child("CLI 工具版本探测与安装"),
                             ),
@@ -4392,7 +4895,20 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             }),
                         ),
                     ])
+            
             )
+            .child(
+                div()
+                    .id("tools-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
             .child(if !self.tool_msg.is_empty() {
                 div()
                     .text_size(px(11.))
@@ -4437,6 +4953,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .child(
                                         div()
                                             .text_size(px(13.))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+
                                             .text_color(theme::text())
                                             .child(format!("{name} ({bin})")),
                                     )
@@ -4501,6 +5019,50 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             )
                     }))
             })
+            .child(if self.wsl_tools.is_empty() {
+                div()
+            } else {
+                // WSL 工具（Windows 平台探测；其他平台为空不显示）。
+                div()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(widgets::section_label("WSL 工具"))
+                    .children(self.wsl_tools.iter().map(|i| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .p(px(10.))
+                            .rounded(px(8.))
+                            .bg(theme::panel_a(0.5))
+                            .border_1()
+                            .border_color(theme::stroke_a(0.1))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text())
+                                            .child(i.bin.clone()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(theme::text_faint())
+                                            .child(match &i.version {
+                                                Some(v) if !v.is_empty() => {
+                                                    format!("{v} · {}", i.path)
+                                                }
+                                                _ => i.path.clone(),
+                                            }),
+                                    ),
+                            )
+                    }))
+            })
+            )
     }
 
     /// 收集当前 MCP/Skills/Prompts 状态为项目快照 extras（JSON 载体）。
@@ -4514,13 +5076,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         let mut extras: BTreeMap<String, serde_json::Value> = BTreeMap::new();
 
         // MCP：遍历支持 MCP 的工具，读服务器列表。
-        let mcp_tools = [
-            ns_presets::Tool::Claude,
-            ns_presets::Tool::Codex,
-            ns_presets::Tool::Gemini,
-            ns_presets::Tool::Opencode,
-            ns_presets::Tool::GrokBuild,
-        ];
+        let mcp_tools = crate::mcp::MCP_TOOLS;
         let mcp_paths = ns_mcp::tools::McpPaths::from_env();
         let mut mcp_map: BTreeMap<String, serde_json::Value> = BTreeMap::new();
         for t in mcp_tools {
@@ -4710,31 +5266,45 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .ok()
             .and_then(|s| s.active_project_for(self.active_tool));
         div()
-            .id("projects-scroll")
             .flex_1()
             .h_full()
+            .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .overflow_y_scroll()
+            .min_h_0()
             .child(
+
                 div()
-                    .flex_col()
-                    .gap(px(4.))
+                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
                     .child(
                         div()
-                            .text_size(px(16.))
-                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_size(px(18.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme::text())
                             .child("项目快照"),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(13.))
                             .text_color(theme::text_faint())
                             .child("保存当前供应商 + 聚合为一项目，一键整组切换"),
                     ),
+            
             )
+            .child(
+                div()
+                    .id("projects-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
             .child(
                 div()
                     .flex()
@@ -4785,6 +5355,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 div()
                                     .flex_1()
                                     .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(theme::text())
                                     .child(name.clone()),
                             )
@@ -4839,6 +5410,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 ),
                             )
                     }))
+            )
             )
     }
 
@@ -4921,31 +5493,45 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .collect()
         };
         div()
-            .id("accounts-scroll")
             .flex_1()
             .h_full()
+            .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .overflow_y_scroll()
+            .min_h_0()
             .child(
+
                 div()
-                    .flex_col()
-                    .gap(px(4.))
+                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
                     .child(
                         div()
-                            .text_size(px(16.))
-                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_size(px(18.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme::text())
                             .child(crate::i18n::t(lang, "auth.title")),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(13.))
                             .text_color(theme::text_faint())
                             .child(crate::i18n::t(lang, "auth.subtitle")),
                     ),
+            
             )
+            .child(
+                div()
+                    .id("accounts-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
             .child(
                 div()
                     .flex_col()
@@ -4986,6 +5572,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .child(
                                                 div()
                                                     .text_size(px(13.))
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+
                                                     .text_color(theme::text())
                                                     .child(name.clone()),
                                             )
@@ -5074,6 +5662,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .child(
                                         div()
                                             .text_size(px(13.))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+
                                             .text_color(theme::text())
                                             .child(format!("{name} ({id})")),
                                     )
@@ -5163,37 +5753,52 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div()
             })
+            )
     }
 
     /// 渲染工具配置页：OpenClaw 工作区指令 + Hermes 记忆。
     fn render_toolconfig_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let files = crate::toolconfig::files();
         div()
-            .id("toolconfig-scroll")
             .flex_1()
             .h_full()
+            .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .overflow_y_scroll()
+            .min_h_0()
             .child(
+
                 div()
-                    .flex_col()
-                    .gap(px(4.))
+                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
                     .child(
                         div()
-                            .text_size(px(16.))
-                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_size(px(18.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme::text())
                             .child("工具配置"),
                     )
                     .child(
                         div()
-                            .text_size(px(12.))
+                            .text_size(px(13.))
                             .text_color(theme::text_faint())
                             .child("OpenClaw 工作区指令与 Hermes 持久记忆（文件不存在时保存即创建）"),
                     ),
+            
             )
+            .child(
+                div()
+                    .id("toolconfig-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
             .child({
                 // OpenClaw / Hermes 配置健康横幅。
                 let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
@@ -5296,6 +5901,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .child(
                                         div()
                                             .text_size(px(13.))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+
                                             .text_color(theme::text())
                                             .child(label),
                                     )
@@ -5425,6 +6032,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .child(
                                                 div()
                                                     .text_size(px(13.))
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+
                                                     .text_color(theme::text())
                                                     .child(date.clone()),
                                             )
@@ -5465,6 +6074,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             .into_any_element()
                     })
             })
+            )
     }
 
     /// 打开工具配置编辑器（预填内容）。
@@ -6085,32 +6695,49 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 .collect()
         };
         div()
-            .id("settings-scroll")
             .flex_1()
             .h_full()
+            .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .overflow_y_scroll()
+            .min_h_0()
+            // 页头（cc-switch AppPageHeader page 变体：高 52、pl 24 pr 16、标题 18/600）
             .child(
                 div()
-                    .flex_col()
-                    .gap(px(4.))
+                    .h(px(52.))
+                    .flex_shrink_0()
+                    .pl(px(24.))
+                    .pr(px(16.))
+                    .flex()
+                    .items_center()
+                    .gap(px(20.))
+                    .border_b_1()
+                    .border_color(theme::stroke())
                     .child(
                         div()
-                            .text_size(px(16.))
-                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_size(px(18.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme::text())
                             .child(crate::i18n::t(lang, "settings.title")),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(theme::text_faint())
-                            .child("自动更新、深链导入"),
                     ),
             )
-            .child(self.render_settings_section_tabs(cx))
+            .child(
+                div()
+                    .id("settings-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    // 正文（cc-switch SettingsBody：最大宽 760 居中、px 24 pt 24 pb 40、分节间距 28）
+                    .child(
+                        div()
+                            .mx_auto()
+                            .w_full()
+                            .max_w(px(760.))
+                            .px(px(24.))
+                            .pt(px(24.))
+                            .pb(px(40.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(28.))
             .when(
                 self.settings_section == SettingsSection::AppConfig,
                 |el| el.child(self.render_settings_appconfig(cx)),
@@ -6123,19 +6750,92 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 self.settings_section == SettingsSection::Network,
                 |el| el.child(self.render_settings_network(cx)),
             )
+            // 功能开关（cc-switch 设置 → 通用 → 功能：关闭的功能从侧栏与页面移除）
+            .when(self.settings_section == SettingsSection::General, |el| {
+                el.child(
+                    div()
+                        .flex_col()
+                        .rounded(px(10.))
+                        .bg(theme::surface())
+                        .border_1()
+                        .border_color(theme::stroke())
+                        .overflow_hidden()
+                        .children(FEATURE_TOGGLES.iter().enumerate().map(|(i, (key, label))| {
+                            let key_s = key.to_string();
+                            let enabled = self
+                                .store
+                                .read()
+                                .map(|s| s.feature_enabled(key))
+                                .unwrap_or(true);
+                            div()
+                                .px(px(16.))
+                                .py(px(12.))
+                                .min_h(px(28.))
+                                .flex()
+                                .items_center()
+                                .gap(px(16.))
+                                .when(i > 0, |row| {
+                                    row.border_t_1().border_color(theme::stroke())
+                                })
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_size(px(13.))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(theme::text())
+                                        .child(label.to_string()),
+                                )
+                                .child(
+                                    widgets::ghost_button(
+                                        ("feature-toggle", i),
+                                        if enabled { "已启用" } else { "已关闭" },
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let next = !this
+                                            .store
+                                            .read()
+                                            .map(|s| s.feature_enabled(&key_s))
+                                            .unwrap_or(true);
+                                        let r = {
+                                            let mut s =
+                                                this.store.write().expect("store lock");
+                                            s.set_feature_enabled(&key_s, next)
+                                        };
+                                        match r {
+                                            Ok(()) => {
+                                                this.status = format!(
+                                                    "{label}：{}",
+                                                    if next { "已启用" } else { "已关闭" }
+                                                );
+                                                this.status_tone = StatusTone::Success;
+                                            }
+                                            Err(e) => {
+                                                this.status = format!("写入失败: {e}");
+                                                this.status_tone = StatusTone::Error;
+                                            }
+                                        }
+                                        cx.notify();
+                                    })),
+                                )
+                        })),
+                )
+            })
             .when(self.settings_section == SettingsSection::General, |el| {
                 el.child(
                 div()
                     .flex_col()
-                    .gap(px(6.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.3))
+                    .gap(px(12.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
                     .border_1()
-                    .border_color(theme::stroke_a(0.08))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(theme::text())
                             .child(crate::i18n::t(lang, "settings.theme")),
                     )
@@ -6193,16 +6893,19 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.5))
+                    .gap(px(16.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .min_h(px(28.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
                     .border_1()
-                    .border_color(theme::stroke_a(0.1))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .flex_1()
                             .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(theme::text())
                             .child(if crate::autostart::is_enabled() {
                                 crate::i18n::t(lang, "settings.autostart.on")
@@ -6244,15 +6947,17 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 el.child(
                 div()
                     .flex_col()
-                    .gap(px(6.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.3))
+                    .gap(px(12.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
                     .border_1()
-                    .border_color(theme::stroke_a(0.08))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(theme::text())
                             .child(crate::i18n::t(lang, "settings.language")),
                     )
@@ -6310,15 +7015,17 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 el.child(
                 div()
                     .flex_col()
-                    .gap(px(6.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.3))
+                    .gap(px(12.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
                     .border_1()
-                    .border_color(theme::stroke_a(0.08))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(theme::text())
                             .child("小工具"),
                     )
@@ -6704,16 +7411,19 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                  div()
                      .flex()
                     .items_center()
-                    .gap(px(10.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.5))
+                    .gap(px(16.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .min_h(px(28.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
                     .border_1()
-                    .border_color(theme::stroke_a(0.1))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .flex_1()
                             .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(theme::text())
                             .child(format!(
                                 "版本 {}",
@@ -6780,12 +7490,13 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 el.child(
                 div()
                     .flex_col()
-                    .gap(px(6.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.3))
+                    .gap(px(12.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
                     .border_1()
-                    .border_color(theme::stroke_a(0.08))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .text_size(px(13.))
@@ -6807,12 +7518,13 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 el.child(
                 div()
                     .flex_col()
-                    .gap(px(6.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.3))
+                    .gap(px(12.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
                     .border_1()
-                    .border_color(theme::stroke_a(0.08))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .flex()
@@ -6950,12 +7662,13 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 el.child(
                     div()
                         .flex_col()
-                        .gap(px(6.))
-                        .p(px(10.))
-                        .rounded(px(8.))
-                        .bg(theme::panel_a(0.3))
+                        .gap(px(12.))
+                        .px(px(16.))
+                        .py(px(12.))
+                        .rounded(px(10.))
+                        .bg(theme::surface())
                         .border_1()
-                        .border_color(theme::stroke_a(0.08))
+                        .border_color(theme::stroke())
                         .child(
                             div()
                                 .text_size(px(13.))
@@ -7013,12 +7726,13 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 el.child(
                     div()
                         .flex_col()
-                        .gap(px(6.))
-                        .p(px(10.))
-                        .rounded(px(8.))
-                        .bg(theme::panel_a(0.3))
+                        .gap(px(12.))
+                        .px(px(16.))
+                        .py(px(12.))
+                        .rounded(px(10.))
+                        .bg(theme::surface())
                         .border_1()
-                        .border_color(theme::stroke_a(0.08))
+                        .border_color(theme::stroke())
                         .child(
                             div()
                                 .flex()
@@ -7120,12 +7834,13 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 el.child(
                 div()
                     .flex_col()
-                    .gap(px(6.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.3))
+                    .gap(px(12.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
                     .border_1()
-                    .border_color(theme::stroke_a(0.08))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .text_size(px(13.))
@@ -7257,12 +7972,13 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 el.child(
                 div()
                     .flex_col()
-                    .gap(px(6.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.3))
+                    .gap(px(12.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
                     .border_1()
-                    .border_color(theme::stroke_a(0.08))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .text_size(px(13.))
@@ -7368,47 +8084,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div()
             })
-    }
-
-    /// 设置页分区导航（对齐 cc-switch SettingsDirectory）。
-    fn render_settings_section_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .children(SettingsSection::ALL.into_iter().enumerate().map(|(i, section)| {
-                let selected = self.settings_section == section;
-                div()
-                    .id(("settings-section", i))
-                    .px(px(12.))
-                    .h(px(30.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(8.))
-                    .cursor_pointer()
-                    .bg(if selected {
-                        theme::accent_a(0.18)
-                    } else {
-                        theme::surface_a(0.4)
-                    })
-                    .border_1()
-                    .border_color(if selected {
-                        theme::accent_a(0.5)
-                    } else {
-                        theme::stroke_a(0.1)
-                    })
-                    .text_color(if selected {
-                        theme::accent()
-                    } else {
-                        theme::text_dim()
-                    })
-                    .text_size(px(12.))
-                    .child(section.label())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings_section = section;
-                        cx.notify();
-                    }))
-            }))
+                    ),
+            )
     }
 
     /// 应用配置分区：每个工具的配置目录与关键能力概览。
@@ -7445,12 +8122,14 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .id(("appcfg-row", tool as usize))
                     .flex()
                     .items_center()
-                    .gap(px(10.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.5))
+                    .gap(px(16.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .min_h(px(28.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
                     .border_1()
-                    .border_color(theme::stroke_a(0.1))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .w(px(24.))
@@ -7466,6 +8145,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             .child(
                                 div()
                                     .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(theme::text())
                                     .child(tool.label()),
                             )
@@ -7519,6 +8199,44 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             });
                                         entity
                                     })
+                                    .child({
+                                        let enabled = self
+                                            .store
+                                            .read()
+                                            .map(|s| s.tool_enabled(tool))
+                                            .unwrap_or(true);
+                                        widgets::ghost_button(
+                                            gpui::ElementId::from(("appcfg-toggle", tool as usize)),
+                                            if enabled { "已启用" } else { "已禁用" },
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let next = !this
+                                                .store
+                                                .read()
+                                                .map(|s| s.tool_enabled(tool))
+                                                .unwrap_or(true);
+                                            let r = {
+                                                let mut s =
+                                                    this.store.write().expect("store lock");
+                                                s.set_tool_enabled(tool, next)
+                                            };
+                                            match r {
+                                                Ok(()) => {
+                                                    this.status = format!(
+                                                        "{}：{}",
+                                                        tool.label(),
+                                                        if next { "已启用" } else { "已禁用" }
+                                                    );
+                                                    this.status_tone = StatusTone::Success;
+                                                }
+                                                Err(e) => {
+                                                    this.status = format!("写入失败: {e}");
+                                                    this.status_tone = StatusTone::Error;
+                                                }
+                                            }
+                                            cx.notify();
+                                        }))
+                                    })
                                     .child(
                                         widgets::ghost_button(
                                             gpui::ElementId::from(("appcfg-save", tool as usize)),
@@ -7568,12 +8286,14 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .id(("settings-route-row", i))
                     .flex()
                     .items_center()
-                    .gap(px(10.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.5))
+                    .gap(px(16.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .min_h(px(28.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
                     .border_1()
-                    .border_color(theme::stroke_a(0.1))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .flex_1()
@@ -7582,6 +8302,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             .child(
                                 div()
                                     .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(theme::text())
                                     .child(tool.label()),
                             )
@@ -7620,6 +8341,881 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     /// 网络分区：连接状态概览 + 全局代理占位。
+    /// 更新隐私过滤配置（写 store）。
+    fn update_privacy<F: FnOnce(&mut ns_store::PrivacyFilterConfig)>(
+        &mut self,
+        f: F,
+        cx: &mut Context<Self>,
+    ) {
+        let r = {
+            let mut s = self.store.write().expect("store lock");
+            let mut cfg = s.privacy_filter().clone();
+            f(&mut cfg);
+            s.set_privacy_filter(cfg)
+        };
+        match r {
+            Ok(()) => {
+                self.status = "隐私过滤配置已保存（已运行的路由代理需重启后生效）".into();
+                self.status_tone = StatusTone::Success;
+            }
+            Err(e) => {
+                self.status = format!("保存失败: {e}");
+                self.status_tone = StatusTone::Error;
+            }
+        }
+        cx.notify();
+    }
+
+    /// 添加自定义脱敏规则。
+    fn add_privacy_rule(&mut self, cx: &mut Context<Self>) {
+        let pattern = self.privacy_pattern.read(cx).text().trim().to_string();
+        let placeholder = self.privacy_placeholder.read(cx).text().trim().to_string();
+        let rule = ns_store::PrivacyCustomRule {
+            pattern,
+            is_regex: self.privacy_is_regex,
+            placeholder,
+            enabled: true,
+        };
+        if let Err(e) = ns_store::validate_custom_rule(&rule) {
+            self.privacy_status = e;
+            self.status = "规则校验失败".into();
+            self.status_tone = StatusTone::Error;
+            cx.notify();
+            return;
+        }
+        self.update_privacy(|cfg| cfg.custom_rules.push(rule), cx);
+        self.privacy_pattern.update(cx, |f, _| f.set_text(""));
+        self.privacy_placeholder.update(cx, |f, _| f.set_text(""));
+        self.privacy_status = "已添加规则".into();
+        cx.notify();
+    }
+
+    /// 预览当前配置对输入文本的脱敏结果。
+    fn preview_privacy(&mut self, cx: &mut Context<Self>) {
+        let input = self.privacy_preview_input.read(cx).text().to_string();
+        let (out, n) = self
+            .store
+            .read()
+            .map(|s| s.privacy_filter().redact_text(&input))
+            .unwrap_or_else(|_| (input.clone(), 0));
+        self.privacy_preview_output = if input.trim().is_empty() {
+            "请输入待检测文本".to_string()
+        } else if n == 0 {
+            "未命中任何规则（原文保持不变）".to_string()
+        } else {
+            format!("命中 {n} 处 → {out}")
+        };
+        cx.notify();
+    }
+
+    /// 隐私过滤设置卡片（对齐 cc-switch PrivacyFilterConfigPanel）。
+    fn render_privacy_filter_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let cfg = self
+            .store
+            .read()
+            .map(|s| s.privacy_filter().clone())
+            .unwrap_or_default();
+        div()
+            .mt(px(12.))
+            .pt(px(12.))
+            .border_t_1()
+            .border_color(theme::stroke())
+            .flex_col()
+            .gap(px(10.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(theme::text())
+                            .child("隐私过滤"),
+                    )
+                    .child(if cfg.enabled {
+                        widgets::pill("已启用", theme::jade())
+                    } else {
+                        widgets::pill("已关闭", theme::text_dim())
+                    }),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme::text_dim())
+                    .child("本地路由转发请求前，对用户输入与系统提示中的邮箱/手机号/身份证/银行卡/IP/密钥脱敏为占位符（模型只能看到占位符）。"),
+            )
+            // 总开关
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.))
+                    .min_h(px(28.))
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(theme::text())
+                                    .child("启用隐私过滤"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::text_dim())
+                                    .child("默认关闭；关闭时请求原样转发"),
+                            ),
+                    )
+                    .child(
+                        widgets::ghost_button(
+                            ("privacy-toggle-enabled", 0usize),
+                            if cfg.enabled { "已启用" } else { "已关闭" },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.update_privacy(|c| c.enabled = !c.enabled, cx);
+                        })),
+                    ),
+            )
+            // 工具结果开关
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(16.))
+                    .min_h(px(28.))
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(theme::text())
+                                    .child("同时过滤工具结果"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::text_dim())
+                                    .child("模型拿不到工具结果原文，改文件可能失败或写回占位符"),
+                            ),
+                    )
+                    .child(
+                        widgets::ghost_button(
+                            ("privacy-toggle-tool-results", 0usize),
+                            if cfg.filter_tool_results { "已启用" } else { "已关闭" },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.update_privacy(|c| c.filter_tool_results = !c.filter_tool_results, cx);
+                        })),
+                    ),
+            )
+            // 内置规则（逐类启停）
+            .child(
+                div()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(theme::text())
+                            .child("内置规则（点选启停）"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(6.))
+                            .children(ns_store::BUILTIN_RULES.iter().enumerate().map(
+                                |(i, (id, label))| {
+                                    let enabled = cfg.builtin_enabled(id);
+                                    let id_s = id.to_string();
+                                    widgets::ghost_button(
+                                        ("privacy-builtin", i),
+                                        format!("{} · {}", label, if enabled { "开" } else { "关" }),
+                                    )
+                                    .when(!enabled, |el| el.opacity(0.55))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let id_s = id_s.clone();
+                                        this.update_privacy(
+                                            move |c| {
+                                                let next = !c.builtin_enabled(&id_s);
+                                                c.set_builtin_enabled(&id_s, next);
+                                            },
+                                            cx,
+                                        );
+                                    }))
+                                },
+                            )),
+                    ),
+            )
+            // 自定义规则
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(theme::text())
+                    .child("自定义规则"),
+            )
+            .when(cfg.custom_rules.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme::text_faint())
+                        .child("暂无自定义规则（内置规则始终生效：邮箱/手机号/身份证/银行卡/IP/密钥）"),
+                )
+            })
+            .children(cfg.custom_rules.iter().enumerate().map(|(i, rule)| {
+                div()
+                    .id(("privacy-rule-row", i))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .min_h(px(28.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(13.))
+                            .text_color(theme::text())
+                            .child(format!(
+                                "{} → {}",
+                                rule.pattern,
+                                if rule.placeholder.is_empty() {
+                                    "[REDACTED]"
+                                } else {
+                                    rule.placeholder.as_str()
+                                }
+                            )),
+                    )
+                    .child(widgets::pill(
+                        if rule.is_regex { "正则" } else { "关键词" },
+                        theme::text_dim(),
+                    ))
+                    .child(
+                        widgets::ghost_button(("privacy-rule-del", i), "删除").on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.update_privacy(
+                                    |c| {
+                                        if i < c.custom_rules.len() {
+                                            c.custom_rules.remove(i);
+                                        }
+                                    },
+                                    cx,
+                                );
+                                cx.notify();
+                            }),
+                        ),
+                    )
+            }))
+            // 添加规则表单
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().flex_1().child(self.privacy_pattern.clone()))
+                    .child(div().flex_1().child(self.privacy_placeholder.clone()))
+                    .child(
+                        widgets::ghost_button(
+                            ("privacy-rule-regex", 0usize),
+                            if self.privacy_is_regex { "正则" } else { "关键词" },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.privacy_is_regex = !this.privacy_is_regex;
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        widgets::ghost_button(("privacy-rule-add", 0usize), "添加规则").on_click(
+                            cx.listener(|this, _, _, cx| this.add_privacy_rule(cx)),
+                        ),
+                    ),
+            )
+            // 预览
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().flex_1().child(self.privacy_preview_input.clone()))
+                    .child(
+                        widgets::ghost_button(("privacy-preview", 0usize), "预览").on_click(
+                            cx.listener(|this, _, _, cx| this.preview_privacy(cx)),
+                        ),
+                    ),
+            )
+            .when(!self.privacy_preview_output.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme::text_dim())
+                        .child(self.privacy_preview_output.clone()),
+                )
+            })
+            .when(!self.privacy_status.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme::text_dim())
+                        .child(self.privacy_status.clone()),
+                )
+            })
+    }
+
+    /// 加载插件页数据（已装/市场目录/市场列表；CLI 驱动，后台线程）。
+    fn load_plugins(&mut self, cx: &mut Context<Self>) {
+        let tool = self.plugins.tool;
+        self.plugins.status = "加载中…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let installed = crate::plugins::list_installed(tool);
+                    let marketplaces = crate::plugins::list_marketplaces(tool);
+                    let catalog = crate::plugins::list_catalog(tool);
+                    (installed, marketplaces, catalog)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                match result {
+                    (Ok(installed), Ok(marketplaces), Ok(catalog)) => {
+                        this.plugins.installed = installed;
+                        this.plugins.marketplaces = marketplaces;
+                        this.plugins.catalog = catalog;
+                        this.plugins.status = String::new();
+                        this.plugins.loaded = true;
+                    }
+                    (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => {
+                        this.plugins.status = format!("加载失败：{e}");
+                        this.plugins.loaded = true;
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 切换插件页工具（加载该工具的插件）。
+    fn switch_plugin_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        if self.plugins.tool == tool {
+            return;
+        }
+        self.plugins = crate::plugins::PluginsPanel {
+            tool,
+            ..crate::plugins::PluginsPanel::default()
+        };
+        self.load_plugins(cx);
+    }
+
+    /// 执行插件动作（CLI，后台线程；完成后刷新列表）。
+    fn run_plugin_action<F>(&mut self, label: &str, f: F, cx: &mut Context<Self>)
+    where
+        F: FnOnce() -> Result<String, String> + Send + 'static,
+    {
+        let tool = self.plugins.tool;
+        let label = label.to_string();
+        self.plugins.status = format!("{label}中…");
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = cx.background_executor().spawn(async move { f() }).await;
+            this.update(cx, |this, cx| {
+                match res {
+                    Ok(msg) => {
+                        let tail = msg.lines().last().unwrap_or("ok");
+                        this.status = if label == "更新" || label == "安装插件" || label == "启用" || label == "停用" {
+                            format!("{label}完成：{tail}（重启对应 CLI 生效）")
+                        } else {
+                            format!("{label}完成：{tail}")
+                        };
+                        this.status_tone = StatusTone::Success;
+                    }
+                    Err(e) => {
+                        this.status = format!("{label}失败：{e}");
+                        this.status_tone = StatusTone::Error;
+                        this.plugins.status = format!("{label}失败：{e}");
+                    }
+                }
+                if this.plugins.tool == tool {
+                    this.plugins.loaded = false;
+                    this.load_plugins(cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 插件页（对齐 cc-switch PluginsPage：已装/市场/目录三段，CLI 驱动）。
+    fn render_plugins_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let panel = &self.plugins;
+        let tool = panel.tool;
+        let query = self.plugin_query.read(cx).text().trim().to_lowercase();
+        let installed = panel
+            .installed
+            .iter()
+            .filter(|p| {
+                query.is_empty()
+                    || p.name.to_lowercase().contains(&query)
+                    || p.id.to_lowercase().contains(&query)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let catalog = panel
+            .catalog
+            .iter()
+            .filter(|p| {
+                query.is_empty()
+                    || p.name.to_lowercase().contains(&query)
+                    || p.id.to_lowercase().contains(&query)
+            })
+            .take(100)
+            .cloned()
+            .collect::<Vec<_>>();
+        let marketplaces = panel.marketplaces.clone();
+        div()
+            .flex_1()
+            .h_full()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(
+                div()
+                    .h(px(52.))
+                    .flex_shrink_0()
+                    .pl(px(24.))
+                    .pr(px(16.))
+                    .border_b_1()
+                    .border_color(theme::stroke())
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .child(
+                                div()
+                                    .text_size(px(18.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme::text())
+                                    .child("插件"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .text_color(theme::text_faint())
+                                    .child(format!("{} 已装 · {} 市场", panel.installed.len(), marketplaces.len())),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .children(
+                                crate::plugins::PLUGIN_TOOLS
+                                    .iter()
+                                    .copied()
+                                    .enumerate()
+                                    .map(|(i, t)| {
+                                        widgets::ghost_button(
+                                            ("plugins-tool", i),
+                                            t.label(),
+                                        )
+                                        .when(t == tool, |el| {
+                                            el.border_color(theme::accent())
+                                        })
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.switch_plugin_tool(t, cx);
+                                        }))
+                                    }),
+                            )
+                            .when(tool != Tool::Mcode && tool != Tool::Pi && tool != Tool::Agy, |el| {
+                                el.child(
+                                widgets::ghost_button(("plugins-market-refresh", 0usize), "刷新市场")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let tool = this.plugins.tool;
+                                        this.run_plugin_action(
+                                            "刷新市场",
+                                            move || crate::plugins::refresh_marketplaces(tool),
+                                            cx,
+                                        );
+                                    })),
+                                )
+                            })
+                            .child(
+                                widgets::ghost_button(("plugins-refresh", 0usize), "刷新").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.plugins.loaded = false;
+                                        this.load_plugins(cx);
+                                    }),
+                                ),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .id("plugins-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
+                    // 搜索 + 安装
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(div().w(px(220.)).child(self.plugin_query.clone()))
+                            .child(div().flex_1().child(self.plugin_source.clone()))
+                            .child(
+                                widgets::ghost_button(("plugins-install", 0usize), "安装 / 添加市场")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let src = this.plugin_source.read(cx).text().trim().to_string();
+                                        if src.is_empty() {
+                                            this.plugins.status = "请输入插件 id 或市场来源".into();
+                                            cx.notify();
+                                            return;
+                                        }
+                                        let tool = this.plugins.tool;
+                                        if src.contains("://") || src.starts_with('/') || src.starts_with('.') {
+                                            this.run_plugin_action(
+                                                "添加市场",
+                                                move || crate::plugins::add_marketplace(tool, &src),
+                                                cx,
+                                            );
+                                        } else {
+                                            this.run_plugin_action(
+                                                "安装插件",
+                                                move || crate::plugins::install(tool, &src),
+                                                cx,
+                                            );
+                                        }
+                                        this.plugin_source.update(cx, |f, _| f.set_text(""));
+                                    })),
+                            ),
+                    )
+                    .when(!panel.status.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text_dim())
+                                .child(panel.status.clone()),
+                        )
+                    })
+                    // 已安装
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(format!("已安装（{}）", panel.installed.len())),
+                    )
+                    .when(installed.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text_faint())
+                                .child(if panel.loaded { "暂无已安装插件" } else { "加载中…" }),
+                        )
+                    })
+                    .children(installed.into_iter().enumerate().map(|(i, p)| {
+                        let id = p.id.clone();
+                        div()
+                            .id(("plugin-installed-row", i))
+                            .min_h(px(44.))
+                            .py(px(8.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .rounded(px(10.))
+                            .bg(theme::surface())
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(6.))
+                                            .child(
+                                                div()
+                                                    .text_size(px(14.))
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                                    .text_color(theme::text())
+                                                    .child(p.name.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.))
+                                                    .text_color(theme::text_faint())
+                                                    .child(format!("v{}", p.version)),
+                                            )
+                                            .when(!p.marketplace.is_empty(), |el| {
+                                                el.child(widgets::pill(
+                                                    p.marketplace.clone(),
+                                                    theme::text_dim(),
+                                                ))
+                                            })
+                                            .when(p.enabled, |el| {
+                                                el.child(widgets::pill("已启用", theme::jade()))
+                                            }),
+                                    )
+                                    .when(!p.description.is_empty(), |el| {
+                                        el.child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .text_color(theme::text_dim())
+                                                .child(p.description.clone()),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(
+                                        widgets::ghost_button(
+                                            ("plugin-toggle", i),
+                                            if p.enabled { "停用" } else { "启用" },
+                                        )
+                                        .on_click(cx.listener({
+                                            let id = id.clone();
+                                            move |this, _, _, cx| {
+                                                let tool = this.plugins.tool;
+                                                let enabled = !this
+                                                    .plugins
+                                                    .installed
+                                                    .iter()
+                                                    .find(|x| x.id == id)
+                                                    .map(|x| x.enabled)
+                                                    .unwrap_or(false);
+                                                let id2 = id.clone();
+                                                this.run_plugin_action(
+                                                    if enabled { "启用" } else { "停用" },
+                                                    move || {
+                                                        crate::plugins::set_enabled(
+                                                            tool, &id2, enabled,
+                                                        )
+                                                    },
+                                                    cx,
+                                                );
+                                            }
+                                        })),
+                                    )
+                                    .when(tool == Tool::Claude || tool == Tool::Openclaw || tool == Tool::Pi || tool == Tool::GrokBuild, |el| {
+                                        el.child(
+                                            widgets::ghost_button(("plugin-update", i), "更新")
+                                                .on_click(cx.listener({
+                                                    let id = id.clone();
+                                                    move |this, _, _, cx| {
+                                                        let tool = this.plugins.tool;
+                                                        let id2 = id.clone();
+                                                        this.run_plugin_action(
+                                                            "更新",
+                                                            move || crate::plugins::update(tool, &id2),
+                                                            cx,
+                                                        );
+                                                    }
+                                                })),
+                                        )
+                                    })
+                                    .child(
+                                        widgets::ghost_button(("plugin-uninstall", i), "卸载")
+                                            .on_click(cx.listener({
+                                                let id = id.clone();
+                                                move |this, _, _, cx| {
+                                                    let tool = this.plugins.tool;
+                                                    let id2 = id.clone();
+                                                    this.run_plugin_action(
+                                                        "卸载",
+                                                        move || {
+                                                            crate::plugins::uninstall(tool, &id2)
+                                                        },
+                                                        cx,
+                                                    );
+                                                }
+                                            })),
+                                    ),
+                            )
+                    }))
+                    // 市场
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(format!("插件市场（{}）", marketplaces.len())),
+                    )
+                    .when(marketplaces.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text_faint())
+                                .child("暂无插件市场（上方输入 URL/路径/仓库 可添加）"),
+                        )
+                    })
+                    .children(marketplaces.into_iter().enumerate().map(|(i, m)| {
+                        let name = m.name.clone();
+                        div()
+                            .id(("plugin-market-row", i))
+                            .min_h(px(36.))
+                            .py(px(6.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .rounded(px(10.))
+                            .bg(theme::surface())
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(theme::text())
+                                    .child(m.name.clone()),
+                            )
+                            .when(!m.source.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .max_w(px(320.))
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .text_size(px(12.))
+                                        .text_color(theme::text_dim())
+                                        .child(m.source.clone()),
+                                )
+                            })
+                            .child(
+                                widgets::ghost_button(("plugin-market-remove", i), "移除").on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        let tool = this.plugins.tool;
+                                        let name = name.clone();
+                                        this.run_plugin_action(
+                                            "移除市场",
+                                            move || crate::plugins::remove_marketplace(tool, &name),
+                                            cx,
+                                        );
+                                    }),
+                                ),
+                            )
+                    }))
+                    // 目录
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(format!(
+                                "市场目录（{}，最多显示 100 条）",
+                                panel.catalog.len()
+                            )),
+                    )
+                    .when(catalog.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text_faint())
+                                .child("暂无可安装插件（添加市场后可用）"),
+                        )
+                    })
+                    .children(catalog.into_iter().enumerate().map(|(i, p)| {
+                        let id = p.id.clone();
+                        div()
+                            .id(("plugin-catalog-row", i))
+                            .min_h(px(36.))
+                            .py(px(6.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .rounded(px(10.))
+                            .bg(theme::surface())
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(6.))
+                                            .child(
+                                                div()
+                                                    .text_size(px(13.))
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                                    .text_color(theme::text())
+                                                    .child(p.name.clone()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.))
+                                                    .text_color(theme::text_faint())
+                                                    .child(p.id.clone()),
+                                            ),
+                                    )
+                                    .when(!p.description.is_empty(), |el| {
+                                        el.child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .text_color(theme::text_dim())
+                                                .child(p.description.clone()),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                widgets::ghost_button(("plugin-catalog-install", i), "安装").on_click(
+                                    cx.listener({
+                                        let id = id.clone();
+                                        move |this, _, _, cx| {
+                                            let tool = this.plugins.tool;
+                                            let id2 = id.clone();
+                                            this.run_plugin_action(
+                                                "安装插件",
+                                                move || crate::plugins::install(tool, &id2),
+                                                cx,
+                                            );
+                                        }
+                                    }),
+                                ),
+                            )
+                    })),
+            )
+    }
+
     fn render_settings_network(&self, cx: &mut Context<Self>) -> impl IntoElement {
         // 每工具路由连接状态（监听地址/端口/运行）。
         let tools: Vec<Tool> = Tool::ALL
@@ -7634,16 +9230,19 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(10.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.5))
+                    .gap(px(16.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .min_h(px(28.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
                     .border_1()
-                    .border_color(theme::stroke_a(0.1))
+                    .border_color(theme::stroke())
                     .child(
                         div()
                             .flex_1()
                             .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(theme::text())
                             .child("全局出站代理"),
                     )
@@ -7731,6 +9330,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         }),
                 ),
             )
+            .child(self.render_privacy_filter_card(cx))
             .child(
                 div()
                     .mt(px(6.))
@@ -7792,33 +9392,32 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         let total = filtered.len();
         let delete_confirm = self.session_delete.clone();
         div()
-            .id("sessions-scroll")
             .flex_1()
             .h_full()
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .overflow_y_scroll()
+            .min_h_0()
             .child(
+
                 div()
+                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(
                         div()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(16.))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_size(px(18.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child("会话管理"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(px(13.))
                                     .text_color(theme::text_faint())
                                     .child(format!(
                                         "{total} 个会话 · {} · 按项目分组",
@@ -7830,6 +9429,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             ns_sessions::SessionTool::Pi => "Pi",
                                             ns_sessions::SessionTool::Hermes => "Hermes",
                                             ns_sessions::SessionTool::OpenClaw => "OpenClaw",
+                                            ns_sessions::SessionTool::Agy => "Antigravity",
                                         }
                                     )),
                             ),
@@ -7848,6 +9448,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     (ns_sessions::SessionTool::Pi, "Pi"),
                                     (ns_sessions::SessionTool::Hermes, "Hermes"),
                                     (ns_sessions::SessionTool::OpenClaw, "OpenClaw"),
+                                    (ns_sessions::SessionTool::Agy, "Agy"),
                                 ]
                                 .into_iter()
                                 .enumerate()
@@ -7876,7 +9477,20 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 }),
                             )),
                     ),
+            
             )
+            .child(
+                div()
+                    .id("sessions-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
             .child(
                 div()
                     .w(px(280.))
@@ -7896,6 +9510,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     ns_sessions::SessionTool::Pi => "π",
                     ns_sessions::SessionTool::Hermes => "⚡",
                     ns_sessions::SessionTool::OpenClaw => "❖",
+                    ns_sessions::SessionTool::Agy => "⌘",
                 };
                 let tool_name = match self.session_tool {
                     ns_sessions::SessionTool::Claude => "Claude",
@@ -7905,6 +9520,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     ns_sessions::SessionTool::Pi => "Pi",
                     ns_sessions::SessionTool::Hermes => "Hermes",
                     ns_sessions::SessionTool::OpenClaw => "OpenClaw",
+                    ns_sessions::SessionTool::Agy => "Agy",
                 };
                 div()
                     .flex_col()
@@ -7988,6 +9604,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .child(
                                                 div()
                                                     .text_size(px(13.))
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+
                                                     .text_color(theme::text())
                                                     .child(if s.title.is_empty() {
                                                         format!(
@@ -8087,6 +9705,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div()
             })
+            )
     }
     /// 渲染路由页：每工具一个开关 + 状态。
     fn render_routing_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -8098,33 +9717,32 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             (cfg, cur)
         };
         div()
-            .id("routing-scroll")
             .flex_1()
             .h_full()
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .overflow_y_scroll()
+            .min_h_0()
             .child(
+
                 div()
+                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(
                         div()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(16.))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_size(px(18.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child("本地路由"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(px(13.))
                                     .text_color(theme::text_faint())
                                     .child("每工具独立代理：live 配置指向 127.0.0.1，真实 key 留在 config.json"),
                             ),
@@ -8135,7 +9753,20 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             theme::accent(),
                         ),
                     ),
+            
             )
+            .child(
+                div()
+                    .id("routing-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
             .children(routable.into_iter().enumerate().map(|(i, tool)| {
                 let tool_key = tool.id_str().to_string();
                 let rc = config.settings.routing_for(tool);
@@ -8422,6 +10053,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(self.render_breaker_section(cx))
             .child(self.render_aggregation_section(cx))
             .child(self.render_request_log_section(cx))
+            )
     }
 
 
@@ -8436,11 +10068,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(
                 div()
                     .flex_col()
-                    .gap(px(4.))
+                    .gap(px(2.))
                     .child(
                         div()
-                            .text_size(px(16.))
-                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_size(px(18.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme::text())
                             .child("熔断 / 故障转移状态"),
                     )
@@ -8531,11 +10163,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(
                         div()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(16.))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_size(px(18.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child("聚合模式"),
                             )
@@ -8748,11 +10380,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(
                         div()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(16.))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_size(px(18.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child("请求日志"),
                             )
@@ -8979,33 +10611,32 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         let confirm_delete = self.mcp.confirm_delete.clone();
 
         div()
-            .id("mcp-scroll")
             .flex_1()
             .h_full()
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .overflow_y_scroll()
+            .min_h_0()
             .child(
+
                 div()
+                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(
                         div()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(16.))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_size(px(18.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child("统一 MCP 面板"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(px(13.))
                                     .text_color(theme::text_faint())
                                     .child("一处管理各工具的 MCP 服务器，可跨工具同步"),
                             ),
@@ -9059,7 +10690,20 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 ),
                             ),
                     ),
+            
             )
+            .child(
+                div()
+                    .id("mcp-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
             .child(
                 div()
                     .flex()
@@ -9252,6 +10896,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div().into_any_element()
             })
+            )
     }
 
     /// MCP 新增/编辑对话框。
@@ -9705,33 +11350,32 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         let confirm_delete = self.skills.confirm_delete.clone();
 
         div()
-            .id("skills-scroll")
             .flex_1()
             .h_full()
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .overflow_y_scroll()
+            .min_h_0()
             .child(
+
                 div()
+                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(
                         div()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(16.))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_size(px(18.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child("统一 Skills 面板"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(px(13.))
                                     .text_color(theme::text_faint())
                                     .child("一处管理各工具的 Skills，可跨工具同步"),
                             ),
@@ -9789,7 +11433,20 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 ),
                             ),
                     ),
+            
             )
+            .child(
+                div()
+                    .id("skills-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
             .child(
                 div()
                     .flex()
@@ -10165,6 +11822,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div().into_any_element()
             })
+            )
     }
 
     /// Skills 新增/编辑对话框。
@@ -10528,33 +12186,32 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         let confirm_delete = self.prompts.confirm_delete.clone();
 
         div()
-            .id("prompts-scroll")
             .flex_1()
             .h_full()
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .overflow_y_scroll()
+            .min_h_0()
             .child(
+
                 div()
+                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(
                         div()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(16.))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_size(px(18.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child("统一提示词面板"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.))
+                                    .text_size(px(13.))
                                     .text_color(theme::text_faint())
                                     .child("管理各工具提示词，写回提示文件（先回存既有内容）"),
                             ),
@@ -10583,7 +12240,20 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 ),
                             ),
                     ),
+            
             )
+            .child(
+                div()
+                    .id("prompts-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
             .child(
                 div()
                     .flex()
@@ -10769,6 +12439,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div().into_any_element()
             })
+            )
     }
 
     /// Prompts 新增/编辑对话框。
@@ -11011,35 +12682,34 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .h_full()
             .flex()
             .flex_col()
+            .min_h_0()
+            // 页头（cc-switch AppPageHeader page 变体：h 52、pl 24 pr 16、标题 18/600、actions gap 8）
             .child(
                 div()
-                    .h(px(42.))
-                    .px(px(16.))
+                    .h(px(52.))
+                    .flex_shrink_0()
+                    .pl(px(24.))
+                    .pr(px(16.))
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .gap(px(20.))
                     .border_b_1()
-                    .border_color(theme::stroke_a(0.08))
+                    .border_color(theme::stroke())
                     .child(
                         div()
-                            .text_size(px(13.))
+                            .text_size(px(18.))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme::text())
                             .child("通用供应商"),
                     )
+                    .child(div().flex_1())
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(10.))
+                            .gap(px(8.))
                             .child(
-                                div()
-                                    .text_size(px(10.5))
-                                    .text_color(theme::text_faint())
-                                    .child(format!("{} 个", universals.len())),
-                            )
-                            .child(
-                                widgets::ghost_button("uni-add", "＋ 添加通用供应商")
+                                widgets::primary_button("uni-add", "＋ 添加通用供应商")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.universal_open = true;
                                         this.universal_edit = None;
@@ -11065,10 +12735,14 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 div()
                     .id("uni-scroll")
                     .flex_1()
+                    .min_h_0()
                     .overflow_y_scroll()
-                    .p(px(16.))
+                    .flex()
                     .flex_col()
-                    .gap(px(10.))
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
                     .children(if universals.is_empty() {
                         vec![
                             div()
@@ -11078,7 +12752,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 .py(px(40.))
                                 .child(
                                     div()
-                                        .text_size(px(12.))
+                                        .text_size(px(13.))
                                         .text_color(theme::text_faint())
                                         .child("尚无通用供应商，点击右上角添加"),
                                 )
@@ -11294,32 +12968,32 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             (cfg.clone(), cfg.current.clone())
         };
         div()
-            .id("apps-scroll")
             .flex_1()
             .h_full()
+            .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(20.))
-            .overflow_y_scroll()
+            .min_h_0()
             .child(
+
                 div()
+                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(
                         div()
                             .flex_col()
-                            .gap(px(4.))
+                            .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(16.))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_size(px(18.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child("应用"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(12.))
+                                    .text_size(px(13.))
                                     .text_color(theme::text_faint())
                                     .child("受管 AI 编程助手 CLI 应用清单"),
                             ),
@@ -11330,7 +13004,20 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             theme::accent(),
                         ),
                     ),
+            
             )
+            .child(
+                div()
+                    .id("apps-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .px(px(24.))
+                    .pt(px(16.))
+                    .pb(px(48.))
             .child(
                 div()
                     .flex_col()
@@ -11430,6 +13117,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             )
                     })),
             )
+            )
     }
 
 
@@ -11506,7 +13194,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             cx.notify();
             return;
         }
-        let (listen_addr, failover_enabled, breaker_threshold, breaker_cooldown, rectify_enabled, rectify_thinking, rectify_image) = {
+        let (listen_addr, failover_enabled, breaker_threshold, breaker_cooldown, rectify_enabled, rectify_thinking, rectify_image, privacy) = {
             let s = self.store.read().expect("store lock");
             let rc = s.config().settings.routing_for(tool);
             (
@@ -11517,6 +13205,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 rc.rectify_enabled,
                 rc.rectify_thinking,
                 rc.rectify_image,
+                s.privacy_filter().clone(),
             )
         };
         let tool = tool;
@@ -11534,6 +13223,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     rectify_enabled,
                     rectify_thinking,
                     rectify_image,
+                    Some(privacy),
                 )
                 .await
             {
@@ -11742,72 +13432,102 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 })
             })
             .unwrap_or_else(|| p.id.clone());
-        // 模型名（卡片副标题第二行，对齐 cc-switch 显示当前模型）。
-        let model = provider_model(&p);
         let is_official = provider_is_official(&p);
-        let icon_bg = p
+        let icon_color: Hsla = p
             .icon_color
             .as_deref()
             .and_then(parse_hex_color)
             .map(|c| gpui::rgb(c).into())
-            .unwrap_or_else(|| theme::accent());
+            .unwrap_or_else(|| theme::text_dim());
         // 是否在故障转移队列（健康芯片显示依据）。
         let in_queue = p.in_failover_queue;
-        // 模式色边框：当前那张用强调色；复制后的副本用玉色高亮描边。
+        // 卡片色调（cc-switch CardTone）：当前卡按生效模式着色（直连/路由/聚合 软底 + 50% 描边）；
+        // 复制后的副本玉色高亮；其余：surface 底 + border 描边，hover 转 border-strong。
+        let card_mode = {
+            let store = self.store.read().expect("store lock");
+            let r = store.config().settings.routing_for(self.active_tool);
+            let a = store.config().aggregation_for(self.active_tool);
+            if r.enabled {
+                ProviderMode::Route
+            } else if a.enabled {
+                ProviderMode::Stack
+            } else {
+                ProviderMode::Direct
+            }
+        };
         let (card_bg, card_border) = if copied {
-            (theme::surface_alt_a(0.6), theme::jade_a(0.55))
+            (theme::jade_a(0.12), theme::jade_a(0.55))
         } else if is_current {
-            (theme::surface_alt_a(0.6), theme::accent_a(0.45))
+            match card_mode {
+                ProviderMode::Direct => (
+                    theme::mode_color(theme::ModeColor::Direct).opacity(0.12),
+                    theme::mode_color(theme::ModeColor::Direct).opacity(0.5),
+                ),
+                ProviderMode::Route => (theme::route_soft(), theme::mode_color(theme::ModeColor::Route).opacity(0.5)),
+                ProviderMode::Stack => (theme::stack_soft(), theme::mode_color(theme::ModeColor::Stack).opacity(0.5)),
+            }
         } else {
-            (theme::surface_a(0.4), theme::stroke_a(0.1))
+            (theme::surface(), theme::stroke())
         };
         div()
             .id(("provider-card", i))
             .min_h(px(58.))
-            .px(px(12.))
             .py(px(10.))
+            .pr(px(12.))
+            .pl(px(8.))
             .flex()
             .items_center()
-            .gap(px(10.))
-            .rounded(px(12.))
+            .gap(px(12.))
+            .rounded(px(10.))
             .relative()
             .bg(card_bg)
             .border_1()
             .border_color(card_border)
-            .hover(|style| {
-                style
-                    .border_color(theme::stroke_a(0.24))
-                    .bg(theme::surface_alt_a(0.5))
-            })
-            // 左拖拽手柄（对齐 cc-switch dragHandle；整卡可拖，手柄为视觉指示）
+            .hover(|style| style.border_color(theme::border_strong()))
+            .group("provider-card")
+            // 左拖拽手柄（cc-switch：h 6 w 4 抓握图标，弱色；悬停卡片才显示）
             .child(
                 div()
                     .w(px(16.))
-                    .h(px(30.))
+                    .h(px(24.))
+                    .flex_shrink_0()
                     .flex()
                     .items_center()
                     .justify_center()
                     .text_color(theme::text_faint())
-                    .text_size(px(12.))
-                    .child("⠿"),
+                    .text_size(px(13.))
+                    .opacity(0.0)
+                    .group_hover("provider-card", |s| s.opacity(1.0))
+                    .child("⋮⋮"),
             )
-            // 图标
+            // 图标（cc-switch ProviderIconBox：32×32、圆角 8、透明底 + 描边、22px 字形按 iconColor 着色）
             .child(
                 div()
-                    .size(px(36.))
-                    .rounded_full()
+                    .size(px(32.))
+                    .flex_shrink_0()
+                    .rounded(px(8.))
                     .flex()
                     .items_center()
                     .justify_center()
-                    .bg(icon_bg)
                     .border_1()
-                    .border_color(theme::stroke_a(0.18))
-                    .text_color(theme::dark_text())
-                    .text_size(px(15.))
-                    .child(icon_glyph(
-                        p.icon.as_deref().unwrap_or(""),
-                        p.name.chars().next().unwrap_or('?'),
-                    )),
+                    .border_color(theme::stroke())
+                    .text_color(icon_color)
+                    .text_size(px(18.))
+                    .child({
+                        let icon_id = p.icon.as_deref().unwrap_or("");
+                        match crate::assets::icon_svg_path(icon_id) {
+                            Some(path) => gpui::svg()
+                                .path(path)
+                                .size(px(18.))
+                                .text_color(icon_color)
+                                .into_any_element(),
+                            None => div()
+                                .text_size(px(18.))
+                                .text_color(icon_color)
+                                .child(icon_glyph(icon_id, p.name.chars().next().unwrap_or('?')))
+                                .into_any_element(),
+                        }
+                    }),
             )
             // 名称/芯片 + 副标题
             .child(
@@ -11815,21 +13535,25 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .flex_1()
                     .min_w_0()
                     .flex_col()
-                    .gap(px(3.))
                     .child(
                         div()
                             .flex()
+                            .min_w_0()
                             .items_center()
-                            .flex_wrap()
                             .gap(px(6.))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .text_size(px(14.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(theme::text())
                                     .child(p.name.clone()),
                             )
-                            .child(if is_current {
-                                widgets::pill("当前", theme::accent())
+                            .child(if is_official {
+                                widgets::pill("官方", theme::text_dim())
                             } else {
                                 div()
                             })
@@ -11879,29 +13603,15 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     )
                     .child(
                         div()
-                            .text_size(px(10.))
-                            .text_color(theme::text_faint())
+                            .mt(px(2.))
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
                             .child(subtitle),
-                    )
-                    .child(if let Some(m) = model {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(theme::text_dim())
-                                    .child(format!("模型 {m}")),
-                            )
-                            .child(if is_official {
-                                widgets::pill("官方", theme::jade())
-                            } else {
-                                div()
-                            })
-                    } else {
-                        div()
-                    }),
+                    ),
             )
             // 右侧额度列（固定宽，对齐 cc-switch QuotaLines；仅用量查询启用时显示）。
             .child({
@@ -11996,61 +13706,116 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     _ => div().into_any_element(),
                 }
             })
-            // 主操作位 + 更多
+            // 主操作位（定宽 80 靠右：状态文字或播放图标）+ 终端 + 编辑 + 更多
+            // （对齐 cc-switch ProviderCardActions：gap 8、图标钮 28×28 圆角 6 quiet）
             .child(
                 div()
+                    .flex_shrink_0()
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(if is_current {
-                        // 当前供应商：状态文本（cc-switch 卡片右侧状态）。
+                    .child(
                         div()
+                            .min_w(px(80.))
                             .flex()
                             .items_center()
-                            .gap(px(6.))
-                            .child(widgets::status_dot(theme::jade(), 7.))
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(theme::jade())
-                                    .child("使用中"),
-                            )
-                            .into_any_element()
-                    } else {
+                            .justify_end()
+                            .gap(px(4.))
+                            .when(is_current, |el| {
+                                let (label, tone) = match card_mode {
+                                    ProviderMode::Route => ("路由中", theme::route_text()),
+                                    ProviderMode::Stack => ("聚合中", theme::stack_text()),
+                                    ProviderMode::Direct => ("使用中", theme::mode_color(theme::ModeColor::Direct)),
+                                };
+                                el.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .px(px(4.))
+                                        .whitespace_nowrap()
+                                        .text_size(px(13.))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(theme::text())
+                                        .child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(tone))
+                                        .child(label),
+                                )
+                            })
+                            .when(!is_current, |el| {
+                                el.child(
+                                    div()
+                                        .id(("card-switch", i))
+                                        .cursor_pointer()
+                                        .size(px(28.))
+                                        .rounded(px(6.))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_size(px(13.))
+                                        .text_color(theme::text_dim())
+                                        .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
+                                        .child("▶")
+                                        .on_click(cx.listener({
+                                            let switch_id = p_id.clone();
+                                            move |this, _, _, cx| {
+                                                this.switch_to_provider(&switch_id, cx);
+                                            }
+                                        })),
+                                )
+                            }),
+                    )
+                    .child(
                         div()
-                            .id(("card-switch", i))
+                            .id(("card-terminal", i))
                             .cursor_pointer()
-                            .h(px(30.))
-                            .px(px(12.))
-                            .rounded(px(8.))
+                            .size(px(28.))
+                            .rounded(px(6.))
                             .flex()
                             .items_center()
-                            .text_size(px(11.))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme::dark_text())
-                            .bg(theme::gold_gradient())
-                            .child("切换")
+                            .justify_center()
+                            .text_size(px(13.))
+                            .text_color(theme::text_dim())
+                            .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
+                            .child("❯")
                             .on_click(cx.listener({
-                                let switch_id = p_id.clone();
+                                let term_id = p_id.clone();
                                 move |this, _, _, cx| {
-                                    this.switch_to_provider(&switch_id, cx);
+                                    this.open_tool_config_terminal(&term_id, cx);
                                 }
-                            }))
-                            .into_any_element()
-                    })
+                            })),
+                    )
+                    .child(
+                        div()
+                            .id(("card-edit", i))
+                            .cursor_pointer()
+                            .size(px(28.))
+                            .rounded(px(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(13.))
+                            .text_color(theme::text_dim())
+                            .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
+                            .child("✎")
+                            .on_click(cx.listener({
+                                let edit_id = p_id.clone();
+                                move |this, _, _, cx| {
+                                    this.open_edit_dialog(&edit_id, cx);
+                                }
+                            })),
+                    )
                     .child(
                         div()
                             .id(("card-menu", i))
                             .cursor_pointer()
-                            .size(px(30.))
-                            .rounded(px(8.))
+                            .size(px(28.))
+                            .rounded(px(6.))
                             .flex()
                             .items_center()
                             .justify_center()
                             .text_color(theme::text_dim())
-                            .text_size(px(14.))
-                            .hover(|s| s.bg(theme::stroke_a(0.1)))
+                            .text_size(px(15.))
+                            .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
                             .child("⋯")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.open_menu = if menu_open { None } else { Some(p_id.clone()) };
@@ -12125,6 +13890,50 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     /// 顶部项目切换菜单（B10：默认隐藏，设置开启后显示）。
+    /// 供应商页「⋯」菜单（对齐 cc-switch appMenu：min-w 180、圆角 10、面板底、条目 30 高 13px）。
+    fn render_page_more_menu(&self, cx: &mut Context<Self>) -> Div {
+        let item = |id: &'static str, label: &str, cx: &mut Context<Self>, action: fn(&mut Self, &mut gpui::Window, &mut Context<Self>)| {
+            div()
+                .id(id)
+                .px(px(12.))
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .text_size(px(13.))
+                .font_weight(gpui::FontWeight::MEDIUM)
+
+                .text_color(theme::text())
+                .hover(|s| s.bg(theme::subtle()))
+                .child(label.to_string())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_menu = None;
+                    action(this, window, cx);
+                }))
+        };
+        div()
+            .absolute()
+            .top(px(48.))
+            .right(px(16.))
+            .w(px(180.))
+            .rounded(px(10.))
+            .py(px(4.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex_col()
+            .child(item("page-more-export", "导出供应商", cx, |this, window, cx| {
+                this.export_providers(window, cx);
+            }))
+            .child(item("page-more-import", "导入供应商", cx, |this, window, cx| {
+                this.import_providers(window, cx);
+            }))
+            .child(item("page-more-import-current", "从当前配置导入", cx, |this, window, cx| {
+                this.import_current_provider(window, cx);
+            }))
+    }
+
     fn render_project_menu(&self, cx: &mut Context<Self>) -> Div {
         let projects = self
             .store
@@ -13284,6 +15093,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             Page::Universal => "工具配置全文编辑",
             Page::ToolConfig => "配置文件编辑",
             Page::Settings => "通用/应用配置/路由/网络/数据/关于",
+            Page::Plugins => "已装/市场/目录 · 启用/停用/卸载",
         };
         let hint = format!("{page_hint} · ⌘1-9 切换页面 · ⌘S 保存 · Esc 关闭");
         div()
@@ -13625,7 +15435,7 @@ impl Render for SwitchApp {
             .id("page-content")
             .flex_1()
             .h_full()
-            .child(match self.page {
+            .child(match self.effective_page() {
                 Page::Providers => self.render_provider_page(cx).into_any_element(),
                 Page::Routing => self.render_routing_page(cx).into_any_element(),
                 Page::Mcp => self.render_mcp_page(cx).into_any_element(),
@@ -13645,6 +15455,7 @@ impl Render for SwitchApp {
                 Page::Universal => self.render_universal_page(cx).into_any_element(),
                 Page::ToolConfig => self.render_toolconfig_page(cx).into_any_element(),
                 Page::Settings => self.render_settings_page(cx).into_any_element(),
+                Page::Plugins => self.render_plugins_page(cx).into_any_element(),
                 Page::Apps => self.render_apps_page(cx).into_any_element(),
             });
 
@@ -13665,8 +15476,7 @@ impl Render for SwitchApp {
                 cx.quit();
             }))
             .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| {
-                this.sidebar_visible = !this.sidebar_visible;
-                cx.notify();
+                this.toggle_sidebar_collapse(cx);
             }))
             .on_action(cx.listener(|this, _: &RefreshProviders, _, cx| this.refresh(cx)))
             .on_action(cx.listener(|this, _: &TogglePage0, _, cx| this.goto_page(0, cx)))
@@ -13684,18 +15494,13 @@ impl Render for SwitchApp {
                 let handle = this.provider_search.read(cx).focus_handle();
                 window.focus(&handle);
             }))
-            .child(self.render_topbar(cx))
             .child(
                 div()
                     .flex_1()
                     .h_full()
                     .flex()
                     .min_h_0()
-                    .child(if self.sidebar_visible {
-                        self.render_sidebar(cx).into_any_element()
-                    } else {
-                        div().into_any_element()
-                    })
+                    .child(self.render_sidebar(cx).into_any_element())
                     .child(content),
             )
             .child(self.render_statusbar(cx))
@@ -13708,6 +15513,11 @@ impl Render for SwitchApp {
             .child(self.render_dialog_confirm_close(cx))
             .child(if self.open_menu.as_deref() == Some("project") {
                 self.render_project_menu(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.open_menu.as_deref() == Some("page-more") {
+                self.render_page_more_menu(cx).into_any_element()
             } else {
                 div().into_any_element()
             })
@@ -13931,42 +15741,6 @@ fn is_coding_plan(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("coding plan") || n.contains("token plan") || n.contains("coding-plan")
         || n.contains("token-plan")
-}
-
-/// 从供应商 settings_config 提取当前模型名（用于卡片副标题）。
-/// 扫描顶层与 `env`/`auth`/`config`/`model` 键，取第一个非空字符串模型。
-fn provider_model(p: &ns_presets::Provider) -> Option<String> {
-    fn find_model(value: &serde_json::Value) -> Option<String> {
-        match value {
-            serde_json::Value::Object(map) => {
-                for (k, v) in map {
-                    let kl = k.to_lowercase();
-                    if kl == "model"
-                        || kl == "default_model"
-                        || kl == "defaultmodel"
-                        || kl == "model_name"
-                        || kl.contains("modelname")
-                    {
-                        if let Some(s) = v.as_str() {
-                            let t = s.trim();
-                            if !t.is_empty() {
-                                return Some(t.to_string());
-                            }
-                        }
-                        if let Some(s) = find_model(v) {
-                            return Some(s);
-                        }
-                    } else if let Some(s) = find_model(v) {
-                        // 只在嵌套对象（env/auth/config/model 容器）内继续搜索。
-                        return Some(s);
-                    }
-                }
-                None
-            }
-            _ => None,
-        }
-    }
-    find_model(&p.settings_config)
 }
 
 /// 判断供应商是否为官方（category == official 或无自定义端点/key）。

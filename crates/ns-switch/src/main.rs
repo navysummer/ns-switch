@@ -25,6 +25,8 @@ mod single_instance;
 mod proxy_env;
 mod terminal;
 mod envcheck;
+mod plugins;
+mod assets;
 
 use gpui::{App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, px, size};
 
@@ -45,11 +47,11 @@ fn main() {
         crate::single_instance::TryPrimary::Fallback => None,
     };
 
-    Application::new().run(move |cx: &mut App| {
+    Application::new().with_assets(crate::assets::Assets).run(move |cx: &mut App| {
         cx.bind_keys(app::bindings());
         cx.bind_keys(text_field::bindings());
         cx.bind_keys(text_area::bindings());
-        let bounds = Bounds::centered(None, size(px(1200.), px(760.)), cx);
+        let bounds = Bounds::centered(None, size(px(1000.), px(650.)), cx);
         let handle = cx
             .open_window(
                 WindowOptions {
@@ -58,7 +60,7 @@ fn main() {
                     titlebar: Some(TitlebarOptions {
                         title: Some("ns-switch".into()),
                         appears_transparent: true,
-                        traffic_light_position: Some(point(px(16.), px(17.))),
+                        traffic_light_position: Some(point(px(14.), px(16.))),
                     }),
                     ..Default::default()
                 },

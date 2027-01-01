@@ -167,6 +167,19 @@ pub struct Settings {
     /// 首选终端（空 = 平台默认）。对齐 cc-switch `TerminalSettings`。
     #[serde(default)]
     pub terminal: String,
+    /// 侧栏收起为图标轨（对齐 cc-switch localStorage `cc-switch-sidebar-collapsed`）。
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
+    /// 已关闭的功能（cc-switch `disabledFeatures`：mcp/skills/prompts/usage/sessions/accounts/routing）。
+    #[serde(default)]
+    pub disabled_features: Vec<String>,
+    /// 已禁用（关闭）的应用（cc-switch `managedApps` 反向语义）：
+    /// 不读写其客户端配置、不在侧栏出现。
+    #[serde(default)]
+    pub disabled_apps: Vec<String>,
+    /// 隐私过滤器配置（cc-switch `PrivacyFilterConfig`：请求转发上游前脱敏 PII/密钥）。
+    #[serde(default)]
+    pub privacy_filter: crate::privacy::PrivacyFilterConfig,
 }
 
 impl Settings {
@@ -224,6 +237,32 @@ impl Settings {
         };
     }
 
+    /// 功能是否启用（cc-switch `isFeatureEnabled`）。
+    pub fn feature_enabled(&self, key: &str) -> bool {
+        !self.disabled_features.iter().any(|k| k == key)
+    }
+
+    /// 启用/关闭某功能（cc-switch `disabledFeatures`）。
+    pub fn set_feature_enabled(&mut self, key: &str, enabled: bool) {
+        self.disabled_features.retain(|k| k != key);
+        if !enabled {
+            self.disabled_features.push(key.to_string());
+        }
+    }
+
+    /// 某应用是否启用（cc-switch `managedApps`；默认启用）。
+    pub fn tool_enabled(&self, tool: Tool) -> bool {
+        !self.disabled_apps.iter().any(|id| id == tool.id_str())
+    }
+
+    /// 启用/禁用某应用。
+    pub fn set_tool_enabled(&mut self, tool: Tool, enabled: bool) {
+        self.disabled_apps.retain(|id| id != tool.id_str());
+        if !enabled {
+            self.disabled_apps.push(tool.id_str().to_string());
+        }
+    }
+
     /// 某工具的配置目录覆盖（`config_dirs`；None = 用默认）。
     pub fn config_dir_for(&self, tool: Tool) -> Option<&str> {
         self.config_dirs
@@ -265,6 +304,10 @@ impl Default for Settings {
             global_proxy: None,
             config_dirs: BTreeMap::new(),
             terminal: String::new(),
+            sidebar_collapsed: false,
+            disabled_features: Vec::new(),
+            disabled_apps: Vec::new(),
+            privacy_filter: crate::privacy::PrivacyFilterConfig::default(),
         }
     }
 }
@@ -975,6 +1018,48 @@ impl Store {
     pub fn set_terminal(&mut self, terminal: &str) -> Result<()> {
         self.config.settings.terminal = terminal.trim().to_string();
         self.save()
+    }
+
+    /// 侧栏收起为图标轨（保存）。
+    pub fn set_sidebar_collapsed(&mut self, collapsed: bool) -> Result<()> {
+        self.config.settings.sidebar_collapsed = collapsed;
+        self.save()
+    }
+
+    /// 启用/关闭功能（保存；对齐 cc-switch `disabledFeatures`）。
+    pub fn set_feature_enabled(&mut self, key: &str, enabled: bool) -> Result<()> {
+        self.config.settings.set_feature_enabled(key, enabled);
+        self.save()
+    }
+
+    /// 功能是否启用。
+    pub fn feature_enabled(&self, key: &str) -> bool {
+        self.config.settings.feature_enabled(key)
+    }
+
+    /// 启用/禁用应用（保存；cc-switch `managedApps`）。
+    pub fn set_tool_enabled(&mut self, tool: Tool, enabled: bool) -> Result<()> {
+        self.config.settings.set_tool_enabled(tool, enabled);
+        self.save()
+    }
+
+    /// 应用是否启用。
+    pub fn tool_enabled(&self, tool: Tool) -> bool {
+        self.config.settings.tool_enabled(tool)
+    }
+
+    /// 保存隐私过滤配置（cc-switch `PrivacyFilterConfig`）。
+    pub fn set_privacy_filter(
+        &mut self,
+        cfg: crate::privacy::PrivacyFilterConfig,
+    ) -> Result<()> {
+        self.config.settings.privacy_filter = cfg;
+        self.save()
+    }
+
+    /// 读取隐私过滤配置。
+    pub fn privacy_filter(&self) -> &crate::privacy::PrivacyFilterConfig {
+        &self.config.settings.privacy_filter
     }
 
     /// 设置自定义模型定价（保存）。
@@ -2209,4 +2294,43 @@ mod tests {
         }
     }
 
+}
+
+#[cfg(test)]
+mod feature_tests {
+    use super::*;
+
+    #[test]
+    fn feature_toggle_roundtrip() {
+        let mut st = Settings::default();
+        assert!(st.feature_enabled("mcp"));
+        st.set_feature_enabled("mcp", false);
+        assert!(!st.feature_enabled("mcp"));
+        assert!(st.feature_enabled("skills"));
+        // 重复关闭不重复记录
+        st.set_feature_enabled("mcp", false);
+        assert_eq!(st.disabled_features.len(), 1);
+        st.set_feature_enabled("mcp", true);
+        assert!(st.feature_enabled("mcp"));
+        assert!(st.disabled_features.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod app_toggle_tests {
+    use super::*;
+
+    #[test]
+    fn app_toggle_roundtrip() {
+        let mut st = Settings::default();
+        assert!(st.tool_enabled(Tool::Claude));
+        st.set_tool_enabled(Tool::Claude, false);
+        assert!(!st.tool_enabled(Tool::Claude));
+        assert!(st.tool_enabled(Tool::Codex));
+        st.set_tool_enabled(Tool::Claude, false);
+        assert_eq!(st.disabled_apps.len(), 1);
+        st.set_tool_enabled(Tool::Claude, true);
+        assert!(st.tool_enabled(Tool::Claude));
+        assert!(st.disabled_apps.is_empty());
+    }
 }

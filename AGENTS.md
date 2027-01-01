@@ -614,3 +614,141 @@
   - **工具卸载确认**：工具页「卸载」不再直接执行，先弹确认浮层（展示 `npm uninstall` 命令、不可撤销提示），确认后才调用 `uninstall_cli`。
   - **顺带修复**：`escape_dialog` 中 `deeplink_pending`/`confirm_delete` 原为空分支（Esc 无法关闭深链确认与删除确认），现真正清除；新增各新浮层的 Esc 关闭分支（配置导入/环境变量删除/工具卸载）；会话阅读「恢复命令」按钮原只把命令写进状态栏，现复制到剪贴板并提示；`DialogFields::with_inputs` 让 ⌘S 保存读取对话框当前输入（此前用打开时的快照，可能丢改动）。
   `cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **281 通过/0 失败**；`cargo build --workspace` 通过；应用实际启动存活 8 秒无 panic/日志输出。**验证受限**：GPUI 自绘 canvas + 屏幕录制权限 denied，设置页终端选择/配置导入导出卡片/环境冲突列表、图标选择器、明细分页、卸载浮层的视觉与交互需用户手动启动 app 核对；本机 shell 配置无供应商变量导出（`~/.zshrc` 等扫描为空），冲突告警仅在存在导出时出现（解析/删除逻辑经单测覆盖）；原生文件选择器仅 macOS 可用（Linux/Windows 手输路径）。
+
+- 2026-12-31（续67）：**UI 像素级对齐 cc-switch v7（外壳 / 供应商页 / 设置页）**（对比源 `cc-switch 4.0.67` `src/index.css` + `Sidebar.tsx` + `AppPageHeader.tsx` + `ModeTabs.tsx` + `ProviderCard.tsx` + `ProviderCardActions.tsx` + `SettingsLayout.tsx`）。
+  - **外壳**：移除独立顶栏（cc-switch 无顶栏）；侧栏顶区改为 cc-switch `SidebarTopBar`（44px 红绿灯拖拽条 + 36px 品牌行：logo 20 + 名字 14/600 + 折叠钮 28×28，pl 16 pr 8 mb 8）；侧栏底色改实色 `bg_1`（= `--bg-sidebar`）+ `border-e` `stroke`；侧栏支持**收起图标轨**（macOS 76px，宽 200 展开/76 收起，持久化 `Settings.sidebar_collapsed` + `Store::set_sidebar_collapsed`；展开行 h 28 / mx 8 / w 184 / px 8 / gap 8 / 圆角 6 / 图标 18 / 13px；收起行 mx auto h 32 w 36 居中图标；选中 `bg-selected` + 500 字重，hover `bg-subtle`；分隔线 `mx 16 mt 2 mb 6` / `mx 16 my 6`；底栏两项 compact 均分）。模式标签改 cc-switch `modeTag`（高 18、px 6、圆角全、11/500、`route-soft`/`stack-soft` 软底无描边，选中不显示）。
+  - **供应商页**：页头改 cc-switch `AppPageHeader` app 变体（高 52、pl 24 pr 16、gap 20、图标 22 盒 + 标题 16/600 + 副标题 13 fg-3；右侧：搜索图标钮 32×32（quiet）、实心「＋ 添加供应商」（h 32 px 14 13/600）、`⋯` 32×32 → 页菜单 导出/导入/从当前配置导入；项目切换器开启时显示「切换项目…」）；模式页签改 `ModeTabs`（行 min-h 48 px 24 pt 12 gap 16；分段控件 h 36 圆角 10 底 subtle 内边 3 gap 2；段 h 30 min-w 96 px 16 gap 6 圆角 7 13px；选中段抬升 surface 底 + semibold；生效模式文字着色 + 6px 圆点；仅路由工具显示）；搜索框移至模式行右侧（256×32 圆角 6 surface 底 border-strong）；列表容器 px 24 pt 16 pb 48 gap 16、分区标题 12/600 fg-2、卡片间距 8。
+  - **供应商卡片**：改 cc-switch 卡片（min-h 58、py 10 pr 12 pl 8、gap 12、圆角 10；非当前 `surface` 底 + `border` 描边 hover `border-strong`；当前按生效模式着色：直连 `direct-soft` + 50% 描边、路由 `route-soft`、聚合 `stack-soft`；拖拽手柄 16×24；图标盒 32×32 圆角 8 透明底 + 描边 + 18px 字形按 `iconColor` 着色；名称 14/500 截断 + 芯片 gap 6（官方/API 格式/故障转移/Coding Plan/在线离线）；副标题 12 fg-2 截断；右侧额度列 + 主操作位 min-w 80 靠右（当前：6px 圆点 + 「使用中/路由中/聚合中」13/500；非当前：▶ 28×28 图标钮）、终端/编辑/更多三个 28×28 quiet 图标钮）。移除卡片「模型」副标题与「当前」强调芯片（cc-switch 无）。
+  - **设置页**：进入设置后侧栏整条换成**设置目录**（6 项：通用/应用配置/路由/网络/数据/关于，行样式同导航行）；主区页头 52（标题 18/600）+ 正文 `max-w 760` 居中、px 24 pt 24 pb 40、分节间距 28；卡片容器统一 `rounded 10 / surface 底 / border 描边 / px 16 py 12`。
+  - **通用组件**：`widgets::pill` 改 cc-switch `CardChipBadge`（h 18 px 6 圆角全 11/500 软底**无描边**）；`ghost_button` 改 `neutral`（surface 底 + `border-strong` + fg-1 13/500）；`primary_button` 改 `bg-action`（`action_background`）无边框；全局页容器 padding 统一 px 24 pt 16 pb 48 gap 16、页标题 18/600。
+  - **主题**：新增 `route_soft/route_text/stack_soft/stack_text`（cc-switch `--route-soft` 等）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告，`cargo test --workspace` **281 通过/0 失败**；应用启动无 panic。**仍待对齐（像素级）**：全局页页头未做成独立 52px 吸顶条（当前在滚动容器内）；设置行未逐项按 `SettingsRow`（min-h 28、gap 16、label 13/500 + description 12 fg-2）重排；状态栏为 ns-switch 自有（cc-switch 无状态栏，用 toast）；图标用字形占位而非 lucide SVG。
+
+- 2026-12-31（续68）：**全局页吸顶页头 + 设置标签/功能开关/应用禁用 + 用量导出 CSV**（对比 cc-switch 4.0.67 第 11 轮）。
+  - **全局页统一 52px 吸顶页头**：12 个全局页（用量/工具/项目/账号/工具配置/会话/路由/MCP/Skills/Prompts/通用供应商/应用）改为「外层 `flex_col` + 52px 页头（pl 24 pr 16、border-b stroke、标题 18/600、副标题 13 fg-3、actions gap 8）+ 内部滚动容器（px 24 pt 16 pb 48 gap 16）」结构（对齐 `AppPageHeader` page 变体）；通用供应商页顺带重写为 `primary_button` + 新结构。
+  - **设置标签**：设置区 13px 标签统一加 `font_weight(MEDIUM)`（cc-switch `SettingsRow` label 13/500）。
+  - **功能开关**（对齐 cc-switch `disabledFeatures`）：`Settings.disabled_features: Vec<String>` + `feature_enabled`/`set_feature_enabled`（Store 同）+ 单测 `feature_toggle_roundtrip`；`page_feature` 映射（routing/mcp/skills/prompts/usage/sessions/accounts）+ `effective_page`（功能关闭时回退供应商页）+ `select_page` 拦截；侧栏全局页按功能过滤；设置 → 通用新增「功能」卡片（7 项 启用/已关闭 切换，行高 px16 py12 + 分隔线）。
+  - **应用禁用**（对齐 cc-switch `managedApps`）：`Settings.disabled_apps: Vec<String>` + `tool_enabled`/`set_tool_enabled`（Store 同）+ 单测 `app_toggle_roundtrip`；侧栏应用列表过滤禁用应用；`select_tool` 拦截并状态栏提示；`write_provider` 拒绝写入（不碰其客户端配置）；设置 → 应用配置每行新增「已启用/已禁用」切换按钮。
+  - **用量导出 CSV**（对齐 cc-switch Usage Export 的 CSV 形态）：`ns-usage` 新增 `datetime_str`/`details_to_csv`（表头 时间,工具,模型,输入token,输出token，含逗号字段加引号）+ 单测 `csv_export_has_header_and_escapes`；用量页页头新增「导出 CSV」按钮（`export_usage_csv`：系统保存对话框 → 写当前请求明细，空明细/失败状态栏报错）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **284 通过/0 失败**（ns-store 29、ns-usage 19）。**仍待对齐/未实现**：Excel(xlsx) 导出；隐私过滤器（关键词/正则规则）；插件（Plugins）页；设置 `SettingsRow` 逐行重排（当前仅标签字重 + 卡片统一）；全局页页头无图标/搜索槽位；密度（compact/comfortable）切换。
+
+- 2026-12-31（续69）：**隐私过滤器（请求脱敏）+ 卡片拖拽手柄悬停显示**（对比 cc-switch 4.0.67 第 12 轮）。
+  - **隐私过滤器引擎**（对齐 cc-switch `proxy::privacy_filter`，本实现为纯正则精简版）：`ns-store::privacy` 新增 `PrivacyCustomRule{pattern,is_regex,placeholder,enabled}` / `PrivacyFilterConfig{enabled,filter_tool_results,custom_rules}` + `redact_text`（命中区间收集→按起点+优先级排序→去重叠单遍重建）+ `redact_request_body`（Anthropic/OpenAI Chat/Responses/Gemini 结构：只改写用户输入、系统提示与可选工具结果，不改工具调用参数/图像/thinking）+ `validate_custom_rule`；内置检测：邮箱/手机号（数字边界）/身份证/银行卡（Luhn）/IPv4（排除回环/未指定/广播）/密钥（sk-、ghp_、gho_、github_pat_、AKIA、xox?-、AIza、JWT、Bearer）；6 单测（PII、密钥、自定义关键词+正则+停用、请求体不改 tool_use/tool_result 默认、关闭即 noop、Luhn）。ns-store 新增 `regex = "1"` 依赖。
+  - **代理接线**：`ns-proxy` 依赖 ns-store；`ProxyConfig.privacy: Option<Arc<PrivacyFilterConfig>>` + `.with_privacy(cfg)`；`handle` 解析入站 JSON 后、转换/转发前调用 `redact_request_body`（非 Anthropic 入站且启用过滤时以改写后的 JSON 作为上行体）；新增 `privacy_filter_redacts_before_forwarding` 集成测试（mock 上游捕获请求体，断言邮箱与自定义关键词均被替换为 `[EMAIL]`/`[PROJECT]`）。`routing::ensure_running_with` 新增 `privacy` 参数（`app.rs` 从 store 读取传入）。
+  - **设置 UI**：`Settings.privacy_filter` + `Store::privacy_filter`/`set_privacy_filter`；设置 → 网络分区新增「隐私过滤」卡片（对齐 `PrivacyFilterConfigPanel`：总开关、工具结果开关、自定义规则列表+删除、添加表单（匹配内容/占位符/关键词⇄正则切换/添加校验）、预览（命中 N 处 → 脱敏文本））；`SwitchApp` 新增 `privacy_pattern`/`privacy_placeholder`/`privacy_is_regex`/`privacy_preview_input`/`privacy_preview_output`/`privacy_status` 字段。
+  - **卡片拖拽手柄悬停显示**：供应商卡片 `.group("provider-card")`，手柄默认 `opacity 0` + `group_hover("provider-card", opacity 1)`（对齐 cc-switch `group-hover:opacity-100`）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **291 通过/0 失败**（ns-store 35、ns-proxy 34）。**仍未实现/差距**：cc-switch 内置规则集为 gitleaks 全量 TOML（本实现为常见密钥形态子集）、内置规则差异化覆盖（`builtin_overrides`）、占位符按语言切换、工具定义说明文字保护等细节；隐私过滤在代理启动时快照，运行中修改需重启路由代理生效（状态栏已提示）。
+
+- 2026-12-31（续70）：**插件页（Plugins，CLI 驱动）+ 功能开关扩展**（对比 cc-switch 4.0.67 第 13 轮）。
+  - **插件管理模块**（对齐 cc-switch `services::plugin_manager` 的 CLI 驱动思路，`crates/ns-switch/src/plugins.rs`）：
+    - 数据模型 `PluginEntry{id,name,version,marketplace,enabled,description,installed}` / `Marketplace{name,source}` / `PluginsPanel`；支持工具 `PLUGIN_TOOLS = [Claude, Codex]`。
+    - Claude Code：`claude plugin list --json [--available]`（兼容数组与 `{installed,available}` 对象）、`install <id> -y`、`uninstall <id> -y`、`enable|disable <id>`、`update <id>`、`plugin marketplace list|add|remove --json`。
+    - Codex：`codex plugin list --json`（`{installed:[{pluginId,name,marketplaceName,version,enabled}],available:[]}`）、`plugin add/remove`、`plugin marketplace list|add|remove --json`；启停走 `~/.codex/config.toml` 的 `[plugins."<id>"] enabled` 原位改写（`set_codex_plugin_enabled_in`：已有表替换/插入 `enabled` 行、无表追加、其余内容保留、幂等）。
+    - CLI 环境变量随工具注入（`CLAUDE_CONFIG_DIR`/`CODEX_HOME`），stdin 置空避免交互阻塞。
+    - 8 单测（Claude 列表+目录、Codex 列表、市场两种 JSON 形态、Codex config.toml 追加/替换/插行/幂等、不支持工具报错、**本机真实 `claude plugin list --json` 调用**）。
+  - **插件页 UI**：新增 `Page::Plugins`（`Page::ALL` 15 项；侧栏全局页 12 项，位于 Skills 之后；`page_feature` → `plugins`；`FEATURE_TOGGLES` 扩为 8 项（新增「插件」）；i18n `sidebar.plugins` 4 语言；状态栏快捷键提示）。页头 52px + 工具切换（Claude/Codex）+ 刷新；正文：搜索框 + 安装/添加市场输入（含 `://`/路径判为添加市场，否则安装插件）+ 已安装列表（名称/版本/市场/启用 pill/描述 + 启用·停用/更新(Claude)/卸载）+ 插件市场列表（名称/来源/移除）+ 市场目录（最多 100 条 + 搜索过滤 + 安装）。`load_plugins`/`switch_plugin_tool`/`run_plugin_action` 经 `background_executor().spawn` 后台执行 CLI，完成后自动刷新列表并写状态栏（成功玉色/失败朱色）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **299 通过/0 失败**（ns-switch 102）。**仍未实现/差距**：GrokBuild/Mcode/OpenClaw/Pi/Agy 的插件管理（cc-switch 有各工具子模块）；插件更新需重启提示、命令确认（`NEEDS_TERMINAL_CONFIRM`）、插件目录占用错误码（`PLUGIN_IN_USE`）、插件详情/配置（`plugin configure`）、市场升级整体刷新、Codex 市场 upgrade；GPUI 自绘 canvas，页面视觉需用户手动启动 app 核对。
+
+- 2026-12-31（续71）：**用量导出 Excel（XLSX 多工作表）+ 设置功能行对齐 SettingsRow**（对比 cc-switch 4.0.67 第 14 轮）。
+  - **XLSX 导出**（对齐 cc-switch `services/usage_export.rs` 的多工作表 Open XML 工作簿）：`ns-usage` 新增 `xlsx.rs`（`zip` 2 + 手写最小 OOXML：`[Content_Types].xml`/`_rels/.rels`/`xl/workbook.xml`/`xl/_rels/workbook.xml.rels`/`xl/styles.xml`/`xl/worksheets/sheetN.xml`；`inlineStr` 免共享字符串表、数值 `<v>`、XML 转义、列名 A/AA、单表上限 1,048,575 行）+ `usage_workbook(details, stats, daily) -> Vec<u8>`（三工作表：请求明细 / 模型统计 / 每日趋势）+ 3 单测（列名、XML 转义、ZIP 结构与工作表内容断言）。ns-usage 新增 `zip = { version = "2", default-features = false, features = ["deflate"] }` 依赖。
+  - **用量页导出按钮**：`SwitchApp::export_usage_xlsx`（合并 `usage_daily_by_tool` 为每日趋势 → `usage_workbook` → 系统保存对话框写 `ns-switch-usage.xlsx`，状态栏反馈「已导出 Excel（N 条明细 / M 模型 / K 天）→ 路径」，空数据/失败朱色）；用量页页头「导出 CSV」旁新增「导出 Excel」。
+  - **验证**：用独立探针 crate 生成 `/tmp/probe.xlsx`，Python `zipfile.testzip()` 通过、8 个部件 XML 全部可解析（本机无 openpyxl，未做单元格级回读）；`cargo test --workspace` 302 通过/0 失败。
+  - **设置行对齐 SettingsRow**：设置 → 通用「功能」卡片行补 `min_h(28)` + 标签 `min_w_0`（cc-switch `SettingsRow`：`px-4 py-3` 外层 + `min-h-[28px] flex items-center gap-4` 内层，此前行结构已一致）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **302 通过/0 失败**（ns-usage 22）。**仍未实现/差距**：Excel 单元格样式/列宽/表头加粗（当前无样式）、供应商维度工作表（ns-switch 无 provider 维度统计）；设置页其余分区行未逐一按 `SettingsRow` 复核；品牌 SVG 图标、密度切换仍未做。
+
+- 2026-12-31（续72）：**Excel 导出样式/列宽/工具统计表 + 插件市场刷新**（对比 cc-switch 4.0.67 第 15 轮）。
+  - **XLSX 增强**（`ns-usage/src/xlsx.rs`）：`Cell::Header`（表头加粗样式 `s="1"`，`styles.xml` 增加第二个字体 `<b/>` 与 `cellXfs[1]` `fontId="1"`）；工作表 `<cols>` 列宽（请求明细 20/10/26/12/12、模型统计 28/10/12/12/14/12、每日趋势 12/10/12/12、工具统计 12/10/12/12）；新增第 4 张工作表「工具统计」（按 `RequestDetail.tool` 聚合请求数/输入/输出，按请求数降序）。测试断言 4 表、表头样式、列宽、样式表加粗字体、工具统计内容。探针生成 `/tmp/probe.xlsx`：9 个部件、`zipfile.testzip()` 通过、全部 XML 可解析。
+  - **用量页反馈**：Excel 导出状态栏文案补充「4 工作表」。
+  - **插件市场刷新**：`plugins::refresh_marketplaces(tool)`（Claude `plugin marketplace update`、Codex `plugin marketplace upgrade`）+ 插件页页头「刷新市场」按钮；插件安装/更新/启用/停用成功状态栏追加「（重启对应 CLI 生效）」。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **302 通过/0 失败**。**仍未实现/差距**：Excel 冻结首行/筛选器/数字格式（金额/日期类型）；供应商维度工作表；GrokBuild/Mcode/OpenClaw/Pi/Agy 插件管理；插件命令确认/目录占用错误码。
+
+- 2026-12-31（续73）：**Excel 导出完善：冻结首行 / 自动筛选 / 金额格式**（对比 cc-switch 4.0.67 第 16 轮）。
+  - `ns-usage/src/xlsx.rs`：每个工作表加 `<sheetViews><sheetView><pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews>`（冻结表头行）与 `<autoFilter ref="A1:<末列>1"/>`（表头自动筛选）；`Cell::Money`（`s="2"` + `numFmts` 自定义格式 `0.0000`，`cellXfs[2]` `numFmtId=164`）用于模型统计「花费USD」列；修正 XML schema 顺序（`sheetViews → cols → sheetData → autoFilter`，`styles.xml` 中 `numFmts` 置于 `fonts` 之前）；移除不再使用的 `Cell::Float`。
+  - 测试断言冻结窗格、自动筛选范围、金额样式与 numFmt；探针 `/tmp/probe.xlsx` 校验 `sheetViews < cols < sheetData < autoFilter` 顺序与 ZIP/XML 合法性（本机无 Excel/openpyxl，未做单元格级回读）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **302 通过/0 失败**。**仍未实现/差距**：日期类型单元格（当前时间为文本）、供应商维度工作表；设置页其余分区行未逐一按 `SettingsRow` 复核。
+
+- 2026-12-31（续74）：**插件管理扩展到 6 工具 + 隐私过滤内置规则覆盖**（对比 cc-switch 4.0.67 第 17 轮）。
+  - **插件工具扩展**：`PLUGIN_TOOLS` 扩为 `[Claude, Codex, GrokBuild, Mcode, Openclaw, Pi]`（6 工具）。
+    - **Grok Build**：`grok plugin list --json [--available]`（数组 `{status,name,version,marketplace}`：`status=="installed"` 入已装、其余入目录）；启停读/写 `<GROK_HOME>/config.toml` 的 `[plugins] enabled/disabled` 数组（`grok_plugin_lists` / `set_grok_plugin_enabled_in`：保留其余段与键、排序、无段时追加）；`install <id> --trust`、`uninstall`、`update`、`marketplace list|add|remove|update`。测试用 cc-switch 实测 fixture 形状。
+    - **MiniMax Code**：`mcode plugin list [--available] --json`（`{installed,available}`，`pluginId`，available 去重已装）；`add/remove/enable/disable <id> --json`；无自定义市场/无单插件更新（显式报错）。
+    - **OpenClaw**：`openclaw plugins list --json`（`{plugins:[{id,name,version,description,origin,enabled}]}`）、`plugins marketplace entries --json`（`{entries:[{id,label,version}]}`，市场 `clawhub`）、`plugins install clawhub:<id> --accept-capabilities`、`uninstall <id> --force`、`enable|disable <id>`、`update <id>`、`marketplace refresh`。
+    - **Pi**：插件 = `~/.pi/agent/settings.json` 的 `packages`（`PI_CODING_AGENT_DIR` 覆盖）；`parse_pi_packages`（字符串或对象条目；对象且四类资源数组全空 = 停用）；`set_pi_package_enabled_in`（停用 → 对象形式 + `ccSwitchFilters` 存档；启用 → 去空数组、还原存档、仅剩 source 时回字符串）；`pi install/remove/update <source>`；目录走 npm registry `keywords:pi-package` 搜索（`parse_pi_catalog`，id `npm:<name>`）。
+    - 插件页 UI：工具页签 6 项；「更新」按钮按工具支持显示（Claude/OpenClaw/Pi/GrokBuild）；「刷新市场」在 Mcode/Pi 隐藏。
+    - 测试：新增 8 单测（mcode、openclaw installed/catalog、grok 列表+config 状态、grok config 编辑保内容、pi packages 含停用对象、pi 启停往返保留过滤、pi catalog、**本机真实 `mcode plugin list --json`** 与真实 `~/.pi/agent/settings.json` 读取）。
+  - **隐私过滤内置规则覆盖**（对齐 cc-switch `builtin_overrides`）：`ns-store::privacy` 新增 `BUILTIN_RULES`（email/phone/id_card/bank_card/ip/secret）、`PrivacyBuiltinOverride{enabled}`、`PrivacyFilterConfig.builtin_overrides` + `builtin_enabled`/`set_builtin_enabled`；引擎按类门控；单测 `builtin_overrides_disable_categories`；设置 → 网络「隐私过滤」卡片新增「内置规则（点选启停）」芯片行。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **312 通过/0 失败**。**剩余未实现/受限**：Antigravity(Agy) 插件管理；Grok Desktop Agent Plugins 目录合并；隐私过滤 gitleaks 全量规则集；插件命令确认/目录占用错误码；设置页其余分区行复核；品牌 SVG 图标；SSE 真实上游验证；Windows/Linux 自启与 WSL、OAuth 真实授权、OpenClaw 真实会话阅读（需对应平台/凭据/数据）。
+
+- 2026-12-31（续75）：**剩余项补齐：Agy 插件 / Excel 日期类型 / 隐私过滤密钥规则族扩充 / 插件错误映射 / 设置卡片归一**（对比 cc-switch 4.0.67 第 18 轮）。
+  - **Agy（Antigravity）插件**：`PLUGIN_TOOLS` 扩为 7 工具（新增 `Agy`，CLI `agy`）；`agy plugin list --json`（数组 `{name,version,description?,source,enabled?}`，本地来源 `antigravity/claude/gemini` 不算市场）；市场目录拉取 gstatic 官方/合作伙伴两份 `marketplace.json`（`parse_agy_catalog`，id `name@marketplace`）；`plugin install <id[@market] >`、`uninstall`、`enable|disable`；无独立更新/市场管理/刷新（显式报错）；2 单测。
+  - **插件 CLI 错误映射**：`friendly_cli_error`（对齐 `NEEDS_TERMINAL_CONFIRM` / `PLUGIN_IN_USE`）：含确认/交互提示 → 「需在终端中确认后再试」；含 in use/EBUSY → 「插件目录被占用，请关闭相关进程后重试」；1 单测。
+  - **Excel 日期类型**：`Cell::DateTime`（Excel 1900 序列值 `excel_serial` + `numFmt 165 "yyyy-mm-dd hh:mm:ss"` 样式 `s="3"`），请求明细「时间」列改为真日期单元格；测试断言序列值 45244.92 与 numFmt；探针 `/tmp/probe.xlsx` 验证。
+  - **隐私过滤密钥规则族扩充**（对齐 gitleaks 常见族，共 27 条正则）：新增 GitHub 多前缀（ghu_/ghs_/ghr_）、AWS Access Key ID/Secret/Session、GitLab glpat-、Slack webhook、Stripe live key、Twilio SK、SendGrid SG.、Mailgun key-、Azure AccountKey、npm_、PyPI、Basic 认证头、PEM 私钥块（`(?s)` 多行）、带口令数据库连接串（postgres/mysql/mongodb/redis/amqp）；新增单测 `redacts_extra_secret_families`（10 种样本）。
+  - **设置页卡片归一**：设置分区 5 处 `.gap(10).p(10).rounded(8).panel_a(0.5).stroke_a(0.1)` 统一为 `gap16 / px16 py12 / min_h28 / rounded10 / surface / stroke`（对齐 cc-switch `SettingsRow` 卡片与行）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **315 通过/0 失败**。**剩余受限/未做**：Grok Desktop Agent Plugins 目录合并；品牌 SVG 图标（GPUI 需 AssetSource，待接）；SSE 真实上游验证（需真实供应商凭据）；Windows/Linux 自启与 WSL、OAuth 真实授权、OpenClaw 真实会话阅读（需对应平台/凭据/数据）；Excel 供应商维度表（会话日志无 provider 维度）。
+
+- 2026-12-31（续76）：**品牌 SVG 图标 + Grok Desktop 插件目录合并**（对比 cc-switch 4.0.67 第 19 轮）。
+  - **品牌 SVG 图标**（GPUI `AssetSource`）：新增 `crates/ns-switch/assets/icons/*.svg`（18 个品牌：anthropic/openai/google/grok/copilot/api/router/cloud/code/sub/flow/local/mini/kimi/pi/hermes/claw/omp，24×24 描边 SVG，不透明黑色描边由 GPUI 渲染为 alpha 蒙版后按 `text_color` 着色）；新增 `crates/ns-switch/src/assets.rs`（`Assets` 实现 `gpui::AssetSource` 的 `load`/`list`，`icon_svg_path(icon_id)` 查表）；`main.rs` 注册 `Application::new().with_assets(crate::assets::Assets)`；供应商卡片图标盒改为：命中 SVG → `gpui::svg().path(...).size(18).text_color(icon_color)`，未知 id 回退字形；单测 `icon_assets_cover_all_brand_icons` 覆盖全部 `ns_presets::ICONS`。
+  - **Grok Desktop 插件目录合并**（对齐 cc-switch grok.rs 的 Desktop Agent Plugins 扫描）：`scan_grok_desktop_in(root, disabled)` 扫描 `~/.cursor/plugins/local/<name>` 与 `cache/<marketplace>/<plugin>/<version>`（取最新版本目录），读 `plugin.json`/`.grok-plugin/plugin.json`/`.cursor-plugin/plugin.json`/`.claude-plugin/plugin.json` 的 name/version/description，id 前缀 `desktop-local:` / `desktop-cache:`，enabled 依据 config.toml `disabled` 列表；`list_installed(GrokBuild)` 合并去重（按 name）；`uninstall(GrokBuild)` 对 `desktop-local:`/`desktop-cache:` 前缀直接删目录；单测 `scans_grok_desktop_plugin_dirs`（临时 HOME 目录验证 local/cache/取最新版本/disabled 生效）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **317 通过/0 失败**。**剩余受限/未做**：Excel 供应商维度表（会话日志无 provider 维度，仅工具维度）；SSE 真实上游验证（需真实供应商凭据）；Windows/Linux 自启与 WSL、OAuth 真实授权、OpenClaw 真实会话阅读（需对应平台/凭据/数据）；品牌 SVG 为简化几何图形（非各品牌官方标志矢量）。
+
+- 2026-12-31（续77）：**OAuth 真实端点修复与真实网络验证 + SSE 增量转发端到端验证**（对比 cc-switch 4.0.67 第 20 轮）。
+  - **Codex OAuth device flow 端点修复**（原实现打 `auth.openai.com/oauth/device/code`，实测已 404）：
+    - 启动：`POST https://auth.openai.com/api/accounts/deviceauth/usercode` JSON `{client_id}`（真实响应 `{device_auth_id, user_code, interval:"5", expires_at}`）；`build_session` 支持 `interval` 为字符串、`expires_at`（RFC3339）换算 `expires_in`（默认 900）；新增 `rfc3339_to_unix`/`civil_from_days` + 单测 `rfc3339_parsing`。
+    - 轮询：`POST https://auth.openai.com/api/accounts/deviceauth/token` JSON `{device_auth_id, user_code}`（403/404 = 待授权继续轮询，410 = 过期）；成功后拿 `authorization_code` + `code_verifier` → `POST https://auth.openai.com/oauth/token` form（grant_type=authorization_code、code、redirect_uri=`https://auth.openai.com/deviceauth/callback`、client_id、code_verifier）换 access_token；新增 `curl_post_json_status` 返回 (状态码, 响应体)。
+    - **真实网络验证**（3 个新单测，容忍离线）：`real_copilot_device_flow_returns_user_code`（GitHub device code）、`real_codex_device_flow_returns_user_code`（OpenAI usercode）、`real_xai_device_flow_returns_user_code`（xAI OIDC discovery + device code）——三者在本机均返回真实 user_code/verification_uri（xAI 经 curl 手工复核：`accounts.x.ai/oauth2/device`、expires_in 1800）。
+  - **SSE 增量转发端到端验证**（ns-proxy `tests/e2e.rs` 新增 `proxy_streams_sse_incrementally`）：真实 HTTP 流式 mock 上游（立即发第一块，400ms 后发第二块 + [DONE]），代理返回 `text/event-stream`；断言首帧在 350ms 内到达（证明逐块转发而非全缓冲）、且包含 `message_start`/`text:"Hel"`/`text:"lo"`/`message_stop`、总耗时 ≥350ms。ns-proxy e2e 4 项全绿。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **322 通过/0 失败**。**剩余受限项**：Excel 供应商维度表（Claude/Codex/Gemini 会话日志不含 provider 维度，仅工具维度）；Windows/Linux 自启与 WSL 实机注册（需对应平台运行）；OpenClaw 真实会话阅读（本机未安装 openclaw CLI、`~/.openclaw` 无会话数据，解析/CLI 接口经单测覆盖）。
+
+- 2026-12-31（续78）：**OpenClaw CLI 真实环境验证**（本机已安装 OpenClaw 2026.12.25）。
+  - 核对插件 CLI 命令与本机 `openclaw --help` 一致：`plugins list --json`、`plugins marketplace entries --json`、`plugins install <clawhub:spec> --accept-capabilities`、`plugins uninstall <id> --force`、`plugins enable|disable <id>`、`plugins update <id>`、`plugins marketplace refresh`；会话命令 `sessions --json`、`transcripts show <id> --json`、`resume` 均存在（`openclaw resume` 为真实命令）。
+  - 新增真实 CLI 单测 `real_cli_openclaw_lists_plugins_and_catalog`：调用 `list_installed(Openclaw)` 与 `list_catalog(Openclaw)`，本机返回 80 个内置插件（`plugins[].{id,name,version,description,enabled}` 解析正确）+ 托管市场条目（`entries[]`）；实测 `openclaw plugins list --json` 首项字段 `id/name/version/description/origin/enabled/...` 与解析器一致。
+  - **真实网络单测容错**：`real_*_device_flow_returns_user_code`（copilot/codex/xai）由「失败断言错误类型」改为「离线/限流容忍」（网络冒烟不阻断 CI；此前一次运行因网络失败导致 1 项失败）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **323 通过/0 失败**。**验证受限**：本机 `openclaw sessions --json` count=0（`~/.openclaw` 无会话数据、`transcripts list --json` 为 `[]`），OpenClaw 真实会话阅读仍需用户产生会话后核对（`parse_openclaw_session` 对 `{ok:false,error:{...}}` 返回空、对 `messages/entries/turns/items` 数组解析已单测覆盖）。
+
+- 2026-12-31（续79）：**供应商维度 Excel 导出 + OpenClaw 会话 sqlite 回退解析**（对比 cc-switch 4.0.67 第 21 轮）。
+  - **供应商维度（Excel 新增 2 表）**：
+    - `ns-proxy`：`Upstream` 新增 `provider`（`.with_provider(name)`）；`RequestLogEntry` 新增 `provider`；`RequestLog::record_provider`（`record` 委托空供应商）；`server.rs` `record_log` 接收上游供应商名并在流式/非流式/非 2xx 路径写入；`routing::provider_upstream` 携带 `provider.name`。
+    - `ns-usage`：`ProxyLogRow` + `usage_workbook_with_proxy(details, stats, daily, proxy_log)`——代理日志非空时追加「代理请求日志」（时间/工具/供应商/请求模型/实际模型/状态/耗时ms）与「供应商统计」（供应商/请求数/成功数/平均耗时ms）；`usage_workbook` 保持原签名委托空日志。
+    - `app.rs::export_usage_xlsx` 从 `routing.request_log.snapshot()` 收集行传入；单测 `workbook_with_proxy_log_adds_provider_sheets`（6 表 + 供应商聚合 2 请求/1 成功/平均 100ms）、`log_records_provider`、`claude_upstream_extraction` 增断言 `u.provider == "88api"`。
+  - **OpenClaw 会话 sqlite 回退**：本机 `openclaw agent --local` 失败（未配置模型）后产生真实会话（`sessions --json` count=1，sessionId `462c0508-…`），但 `openclaw transcripts show <id> --json` 报 `transcripts session not found`（会话无 transcript 摘要）——`parse_openclaw_session` 改为：先 CLI，空则回退读 `~/.openclaw/agents/*/agent/openclaw-agent.sqlite` 的 `transcript_events`（`sqlite3 -json` 按 seq 排序），`openclaw_item_to_message` 统一解析（支持 `message` 嵌套、`content` 数组、工具调用 `toolResult`、`model`）；新增单测 `parses_openclaw_sqlite_transcript_events`（临时 sqlite 建表插 3 条 + 其它会话 1 条，断言角色/文本/model/工具）与真实测试 `real_openclaw_lists_and_parses_session`（真实 list+parse 不 panic）。
+  - 测试稳定性：`real_cli_openclaw_lists_plugins_and_catalog` 的托管市场条目断言改为容忍离线/限流。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **327 通过/0 失败**。**剩余受限**：Windows/Linux 自启与 WSL 实机注册（需对应平台）；OpenClaw 真实对话内容仍需用户配置模型并产生对话后核对（本机会话无 transcript 事件，sqlite 回退经单测覆盖）。
+
+- 2026-12-31（续80）：**Agy MCP 适配器（补齐 MCP 工具矩阵最后一项）**（对比 cc-switch 4.0.67 `mcp/agy.rs`）。
+  - `ns-mcp` 新增 `tools/agy.rs`：路径 `~/.gemini/config/mcp_config.json`（Agy 与 Gemini CLI 共享 `~/.gemini/config`，`GEMINI_CLI_HOME` 可覆盖）；顶层 `mcpServers`；条目用 `command`/`args`/`env`（stdio）或 `url`/`headers`（http），停用写 `disabled: true`（不写 `enabled`/`type`/`serverUrl`）；读取兼容旧写法（`serverUrl` + `type: streamable-http`/`sse`）；写回时保留同条目未知字段（如 `timeout`）与其它顶层键；空文件视为无配置；`validate_doc` 校验顶层对象与 `mcpServers` 为对象。
+  - 接线：`McpPaths::agy_mcp` + `config_for(Agy)`；`manager::read_tool`/`write_tool` 加 Agy 分支（13 工具全覆盖，移除不可达 `_` 分支消除 3 处 unreachable 警告）；`mcp::MCP_TOOLS` 扩为 12（新增 Agy），MCP 页工具页签自动出现。
+  - 单测 `agy_roundtrip_stdio_remote_and_disable`（stdio 写/读、`disabled:false` 且无 `enabled`/`type`、保留顶层 `extra` 与 `unmanaged`、停用 + 保留 `timeout`、http 写 `url`/`headers`、兼容旧 `serverUrl`、删除）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **328 通过/0 失败**。**剩余受限项**：Windows/Linux 自启与 WSL 实机注册（需对应平台）；OpenClaw 真实对话内容阅读（需配置模型产生对话）；SSE 真实上游凭据验证（端到端增量转发已用流式 mock 上游覆盖）。
+
+- 2026-12-31（续81）：**OpenClaw 真实对话解析验证 + OpenClaw 用量接入 + WSL 工具界面接线**（对比 cc-switch 4.0.67 第 22 轮）。
+  - **OpenClaw 真实会话解析**（用户已产生真实对话）：本机 `~/.openclaw/agents/main/agent/openclaw-agent.sqlite` 的 `transcript_events` 有 10 条事件（seq 0-9），含明文 `event_json` 与 zstd 压缩的 `event_zstd`（seq 7），事件类型有 session/model_change/thinking_level_change/custom/custom_message/message。
+    - `openclaw_item_to_message` 仅保留 `type=="message"` 事件（跳过 custom/custom_message 等运行时上下文噪声）。
+    - `openclaw_sqlite_events` 查询同时取 `event_json` 与 `hex(event_zstd)`，压缩事件经 `hex_decode` + 系统 `zstd -d -c -q` 解压后解析（无 zstd 时跳过）。
+    - `openclaw_sqlite_session_info` 补全会话 `message_count` 与标题（首条 user 消息前 40 字，CLI 摘要缺 title 时回退）；真实解析结果：`hello`（user）+ 助手回复（assistant），标题 `hello`，2 条消息。
+    - 单测：`parses_openclaw_sqlite_transcript_events`（加 session/custom/custom_message 噪声行断言被过滤）、`openclaw_zstd_event_decompressed`（zstd 压缩→解压往返 + hex 往返）、`real_openclaw_lists_and_parses_session`（真实数据角色/文本校验）。
+  - **OpenClaw 用量接入**：`ns-usage` 新增 `parse_openclaw_usage`（纯函数，解析 `openclaw sessions --json` 的 `sessions[].{model,inputTokens,outputTokens,updatedAt}`，跳过零 token 与 archived；每会话计 1 次请求；按模型聚合 + 花费）、`scan_openclaw_sessions`/`scan_openclaw_details`/`scan_openclaw_daily`（CLI 驱动，`--limit all`）；`app.rs::refresh_session_stats` 合并 OpenClaw 统计/明细/每日，图表工具筛选与请求明细来源列新增 OpenClaw；单测 `parses_openclaw_usage_sessions`/`openclaw_usage_empty_or_invalid_is_empty`。
+  - **WSL 工具界面接线**：`ns_tools::wsl_tools()` 原先未接入界面，现 `SwitchApp.wsl_tools` 字段在 `scan_tools` 时探测并写入，工具管理页渲染「WSL 工具」分区（bin/版本/路径；非 Windows 为空不显示）；`project_extras` 的 MCP 快照改为遍历 `crate::mcp::MCP_TOOLS`（12 工具全覆盖）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **331 通过/0 失败**。**剩余受限项（逻辑均已写完，按用户要求暂不验证）**：Windows/Linux 自启实机注册（纯函数与平台分支逻辑已完成）、WSL 实机探测（Windows 分支已完成，本机 macOS 为空不显示）、SSE 真实上游凭据验证（流式 mock 端到端已覆盖）。
+
+- 2026-12-31（续82）：**用量统计多工具扩展（Pi / Omp / OpenCode / Kimi / Mcode / GrokBuild / Hermes）**（对比 cc-switch session_usage_* 第 23 轮）。
+  - `ns-usage` 新增扫描（全部返回 `(Vec<ModelStats>, Vec<RequestDetail>, Vec<DailyCount>)`）：
+    - **Pi**：`scan_pi_usage` + `parse_pi_flavor` 读 `~/.pi/agent/sessions/**/*.jsonl`（assistant 消息 `usage{input,output,cacheRead}` + `model` + `timestamp`）；**本机真实数据验证**（sensenova-6.9-flash 等模型解析出）。
+    - **Omp**：`scan_omp_usage` 复用 Pi 解析读 `~/.omp/agent/sessions/**`。
+    - **OpenCode**：`scan_opencode_usage` + `parse_opencode_usage` 读 `~/.local/share/opencode/opencode.db` 的 `session_message`（type=assistant，`data` JSON 的 `model.id`/`time.created`/`tokens{input,output,cache.read}`）；**本机真实数据验证**（deepseek-v4.1-flash-free 等）。
+    - **Kimi Code**：`scan_kimi_usage` + `parse_kimi_usage` 读 `~/.kimi-code/sessions/**/wire.jsonl`（`usage.record` 与 `context.append_loop_event` 的 `step.end` usage，字段兼容 input/inputTokens 等）。
+    - **Mcode**：`scan_mcode_usage` + `parse_mcode_usage` 读 `~/.minimax/v2/sqlite/runtime-state.sqlite` 的 `local_runtime_token_usage`。
+    - **Grok Build**：`scan_grokbuild_usage` + `parse_grok_usage_json`（`~/.grok/agent-host{,-daemon}/sessions/*/usage.json` turns[]）+ `parse_grok_usage_jsonl`（`sessions/archived_sessions/**/updates.jsonl` 的 `turn_completed`）。
+    - **Hermes**：`scan_hermes_usage` + `parse_hermes_usage` 读 `~/.hermes/state.db` 的 `messages.token_count` 按会话汇总（无输入/输出拆分，记入 input）。
+  - `app.rs::refresh_session_stats` 合并 7 工具统计/明细/每日；图表工具筛选新增 Pi/Omp/OpenCode/Kimi/Mcode/Grok/Hermes 按钮（行改为 `flex_wrap`），请求明细来源列新增对应标签。
+  - 单测：`parses_pi_flavor_usage`/`parses_opencode_usage_rows`/`parses_kimi_wire_usage`/`parses_mcode_usage_rows`/`parses_grok_usage_json_and_jsonl`/`parses_hermes_usage_rows`/`real_pi_and_opencode_usage_scan`/`real_hermes_usage_scan`。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **339 通过/0 失败**。**未验证项（逻辑已写完）**：Kimi/Mcode/GrokBuild/Hermes 用量扫描本机无真实会话数据，仅经合成数据单测覆盖；Agy 原生用量文件（cc-switch `agy::native_usage_files`）未接入。
+
+- 2026-12-31（续83）：**Agy 会话阅读与用量接入**（对比 cc-switch `session_manager/providers/agy.rs` / `session_usage_agy.rs` 第 24 轮）。
+  - `ns-sessions` 新增 `SessionTool::Agy`：
+    - `list_agy_sessions`：扫描 `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`（桌面版 `~/.gemini/antigravity/brain/<id>/...`），提取标题（首条用户消息前 40 字）/消息数/模型。
+    - `parse_agy_transcript`：按 `step_index` 取最后一条（草稿被完成版覆盖）；`USER_INPUT` → user（`<USER_REQUEST>…</USER_REQUEST>` 解包），`PLANNER_RESPONSE` → assistant；`parse_agy_session` 按会话 id 找 transcript；`parse_session` 自动识别 Agy 转录。
+    - `recover_command_for("agy")` → `agy --conversation <id>`。
+  - `ns-usage` 新增 `parse_agy_usage` / `scan_agy_usage`：扫描 agy transcript 中带 `input_tokens`/`output_tokens`/`cache_read_tokens` 的记录（同 step_index 取最后），按模型聚合 + 花费 + 每日。
+  - UI：会话页来源切换/标题/空态图标（⌘）/`open_session_view` 分支新增 Agy；用量页图表筛选与请求明细来源列新增 Agy。
+  - 单测：`parses_agy_transcript`（用户输入解包、同 step_index 取最后、模型提取、恢复命令、`parse_session` 自动识别）、`parses_agy_transcript_usage`（草稿覆盖、token 汇总、tool 标签）、`real_agy_usage_scan_no_panic`。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告（仅第三方 future-incompat）；`cargo test --workspace` **342 通过/0 失败**。**未验证项（逻辑已写完）**：本机 `~/.gemini/antigravity-cli/brain` 为空（无 agy 会话），Agy 会话与用量扫描仅经合成数据单测覆盖。

@@ -10,7 +10,7 @@ use ns_presets::Tool;
 use serde_json::Value;
 
 use crate::model::McpServer;
-use crate::tools::{claude, codex, gemini, grok, hermes, kimi, minimax, omp, opencode, openclaw, pi, McpPaths};
+use crate::tools::{agy, claude, codex, gemini, grok, hermes, kimi, minimax, omp, opencode, openclaw, pi, McpPaths};
 
 /// 一次读某工具 MCP 服务器（用户作用域）。未知工具返回空。
 pub fn read_tool(tool: Tool, paths: &McpPaths) -> Result<Vec<McpServer>, String> {
@@ -29,7 +29,7 @@ pub fn read_tool(tool: Tool, paths: &McpPaths) -> Result<Vec<McpServer>, String>
         Tool::Pi => pi::load(&paths.pi_mcp()),
         Tool::Mcode => minimax::load(&paths.minimax_mcp()),
         Tool::Omp => omp::load(&paths.omp_mcp()),
-        _ => Ok(Vec::new()),
+        Tool::Agy => agy::load(&paths.agy_mcp()),
     }
 }
 
@@ -146,7 +146,15 @@ pub fn write_tool(
             }
             Ok(changed)
         }
-        _ => Ok(false),
+        Tool::Agy => {
+            let path = paths.agy_mcp();
+            let mut doc = read_json_or_empty(&path)?;
+            let changed = agy::apply_servers(&mut doc, remove, upserts);
+            if changed {
+                write_json(&path, &doc)?;
+            }
+            Ok(changed)
+        }
     }
 }
 

@@ -30,15 +30,13 @@ pub fn primary_button(
     let label: SharedString = label.into();
     div()
         .id(id)
-        .h(px(34.))
-        .px(px(16.))
+        .h(px(32.))
+        .px(px(14.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(10.))
-        .bg(theme::gold_gradient())
-        .border_1()
-        .border_color(theme::alpha(0xffe6b8, 0.35))
+        .rounded(px(6.))
+        .bg(theme::action_background())
         .text_color(theme::dark_text())
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(13.))
@@ -55,12 +53,12 @@ pub fn danger_button(
     let label: SharedString = label.into();
     div()
         .id(id)
-        .h(px(34.))
-        .px(px(16.))
+        .h(px(32.))
+        .px(px(14.))
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(10.))
+        .rounded(px(6.))
         .bg(theme::danger())
         .border_1()
         .border_color(theme::danger_a(0.55))
@@ -73,6 +71,7 @@ pub fn danger_button(
         .child(label)
 }
 
+/// 中性描边按钮（cc-switch `neutral`：h 32、px 14、圆角 6、surface 底 + border-strong 描边、13px/500）。
 pub fn ghost_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -80,41 +79,39 @@ pub fn ghost_button(
     let label: SharedString = label.into();
     div()
         .id(id)
-        .h(px(34.))
-        .px(px(13.))
+        .h(px(32.))
+        .px(px(14.))
         .flex()
         .items_center()
         .justify_center()
         .gap(px(6.))
-        .rounded(px(10.))
-        .bg(theme::surface_a(0.55))
+        .rounded(px(6.))
+        .bg(theme::surface())
         .border_1()
-        .border_color(theme::stroke_a(0.14))
-        .text_color(theme::text_dim())
-        .text_size(px(12.5))
+        .border_color(theme::border_strong())
+        .text_color(theme::text())
+        .text_size(px(13.))
+        .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
-        .hover(|style| {
-            style
-                .text_color(theme::text())
-                .border_color(theme::stroke_a(0.34))
-                .bg(theme::stroke_a(0.08))
-        })
+        .hover(|style| style.bg(theme::subtle()))
         .child(label)
 }
 
+/// 卡片/侧栏胶囊（cc-switch CardChipBadge：高 18、px 6、圆角全、11px/500、软底无描边）。
 pub fn pill(label: impl Into<SharedString>, tone: Hsla) -> Div {
     let label: SharedString = label.into();
     div()
-        .h(px(22.))
-        .px(px(9.))
+        .h(px(18.))
+        .px(px(6.))
         .flex()
         .items_center()
+        .flex_shrink_0()
+        .whitespace_nowrap()
         .rounded_full()
         .bg(tone.opacity(0.14))
-        .border_1()
-        .border_color(tone.opacity(0.35))
         .text_color(tone)
         .text_size(px(11.))
+        .font_weight(FontWeight::MEDIUM)
         .child(label)
 }
 

@@ -64,6 +64,7 @@ impl RoutingRuntime {
         rectify_enabled: bool,
         rectify_thinking: bool,
         rectify_image: u32,
+        privacy: Option<ns_store::PrivacyFilterConfig>,
     ) -> anyhow::Result<u16> {
         if let Some(p) = self.proxies.get_mut(&tool) {
             return Ok(p.port);
@@ -92,6 +93,10 @@ impl RoutingRuntime {
             (true, ns_proxy::rectify::ImageMode::Keep)
         };
         let config = config.with_rectify(rect_supports, rect_image);
+        let config = match privacy {
+            Some(cfg) => config.with_privacy(cfg),
+            None => config,
+        };
         let breakers = config.breakers.clone();
         let bind_addr = format!("{listen_addr}:0");
         let (listener, addr) = ns_proxy::bind(bind_addr.parse()?).await?;
@@ -150,12 +155,13 @@ pub fn provider_upstream(tool: Tool, provider: &Provider) -> Option<Upstream> {
         .as_ref()
         .and_then(|m| m.api_format.clone())
         .unwrap_or_else(|| "anthropic".to_string());
+    let name = provider.name.clone();
     match tool {
         Tool::Claude => {
             let env = cfg.get("env")?;
             let base = env.get("ANTHROPIC_BASE_URL")?.as_str()?;
             let key = env.get("ANTHROPIC_AUTH_TOKEN").and_then(|v| v.as_str()).unwrap_or("");
-            Some(Upstream::new(base.to_string(), key.to_string()).with_format(fmt))
+            Some(Upstream::new(base.to_string(), key.to_string()).with_format(fmt).with_provider(name.clone()))
         }
         Tool::Codex => {
             let config = cfg.get("config")?;
@@ -168,19 +174,19 @@ pub fn provider_upstream(tool: Tool, provider: &Provider) -> Option<Upstream> {
                 .and_then(|a| a.get("OPENAI_API_KEY"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            Some(Upstream::new(base.to_string(), key.to_string()).with_format(fmt))
+            Some(Upstream::new(base.to_string(), key.to_string()).with_format(fmt).with_provider(name.clone()))
         }
         Tool::Gemini => {
             let env = cfg.get("env")?;
             let base = env.get("GEMINI_BASE_URL")?.as_str()?;
             let key = env.get("GEMINI_API_KEY").and_then(|v| v.as_str()).unwrap_or("");
-            Some(Upstream::new(base.to_string(), key.to_string()).with_format(fmt))
+            Some(Upstream::new(base.to_string(), key.to_string()).with_format(fmt).with_provider(name.clone()))
         }
         Tool::GrokBuild => {
             let env = cfg.get("env")?;
             let base = env.get("ANTHROPIC_BASE_URL")?.as_str()?;
             let key = env.get("ANTHROPIC_AUTH_TOKEN").and_then(|v| v.as_str()).unwrap_or("");
-            Some(Upstream::new(base.to_string(), key.to_string()).with_format(fmt))
+            Some(Upstream::new(base.to_string(), key.to_string()).with_format(fmt).with_provider(name.clone()))
         }
         _ => None,
     }
@@ -229,6 +235,7 @@ mod tests {
         let u = provider_upstream(Tool::Claude, &claude_provider()).unwrap();
         assert_eq!(u.base_url, "https://api.88api.com");
         assert_eq!(u.api_key, "sk-test");
+        assert_eq!(u.provider, "88api", "上游应携带供应商名");
     }
 
     #[test]
@@ -287,7 +294,7 @@ mod tests {
         let mut rt = RoutingRuntime::new();
         let upstream = Upstream::new("http://127.0.0.1:9", "sk"); // 无需可达，仅生命周期。
         let port = rt
-            .ensure_running_with(Tool::Claude, vec![upstream], None, "127.0.0.1", true, 3, 30, true, false, 0)
+            .ensure_running_with(Tool::Claude, vec![upstream], None, "127.0.0.1", true, 3, 30, true, false, 0, None)
             .await
             .unwrap();
         assert!(port > 0);
@@ -306,6 +313,7 @@ mod tests {
                 true,
                 false,
                 0,
+                None,
             )
             .await
             .unwrap();
@@ -327,6 +335,7 @@ mod tests {
                 true,
                 false,
                 0,
+                None,
             )
             .await
             .unwrap();

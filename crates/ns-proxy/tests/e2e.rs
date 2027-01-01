@@ -204,3 +204,119 @@ async fn post_anthropic(addr: SocketAddr) -> (StatusCode, String) {
         assert_eq!(snap[0].requested_model, "claude-sonnet-4-5");
         assert!(snap[0].ok);
     }
+
+/// 启动一个流式 SSE mock 上游（OpenAI Chat 兼容）：
+/// 立即发送第一个分块，等待 400ms 后发送第二个分块与 [DONE]，用于验证代理**增量**转发。
+async fn start_streaming_mock_upstream() -> SocketAddr {
+    use futures_util::stream;
+    use http_body_util::StreamBody;
+    use hyper::body::Frame;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        loop {
+            let (stream, _) = listener.accept().await.unwrap();
+            tokio::spawn(async move {
+                let io = TokioIo::new(stream);
+                let svc = service_fn(|_req: Request<Incoming>| async move {
+                    let first = "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"},\"finish_reason\":null}]}\n\n";
+                    let second = "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+                    let s = stream::unfold(0u8, move |step| {
+                        let first = first.to_string();
+                        let second = second.to_string();
+                        async move {
+                            match step {
+                                0 => Some((
+                                    Ok::<_, Infallible>(Frame::data(Bytes::from(first))),
+                                    1,
+                                )),
+                                1 => {
+                                    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+                                    Some((Ok(Frame::data(Bytes::from(second))), 2))
+                                }
+                                _ => None,
+                            }
+                        }
+                    });
+                    Ok::<_, Infallible>(
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .header("content-type", "text/event-stream")
+                            .body(StreamBody::new(s))
+                            .unwrap(),
+                    )
+                });
+                let _ = hyper::server::conn::http1::Builder::new()
+                    .serve_connection(io, svc)
+                    .await;
+            });
+        }
+    });
+    addr
+}
+
+#[tokio::test]
+async fn proxy_streams_sse_incrementally() {
+    let upstream_addr = start_streaming_mock_upstream().await;
+    let upstream = ns_proxy::Upstream::new(format!("http://{upstream_addr}/v1"), "sk-mock")
+        .with_format("openai_chat");
+    let config = ns_proxy::ProxyConfig::new(upstream);
+    let (listener, proxy_addr) = ns_proxy::bind("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    tokio::spawn(ns_proxy::serve_listener(listener, config, None));
+
+    let client = hyper_util::client::legacy::Client::builder(TokioExecutor::new()).build_http();
+    let req = hyper::Request::builder()
+        .method(hyper::Method::POST)
+        .uri(format!("http://{proxy_addr}/v1/messages"))
+        .header("content-type", "application/json")
+        .body(Full::new(Bytes::from(
+            json!({
+                "model": "claude-sonnet-4-5",
+                "max_tokens": 64,
+                "stream": true,
+                "messages": [{"role": "user", "content": "hi"}],
+            })
+            .to_string(),
+        )))
+        .unwrap();
+    let started = std::time::Instant::now();
+    let resp = client.request(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let content_type = resp
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    assert!(content_type.contains("text/event-stream"), "content-type={content_type}");
+
+    // 逐帧读取响应体：第一个 Anthropic SSE 帧应在 400ms 延迟之前到达（增量转发，非全缓冲）。
+    let mut body = resp.into_body();
+    let mut first_frame_at: Option<std::time::Duration> = None;
+    let mut all = String::new();
+    while let Some(frame) = body.frame().await {
+        let frame = frame.unwrap();
+        if let Some(data) = frame.data_ref() {
+            if first_frame_at.is_none() && !data.is_empty() {
+                first_frame_at = Some(started.elapsed());
+            }
+            all.push_str(&String::from_utf8_lossy(data));
+        }
+    }
+    let first_at = first_frame_at.expect("未收到任何响应帧");
+    assert!(
+        first_at < std::time::Duration::from_millis(350),
+        "首帧到达过晚（{first_at:?}），疑似全缓冲：{all}"
+    );
+    assert!(all.contains("event: message_start"), "缺少 message_start: {all}");
+    assert!(all.contains("\"text\":\"Hel\""), "缺少第一段内容: {all}");
+    assert!(all.contains("\"text\":\"lo\""), "缺少第二段内容: {all}");
+    assert!(all.contains("event: message_stop"), "缺少 message_stop: {all}");
+    assert!(
+        started.elapsed() >= std::time::Duration::from_millis(350),
+        "总耗时过短，上游延迟未生效"
+    );
+}

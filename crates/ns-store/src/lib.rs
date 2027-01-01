@@ -3,6 +3,8 @@
 //! 所有状态以 config.json 为准（SSOT 模式，不写供应商副本文件）。
 //! 原子写：临时文件 + rename；启动时校验并回退损坏文件。
 
+mod privacy;
 mod store;
 
+pub use privacy::*;
 pub use store::*;

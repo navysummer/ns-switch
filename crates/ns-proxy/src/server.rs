@@ -27,6 +27,8 @@ use hyper_util::rt::TokioIo;
 /// 上游供应商端点信息（真实供应商的 OpenAI 兼容接口）。
 #[derive(Clone, Debug)]
 pub struct Upstream {
+    /// 供应商名称（写入请求日志/导出，便于按供应商维度统计）。
+    pub provider: String,
     /// 上游基地址（如 `https://api.openai.com/v1`）。
     pub base_url: String,
     /// 上游 API key。
@@ -39,10 +41,17 @@ pub struct Upstream {
 impl Upstream {
     pub fn new(base_url: impl Into<String>, api_key: impl Into<String>) -> Self {
         Self {
+            provider: String::new(),
             base_url: base_url.into(),
             api_key: api_key.into(),
             api_format: "openai_chat".into(),
         }
+    }
+
+    /// 设置供应商名称（链式，写入请求日志）。
+    pub fn with_provider(mut self, provider: impl Into<String>) -> Self {
+        self.provider = provider.into();
+        self
     }
 
     /// 设置 API 格式（链式）。
@@ -74,6 +83,8 @@ pub struct ProxyConfig {
     pub model_routes: Option<Arc<std::collections::HashMap<String, usize>>>,
     /// 故障转移开关（false = 只用第一个上游，不熔断转移）。
     pub failover_enabled: bool,
+    /// 隐私过滤器配置（None = 不过滤；对齐 cc-switch `PrivacyFilterConfig`）。
+    pub privacy: Option<Arc<ns_store::PrivacyFilterConfig>>,
 }
 impl ProxyConfig {
     pub fn new(upstream: Upstream) -> Self {
@@ -92,7 +103,14 @@ impl ProxyConfig {
             tool: "proxy".into(),
             model_routes: None,
             failover_enabled: true,
+            privacy: None,
         }
+    }
+
+    /// 设置隐私过滤器（链式）。
+    pub fn with_privacy(mut self, cfg: ns_store::PrivacyFilterConfig) -> Self {
+        self.privacy = Some(Arc::new(cfg));
+        self
     }
 
     /// 设置故障转移开关（链式）。
@@ -239,7 +257,9 @@ pub async fn handle(
     let inbound_anthropic = path == "/v1/messages";
     // 入站是否请求流式（Anthropic `stream: true`）。
     let mut stream_requested = false;
-    if let Ok(parsed) = serde_json::from_slice::<Value>(&body) {
+    // 解析入站 JSON（隐私过滤改写需要；失败保持 None）。
+    let mut parsed_body: Option<Value> = serde_json::from_slice::<Value>(&body).ok();
+    if let Some(parsed) = parsed_body.as_ref() {
         requested_model = parsed
             .get("model")
             .and_then(Value::as_str)
@@ -251,6 +271,12 @@ pub async fn handle(
             .get("stream")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+    }
+    // 隐私过滤器：请求转发上游前对用户输入/系统提示（可选工具结果）脱敏。
+    if let (Some(privacy), Some(parsed)) = (&config.privacy, parsed_body.as_mut()) {
+        if privacy.enabled {
+            let _ = ns_store::redact_request_body(parsed, privacy);
+        }
     }
 
     // 按故障转移队列顺序尝试上游：跳过熔断中的，成功即返回，
@@ -277,15 +303,17 @@ pub async fn handle(
             continue;
         }
         let upstream = config.upstreams[i].clone();
-        // 上行：Anthropic 入站按上游格式转换；否则原样。
+        // 上行：Anthropic 入站按上游格式转换；否则原样（已脱敏则用改写后的 JSON）。
         let outbound = if inbound_anthropic {
-            let parsed: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+            let parsed = parsed_body.clone().unwrap_or(Value::Null);
             let rectified = crate::rectify::rectify_anthropic(
                 &parsed,
                 config.supports_thinking,
                 config.image_mode,
             );
             convert_inbound(&rectified, &upstream.api_format, &body)
+        } else if parsed_body.is_some() && config.privacy.is_some() {
+            serde_json::to_vec(parsed_body.as_ref().unwrap()).unwrap_or_else(|_| body.clone())
         } else {
             body.clone()
         };
@@ -320,6 +348,7 @@ pub async fn handle(
                         let stream = SseBodyStream::new(body, api_format, model);
                         record_log(
                             &config,
+                            &upstream.provider,
                             requested_model.as_deref(),
                             status.as_u16(),
                             started.elapsed(),
@@ -340,7 +369,7 @@ pub async fn handle(
                     } else {
                         resp_bytes
                     };
-                    record_log(&config, requested_model.as_deref(), status.as_u16(), started.elapsed());
+                    record_log(&config, &upstream.provider, requested_model.as_deref(), status.as_u16(), started.elapsed());
                     return Ok(json_response(status, &String::from_utf8_lossy(&final_body)));
                 }
                 // 上游返回非 2xx：不算熔断（业务错误），直接回传。
@@ -350,7 +379,7 @@ pub async fn handle(
                     .await
                     .map(|b| b.to_bytes().to_vec())
                     .unwrap_or_default();
-                record_log(&config, requested_model.as_deref(), status.as_u16(), started.elapsed());
+                record_log(&config, &upstream.provider, requested_model.as_deref(), status.as_u16(), started.elapsed());
                 return Ok(json_response(status, &String::from_utf8_lossy(&resp_bytes)));
             }
             Err(e) => {
@@ -360,7 +389,7 @@ pub async fn handle(
             }
         }
     }
-    record_log(&config, requested_model.as_deref(), 502, started.elapsed());
+    record_log(&config, "", requested_model.as_deref(), 502, started.elapsed());
     Ok(err_response(
         StatusCode::BAD_GATEWAY,
         "所有上游均不可用或熔断",
@@ -659,10 +688,16 @@ fn sse_stream_response(
         .unwrap()
 }
 
-fn record_log(config: &ProxyConfig, model: Option<&str>, status: u16, elapsed: std::time::Duration) {
+fn record_log(
+    config: &ProxyConfig,
+    provider: &str,
+    model: Option<&str>,
+    status: u16,
+    elapsed: std::time::Duration,
+) {
     if let Some(log) = &config.request_log {
         let actual = model.unwrap_or("");
-        log.record(&config.tool, actual, actual, status, elapsed);
+        log.record_provider(provider, &config.tool, actual, actual, status, elapsed);
     }
 }
 
@@ -748,7 +783,7 @@ fn json_response(status: StatusCode, body: &str) -> Response<ResBody> {
         .header("content-type", "application/json")
         .body(
             Full::new(Bytes::from(body.to_string()))
-                .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { Box::new(e) })
+                .map_err(|never| match never {})
                 .boxed(),
         )
         .unwrap()
@@ -915,6 +950,80 @@ mod tests {
         assert_eq!(v["type"], "message");
         assert_eq!(v["content"][0]["text"], "hello-from-upstream");
         assert_eq!(v["model"], "claude-sonnet-4-5");
+    }
+
+    #[tokio::test]
+    async fn privacy_filter_redacts_before_forwarding() {
+        // Mock 上游：记录收到的请求体，返回 Anthropic 响应。
+        let captured: Arc<std::sync::Mutex<Vec<u8>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let cap = captured.clone();
+        let mock = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mock_addr = mock.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (stream, _) = mock.accept().await.unwrap();
+            let io = hyper_util::rt::TokioIo::new(stream);
+            let svc = service_fn(move |req: Request<hyper::body::Incoming>| {
+                let cap = cap.clone();
+                async move {
+                    let body = req.into_body().collect().await.unwrap().to_bytes();
+                    cap.lock().unwrap().extend_from_slice(&body);
+                    Ok::<_, std::convert::Infallible>(Response::builder()
+                        .status(200)
+                        .header("content-type", "application/json")
+                        .body(Full::new(Bytes::from(
+                            serde_json::json!({
+                                "id": "msg_1", "type": "message", "role": "assistant",
+                                "content": [{"type": "text", "text": "ok"}],
+                            })
+                            .to_string(),
+                        )))
+                        .unwrap())
+                }
+            });
+            let _ = hyper::server::conn::http1::Builder::new()
+                .serve_connection(io, svc)
+                .await;
+        });
+
+        let upstream = Upstream::new(format!("http://{}", mock_addr), "sk-test");
+        let privacy = ns_store::PrivacyFilterConfig {
+            enabled: true,
+            filter_tool_results: false,
+            builtin_overrides: Default::default(),
+            custom_rules: vec![ns_store::PrivacyCustomRule {
+                pattern: "SecretProject".into(),
+                is_regex: false,
+                placeholder: "[PROJECT]".into(),
+                enabled: true,
+            }],
+        };
+        let config = ProxyConfig::new(upstream).with_privacy(privacy);
+        let addr = serve(config, "127.0.0.1:0".parse().unwrap()).await.unwrap();
+
+        let client = Client::builder(TokioExecutor::new()).build_http();
+        let req = Request::builder()
+            .method("POST")
+            .uri(format!("http://{}/v1/messages", addr))
+            .header("content-type", "application/json")
+            .body(Full::new(Bytes::from(
+                serde_json::json!({
+                    "model": "claude-sonnet-4-5",
+                    "max_tokens": 100,
+                    "messages": [{"role": "user", "content": "mail alice@example.com about SecretProject"}],
+                })
+                .to_string(),
+            )))
+            .unwrap();
+        let resp = client.request(req).await.unwrap();
+        assert_eq!(resp.status(), 200);
+        let _ = resp.into_body().collect().await.unwrap();
+
+        let forwarded = String::from_utf8_lossy(&captured.lock().unwrap()).to_string();
+        assert!(!forwarded.contains("alice@example.com"), "email redacted: {forwarded}");
+        assert!(!forwarded.contains("SecretProject"), "custom keyword redacted: {forwarded}");
+        assert!(forwarded.contains("[EMAIL]"));
+        assert!(forwarded.contains("[PROJECT]"));
     }
 
     #[test]

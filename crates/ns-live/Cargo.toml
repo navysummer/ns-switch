@@ -3,6 +3,7 @@ name = "ns-live"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 serde.workspace = true
@@ -10,5 +11,4 @@ serde_json = { workspace = true, features = ["preserve_order"] }
 serde_json_lenient = { version = "0.2", features = ["preserve_order"] }
 serde_yaml = "0.9"
 sha2 = "0.10"
-toml = "0.8"
 toml_edit = "0.22"

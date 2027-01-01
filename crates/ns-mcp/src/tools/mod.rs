@@ -10,6 +10,7 @@
 
 pub(crate) mod claude;
 pub(crate) mod codex;
+pub(crate) mod agy;
 pub(crate) mod gemini;
 pub(crate) mod grok;
 pub(crate) mod opencode;
@@ -122,6 +123,16 @@ impl McpPaths {
     }
 
     /// MiniMax Code 用户 MCP 配置（`~/.minimax/mcp.json`）。
+    /// Antigravity CLI（agy）MCP 配置（`~/.gemini/config/mcp_config.json`）。
+    /// Agy 与 Gemini CLI 共享 `~/.gemini` 根目录（可用 `GEMINI_CLI_HOME` 覆盖）。
+    pub fn agy_mcp(&self) -> PathBuf {
+        let root = std::env::var_os("GEMINI_CLI_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.home.join(".gemini"));
+        root.join("config").join("mcp_config.json")
+    }
+
+    /// MiniMax Code 用户 MCP 配置（`~/.minimax/mcp.json`）。
     pub fn minimax_mcp(&self) -> PathBuf {
         let dir = std::env::var_os("MINIMAX_DATA_DIR")
             .or_else(|| std::env::var_os("MAVIS_DATA_DIR"))
@@ -152,7 +163,7 @@ impl McpPaths {
             Tool::Pi => Some(self.pi_mcp()),
             Tool::Mcode => Some(self.minimax_mcp()),
             Tool::Omp => Some(self.omp_mcp()),
-            _ => None,
+            Tool::Agy => Some(self.agy_mcp()),
         }
     }
 }

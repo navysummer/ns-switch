@@ -51,6 +51,7 @@ pub fn t(lang: Lang, key: &str) -> &'static str {
         "sidebar.apps" => ("Apps", "アプリ", "應用"),
         "sidebar.universal" => ("Universal", "汎用", "通用"),
         "sidebar.toolconfig" => ("Tool Config", "ツール設定", "工具配置"),
+        "sidebar.plugins" => ("Plugins", "プラグイン", "外掛"),
         "sidebar.settings" => ("Settings", "設定", "設定"),
         "topbar.tagline" => (
             "One-click API provider switch",
@@ -105,6 +106,7 @@ fn default_for(key: &str) -> &'static str {
         "sidebar.apps" => "应用",
         "sidebar.universal" => "通用",
         "sidebar.toolconfig" => "工具配置",
+        "sidebar.plugins" => "插件",
         "sidebar.settings" => "设置",
         "topbar.brand" => "ns-switch",
         "topbar.tagline" => "一键切换 API 供应商",

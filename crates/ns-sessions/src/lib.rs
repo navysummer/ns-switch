@@ -17,6 +17,7 @@ pub enum SessionTool {
     Pi,
     Hermes,
     OpenClaw,
+    Agy,
 }
 
 /// 一条消息（已解析的显示用）。
@@ -62,7 +63,144 @@ pub fn list_sessions(home: &Path, tool: SessionTool) -> Vec<SessionMeta> {
         SessionTool::Pi => list_pi_sessions(home),
         SessionTool::Hermes => list_hermes_sessions(home),
         SessionTool::OpenClaw => list_openclaw_sessions(home),
+        SessionTool::Agy => list_agy_sessions(home),
     }
+}
+
+
+/// 枚举 Antigravity CLI（agy）会话：
+/// `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`
+/// （桌面版在 `~/.gemini/antigravity/brain/<id>/...`）。
+pub fn list_agy_sessions(home: &Path) -> Vec<SessionMeta> {
+    let roots = [
+        home.join(".gemini").join("antigravity-cli").join("brain"),
+        home.join(".gemini").join("antigravity").join("brain"),
+    ];
+    let mut out = Vec::new();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let id = entry.file_name().to_string_lossy().to_string();
+            if id.is_empty() {
+                continue;
+            }
+            let path = entry
+                .path()
+                .join(".system_generated")
+                .join("logs")
+                .join("transcript_full.jsonl");
+            if !path.is_file() {
+                continue;
+            }
+            let mtime = file_mtime(&path);
+            let (count, last_model) = agy_quick_stats(&path);
+            let title = agy_session_title(&path).unwrap_or_else(|| id.clone());
+            out.push(SessionMeta {
+                id,
+                project: "agy".into(),
+                path: path.to_string_lossy().into_owned(),
+                mtime,
+                message_count: count,
+                last_model,
+                title,
+                tool: "agy".into(),
+            });
+        }
+    }
+    out.sort_by_key(|s| std::cmp::Reverse(s.mtime));
+    out
+}
+
+/// 从 agy transcript 的 `<USER_REQUEST>...</USER_REQUEST>` 提取用户输入文本。
+fn agy_extract_user_request(content: &str) -> String {
+    content
+        .split_once("<USER_REQUEST>")
+        .and_then(|(_, rest)| rest.split_once("</USER_REQUEST>"))
+        .map(|(inner, _)| inner.trim().to_string())
+        .unwrap_or_else(|| content.trim().to_string())
+}
+
+/// 解析 agy transcript 文本为消息（USER_INPUT → user；PLANNER_RESPONSE → assistant）。
+pub fn parse_agy_transcript(text: &str) -> Vec<Message> {
+    let mut out = Vec::new();
+    let mut best: std::collections::BTreeMap<u64, serde_json::Value> =
+        std::collections::BTreeMap::new();
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let idx = v.get("step_index").and_then(|x| x.as_u64()).unwrap_or(0);
+        best.insert(idx, v);
+    }
+    for (_, v) in best {
+        let ty = v.get("type").and_then(|x| x.as_str()).unwrap_or("");
+        let content = v.get("content").and_then(|x| x.as_str()).unwrap_or("");
+        let role = match ty {
+            "USER_INPUT" => "user",
+            "PLANNER_RESPONSE" => "assistant",
+            _ => continue,
+        };
+        let text_out = if role == "user" {
+            agy_extract_user_request(content)
+        } else {
+            content.trim().to_string()
+        };
+        if text_out.is_empty() {
+            continue;
+        }
+        let model = v
+            .get("model")
+            .or_else(|| v.get("model_name"))
+            .and_then(|x| x.as_str())
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        out.push(Message {
+            role: role.to_string(),
+            text: text_out,
+            model,
+            is_tool_use: false,
+            tool_name: None,
+        });
+    }
+    out
+}
+
+/// 解析 agy 会话消息（按会话 id 找 transcript）。
+pub fn parse_agy_session(home: &Path, session_id: &str) -> Vec<Message> {
+    let roots = [
+        home.join(".gemini").join("antigravity-cli").join("brain"),
+        home.join(".gemini").join("antigravity").join("brain"),
+    ];
+    for root in roots {
+        let path = root
+            .join(session_id)
+            .join(".system_generated")
+            .join("logs")
+            .join("transcript_full.jsonl");
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            return parse_agy_transcript(&text);
+        }
+    }
+    Vec::new()
+}
+
+fn agy_quick_stats(path: &Path) -> (usize, Option<String>) {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return (0, None);
+    };
+    let msgs = parse_agy_transcript(&text);
+    let model = msgs.iter().rev().find_map(|m| m.model.clone());
+    (msgs.len(), model)
+}
+
+fn agy_session_title(path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let msgs = parse_agy_transcript(&text);
+    msgs.iter()
+        .find(|m| m.role == "user" && !m.text.is_empty())
+        .map(|m| m.text.chars().take(40).collect())
 }
 
 /// 枚举 Claude Code 会话（按 mtime 新→旧）。
@@ -546,7 +684,6 @@ pub fn parse_opencode_session(home: &Path, session_id: &str) -> Vec<Message> {
 /// `sessionId`/`key`/`derivedTitle`/`label`/`execCwd`/`workspaceDir`/`model`/
 /// `updatedAt`（ms）/`archived`。CLI 不可用或未运行时返回空。
 pub fn list_openclaw_sessions(home: &Path) -> Vec<SessionMeta> {
-    let _ = home; // 会话存储由 OpenClaw 管理，home 仅作兼容签名。
     let Ok(out) = std::process::Command::new("openclaw")
         .args(["sessions", "--json", "--limit", "100"])
         .output()
@@ -606,12 +743,20 @@ pub fn list_openclaw_sessions(home: &Path) -> Vec<SessionMeta> {
                 .and_then(|x| x.as_str())
                 .filter(|x| !x.is_empty())
                 .map(String::from);
+            // 从 sqlite 补充消息数与标题（CLI 摘要常缺 title/message_count）。
+            let info = openclaw_sqlite_session_info(home, &id);
+            let message_count = info.as_ref().map(|(n, _)| *n).unwrap_or(0);
+            let title = if title.is_empty() {
+                info.and_then(|(_, t)| t).unwrap_or_default()
+            } else {
+                title
+            };
             Some(SessionMeta {
                 id: id.clone(),
                 project,
                 path: format!("openclaw:{}", id),
                 mtime,
-                message_count: 0,
+                message_count,
                 last_model: model,
                 title,
                 tool: "openclaw".into(),
@@ -620,11 +765,26 @@ pub fn list_openclaw_sessions(home: &Path) -> Vec<SessionMeta> {
         .collect()
 }
 
-/// 解析 OpenClaw 会话消息（调 `openclaw transcripts show <id> --json`）。
-///
-/// 尽力解析常见摘要结构；无真实会话数据时返回空（CLI 不可用或会话不存在）。
+/// 解析 OpenClaw 会话消息：
+/// 1. 先调 `openclaw transcripts show <id> --json`；
+/// 2. 若为空（会话无 transcript 摘要，或 CLI 不可用），回退读取
+///    `~/.openclaw/agents/*/agent/openclaw-agent.sqlite` 的 `transcript_events` 表。
 pub fn parse_openclaw_session(home: &Path, session_id: &str) -> Vec<Message> {
-    let _ = home;
+    let cli = openclaw_transcript_messages(session_id);
+    if !cli.is_empty() {
+        return cli;
+    }
+    for db in openclaw_agent_dbs(home) {
+        let msgs = openclaw_sqlite_events(&db, session_id);
+        if !msgs.is_empty() {
+            return msgs;
+        }
+    }
+    Vec::new()
+}
+
+/// 调 `openclaw transcripts show <id> --json` 解析消息。
+fn openclaw_transcript_messages(session_id: &str) -> Vec<Message> {
     let Ok(out) = std::process::Command::new("openclaw")
         .args(["transcripts", "show", session_id, "--json"])
         .output()
@@ -645,41 +805,164 @@ pub fn parse_openclaw_session(home: &Path, session_id: &str) -> Vec<Message> {
     let Some(arr) = arr else {
         return Vec::new();
     };
-    let mut out_msgs = Vec::new();
-    for item in arr {
-        let role = item
-            .get("role")
-            .and_then(|x| x.as_str())
-            .or_else(|| item.get("type").and_then(|x| x.as_str()))
-            .unwrap_or("")
-            .to_string();
-        let text = extract_openclaw_text(item);
-        if text.trim().is_empty() {
-            continue;
+    arr.iter()
+        .filter_map(openclaw_item_to_message)
+        .collect()
+}
+
+/// 把 OpenClaw 消息项（`transcripts show` 数组项 / `transcript_events.event_json`）转成 Message。
+fn openclaw_item_to_message(item: &serde_json::Value) -> Option<Message> {
+    // 仅保留对话消息：OpenClaw transcript 还包含 session/model_change/thinking_level_change/
+    // custom/custom_message 等非对话事件，跳过以免把运行时上下文当成消息。
+    let ev_type = item.get("type").and_then(|x| x.as_str());
+    if let Some(t) = ev_type {
+        if t != "message" {
+            return None;
         }
-        let is_tool = role.contains("tool") || role.contains("function");
-        let tool_name = if is_tool {
-            item.get("name")
-                .or_else(|| item.get("tool"))
-                .and_then(|x| x.as_str())
-                .map(String::from)
-        } else {
-            None
-        };
-        let model = item
-            .get("model")
-            .and_then(|x| x.as_str())
-            .filter(|x| !x.is_empty())
-            .map(String::from);
-        out_msgs.push(Message {
-            role,
-            text,
-            model,
-            is_tool_use: is_tool,
-            tool_name,
-        });
     }
-    out_msgs
+    // 事件可能包一层 `message` 对象（`{type:"message", message:{role, content}}`）。
+    let inner = item.get("message").filter(|m| m.is_object()).unwrap_or(item);
+    let role = inner
+        .get("role")
+        .and_then(|x| x.as_str())
+        .or_else(|| item.get("role").and_then(|x| x.as_str()))
+        .or_else(|| item.get("type").and_then(|x| x.as_str()))
+        .unwrap_or("")
+        .to_string();
+    let text = extract_openclaw_text(inner);
+    if text.trim().is_empty() {
+        return None;
+    }
+    let is_tool = role.contains("tool") || role.contains("function");
+    let tool_name = if is_tool {
+        inner
+            .get("name")
+            .or_else(|| inner.get("tool"))
+            .or_else(|| item.get("name"))
+            .and_then(|x| x.as_str())
+            .map(String::from)
+    } else {
+        None
+    };
+    let model = inner
+        .get("model")
+        .and_then(|x| x.as_str())
+        .filter(|x| !x.is_empty())
+        .map(String::from);
+    Some(Message {
+        role,
+        text,
+        model,
+        is_tool_use: is_tool,
+        tool_name,
+    })
+}
+
+/// 列出 OpenClaw agent 数据库（`~/.openclaw/agents/<agent>/agent/openclaw-agent.sqlite`）。
+fn openclaw_agent_dbs(home: &Path) -> Vec<PathBuf> {
+    let root = home.join(".openclaw").join("agents");
+    let mut out = Vec::new();
+    if let Ok(agents) = std::fs::read_dir(&root) {
+        for a in agents.flatten() {
+            let db = a.path().join("agent").join("openclaw-agent.sqlite");
+            if db.is_file() {
+                out.push(db);
+            }
+        }
+    }
+    out
+}
+
+/// 从 OpenClaw sqlite 读取会话摘要：(消息数, 标题=首条用户消息前 40 字)。
+fn openclaw_sqlite_session_info(home: &Path, session_id: &str) -> Option<(usize, Option<String>)> {
+    let dbs = openclaw_agent_dbs(home);
+    for db in dbs {
+        let msgs = openclaw_sqlite_events(&db, session_id);
+        if !msgs.is_empty() {
+            let count = msgs.len();
+            let title = msgs
+                .iter()
+                .find(|m| m.role == "user" && !m.text.trim().is_empty())
+                .map(|m| {
+                    let t: String = m.text.trim().chars().take(40).collect();
+                    t.replace('\n', " ")
+                });
+            return Some((count, title));
+        }
+    }
+    None
+}
+
+/// 从 OpenClaw sqlite 的 `transcript_events` 读取某会话的事件并解析为消息。
+fn openclaw_sqlite_events(db: &Path, session_id: &str) -> Vec<Message> {
+    let safe_id = session_id.replace('\'', "''");
+    let sql = format!(
+        "select event_json, hex(event_zstd) as z from transcript_events where session_id = '{safe_id}' and (event_json is not null or event_zstd is not null) order by seq"
+    );
+    let Ok(out) = std::process::Command::new("sqlite3")
+        .args(["-json", &db.to_string_lossy(), &sql])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
+        return Vec::new();
+    };
+    let Some(arr) = v.as_array() else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|row| {
+            let raw = match row.get("event_json").and_then(|x| x.as_str()) {
+                Some(s) if !s.is_empty() => s.to_string(),
+                _ => {
+                    // 冷事件用 zstd 压缩存储（`event_zstd` BLOB）：hex → 字节 → zstd -d。
+                    let hex = row.get("z").and_then(|x| x.as_str())?;
+                    let bytes = hex_decode(hex)?;
+                    zstd_decompress(&bytes)?
+                }
+            };
+            let ev: serde_json::Value = serde_json::from_str(&raw).ok()?;
+            openclaw_item_to_message(&ev)
+        })
+        .collect()
+}
+
+/// 十六进制串 → 字节。
+fn hex_decode(hex: &str) -> Option<Vec<u8>> {
+    if hex.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(hex.len() / 2);
+    let b = hex.as_bytes();
+    for i in (0..b.len()).step_by(2) {
+        let hi = (b[i] as char).to_digit(16)?;
+        let lo = (b[i + 1] as char).to_digit(16)?;
+        out.push((hi * 16 + lo) as u8);
+    }
+    Some(out)
+}
+
+/// 用系统 `zstd` CLI 解压（stdin → stdout）；无 zstd 或失败返回 None。
+fn zstd_decompress(bytes: &[u8]) -> Option<String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("zstd")
+        .args(["-d", "-c", "-q"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    child.stdin.take()?.write_all(bytes).ok()?;
+    let out = child.wait_with_output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8(out.stdout).ok()
 }
 
 /// 从 OpenClaw 消息项尽力提取文本（`text`/`content`/`message` 嵌套）。
@@ -948,6 +1231,10 @@ pub fn parse_session(path: &Path) -> Vec<Message> {
         l.contains("\"type\":\"gemini\"")
     }) {
         parse_gemini_session(&content)
+    } else if content.lines().take(8).any(|l| {
+        l.contains("\"type\":\"USER_INPUT\"") || l.contains("\"type\":\"PLANNER_RESPONSE\"")
+    }) {
+        parse_agy_transcript(&content)
     } else {
         parse_claude_session(&content)
     }
@@ -1369,6 +1656,7 @@ pub fn recover_command_for(tool: &str, session_id: &str) -> String {
         "pi" => ("pi", "--resume"),
         "hermes" => ("hermes", "resume"),
         "openclaw" => ("openclaw", "resume"),
+        "agy" => ("agy", "--conversation"),
         _ => ("claude", "--resume"),
     };
     format!("{bin} {arg} {session_id}")
@@ -1667,6 +1955,61 @@ mod tests {
     }
 
     #[test]
+    fn real_openclaw_lists_and_parses_session() {
+        // 本机真实 OpenClaw：sessions --json 至少能列出当前会话（若 CLI 可用）；
+        // 解析走 CLI transcripts 或 sqlite transcript_events 回退，不 panic。
+        if std::process::Command::new("openclaw")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+        let sessions = list_openclaw_sessions(&home);
+        if sessions.is_empty() {
+            return;
+        }
+        let msgs = parse_openclaw_session(&home, &sessions[0].id);
+        // 有对话内容时角色/文本非空，且不包含非消息事件（custom_message 等）。
+        for m in &msgs {
+            assert!(!m.role.is_empty());
+            assert!(!m.text.is_empty());
+            assert!(
+                m.role == "user" || m.role == "assistant" || m.is_tool_use || m.role.contains("tool"),
+                "意外角色: {} ({})",
+                m.role,
+                m.text
+            );
+        }
+        if sessions[0].message_count > 0 {
+            assert!(!msgs.is_empty(), "会话有消息但解析为空");
+        }
+    }
+
+    #[test]
+    fn parses_agy_transcript() {
+        let jsonl = r#"{"step_index":0,"type":"USER_INPUT","content":"<USER_REQUEST>\nfix the build\n</USER_REQUEST>\n<ADDITIONAL_METADATA>time</ADDITIONAL_METADATA>"}
+{"step_index":1,"type":"PLANNER_RESPONSE","content":"draft","input_tokens":10}
+{"step_index":1,"type":"PLANNER_RESPONSE","content":"done","model":"gemini-3.8-flash-high","input_tokens":100,"output_tokens":12}
+{"step_index":2,"type":"CHECKPOINT","content":"state"}
+"#;
+        let msgs = parse_agy_transcript(jsonl);
+        assert_eq!(msgs.len(), 2, "{msgs:?}");
+        assert_eq!(msgs[0].role, "user");
+        assert_eq!(msgs[0].text, "fix the build");
+        assert_eq!(msgs[1].role, "assistant");
+        assert_eq!(msgs[1].text, "done", "同 step_index 取最后一条");
+        assert_eq!(msgs[1].model.as_deref(), Some("gemini-3.8-flash-high"));
+        assert_eq!(recover_command_for("agy", "sid-1"), "agy --conversation sid-1");
+        // parse_session 自动识别（写临时文件）
+        let tmp = std::env::temp_dir().join(format!("ns-agy-sess-{}.jsonl", std::process::id()));
+        std::fs::write(&tmp, jsonl).unwrap();
+        assert_eq!(parse_session(&tmp).len(), 2);
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
     fn extracts_openclaw_text() {
         assert_eq!(extract_openclaw_text(&serde_json::json!({"text": "hello"})), "hello");
         assert_eq!(
@@ -1678,6 +2021,65 @@ mod tests {
             "nested"
         );
         assert_eq!(extract_openclaw_text(&serde_json::json!({"type": "x"})), "");
+    }
+
+    #[test]
+    fn parses_openclaw_sqlite_transcript_events() {
+        let dir = std::env::temp_dir().join(format!("ns-oc-sqlite-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("openclaw-agent.sqlite");
+        let sql = r##"
+CREATE TABLE transcript_events (session_id TEXT NOT NULL, seq INTEGER NOT NULL, event_json TEXT, event_zstd BLOB, message_role TEXT, PRIMARY KEY (session_id, seq));
+INSERT INTO transcript_events VALUES ('sess-1', 1, '{"type":"message","message":{"role":"user","content":[{"type":"text","text":"你好"}]}}', NULL, 'user');
+INSERT INTO transcript_events VALUES ('sess-1', 2, '{"type":"message","message":{"role":"assistant","model":"gpt-5","content":"世界"}}', NULL, 'assistant');
+INSERT INTO transcript_events VALUES ('sess-1', 3, '{"type":"message","message":{"role":"toolResult","name":"exec","text":"ok"}}', NULL, 'tool');
+INSERT INTO transcript_events VALUES ('sess-1', 4, '{"type":"session","id":"sess-1"}', NULL, NULL);
+INSERT INTO transcript_events VALUES ('sess-1', 5, '{"type":"custom","customType":"model-snapshot","data":{}}', NULL, NULL);
+INSERT INTO transcript_events VALUES ('sess-1', 6, '{"type":"custom_message","customType":"openclaw.runtime-context","content":"Turn Environment"}', NULL, NULL);
+INSERT INTO transcript_events VALUES ('other', 1, '{"role":"user","text":"别的会话"}', NULL, 'user');
+"##;
+        let status = std::process::Command::new("sqlite3")
+            .arg(&db)
+            .arg(sql)
+            .status()
+            .unwrap();
+        assert!(status.success(), "创建测试 sqlite 失败");
+        let msgs = openclaw_sqlite_events(&db, "sess-1");
+        assert_eq!(msgs.len(), 3, "{msgs:?}");
+        assert_eq!(msgs[0].role, "user");
+        assert_eq!(msgs[0].text, "你好");
+        assert_eq!(msgs[1].role, "assistant");
+        assert_eq!(msgs[1].text, "世界");
+        assert_eq!(msgs[1].model.as_deref(), Some("gpt-5"));
+        assert!(msgs[2].is_tool_use);
+        assert_eq!(msgs[2].tool_name.as_deref(), Some("exec"));
+        // 非 message 事件（session/custom/custom_message）被过滤。
+        assert_eq!(msgs.len(), 3, "非消息事件应被跳过: {msgs:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn openclaw_zstd_event_decompressed() {
+        // 若本机无 zstd CLI 则跳过（压缩事件无法解压时整体解析仍不 panic）。
+        let Ok(mut child) = std::process::Command::new("zstd")
+            .args(["-q", "-c"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+        else {
+            return;
+        };
+        use std::io::Write;
+        let raw = r#"{"type":"message","message":{"role":"assistant","content":"压缩消息"}}"#;
+        child.stdin.take().unwrap().write_all(raw.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(zstd_decompress(&out.stdout).as_deref(), Some(raw));
+        // 十六进制往返
+        let hex: String = out.stdout.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex_decode(&hex).unwrap(), out.stdout);
+        assert!(hex_decode("abc").is_none());
     }
 
     #[test]

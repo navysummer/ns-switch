@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 /// 一条请求日志。
 #[derive(Debug, Clone)]
 pub struct RequestLogEntry {
+    /// 供应商名称（上游 `Upstream.provider`；未知为空串）。
+    pub provider: String,
     /// 工具 id（`claude`/`codex`/`gemini`…）。
     pub tool: String,
     /// 请求方指定的模型（Anthropic 请求的 `model`）。
@@ -44,9 +46,22 @@ impl RequestLog {
         }
     }
 
-    /// 记录一次请求。
+    /// 记录一次请求（无供应商信息）。
     pub fn record(
         &self,
+        tool: &str,
+        requested_model: &str,
+        actual_model: &str,
+        status: u16,
+        elapsed: Duration,
+    ) {
+        self.record_provider("", tool, requested_model, actual_model, status, elapsed);
+    }
+
+    /// 记录一次请求（带供应商名称）。
+    pub fn record_provider(
+        &self,
+        provider: &str,
         tool: &str,
         requested_model: &str,
         actual_model: &str,
@@ -56,6 +71,7 @@ impl RequestLog {
         let ts_ms = now_ms();
         let mut entries = self.entries.lock().unwrap();
         entries.push(RequestLogEntry {
+            provider: provider.to_string(),
             tool: tool.to_string(),
             requested_model: requested_model.to_string(),
             actual_model: actual_model.to_string(),
@@ -107,6 +123,17 @@ pub fn start() -> Instant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_records_provider() {
+        let log = RequestLog::new(10);
+        log.record_provider("88api", "claude", "claude-sonnet-4-5", "claude-sonnet-4-5", 200, Duration::from_millis(5));
+        let snap = log.snapshot();
+        assert_eq!(snap.len(), 1);
+        assert_eq!(snap[0].provider, "88api");
+        log.record("claude", "m", "m", 200, Duration::from_millis(1));
+        assert_eq!(log.snapshot()[0].provider, "");
+    }
 
     #[test]
     fn log_records_and_summarizes() {

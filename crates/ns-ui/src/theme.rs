@@ -4,36 +4,60 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use gpui::{Background, Hsla, linear_color_stop, linear_gradient, rgb};
 
-pub const BG_0: u32 = 0x0f0d0a;
-pub const BG_1: u32 = 0x17130d;
-pub const BG_2: u32 = 0x211a11;
-pub const PANEL_SOLID: u32 = 0x201a11;
-pub const TEXT: u32 = 0xf0e6d2;
-pub const TEXT_DIM: u32 = 0xb8a98c;
-pub const TEXT_FAINT: u32 = 0x8a7c63;
-pub const ACCENT: u32 = 0xc9a25f;
-pub const ACCENT_2: u32 = 0xa57a3d;
-pub const ACCENT_3: u32 = 0xd8b97f;
-pub const JADE: u32 = 0x6f9b8a;
-pub const CINNABAR: u32 = 0xb0564a;
-pub const DANGER: u32 = 0xcf6b5e;
-pub const STROKE: u32 = 0xdbb579;
-pub const DARK_TEXT: u32 = 0x221407;
+// cc-switch v7 设计 token（对比源：src/index.css `:root` / `.dark`）。
+pub const BG_0: u32 = 0x1c1c1e;
+pub const BG_1: u32 = 0x161618;
+pub const BG_2: u32 = 0x26262a;
+pub const PANEL_SOLID: u32 = 0x2e2e33;
+pub const TEXT: u32 = 0xe4e4e7;
+pub const TEXT_DIM: u32 = 0xababb3;
+pub const TEXT_FAINT: u32 = 0x9a9aa2;
+pub const ACCENT: u32 = 0xfb923c;
+pub const ACCENT_2: u32 = 0xea580c;
+pub const ACCENT_3: u32 = 0xf97316;
+pub const JADE: u32 = 0x4ade80;
+pub const CINNABAR: u32 = 0xfbbf24;
+pub const DANGER: u32 = 0xf87171;
+pub const STROKE: u32 = 0x3d3d43;
+pub const DARK_TEXT: u32 = 0xffffff;
+/// 实心操作按钮底色（深色 `--action-bg`）。
+pub const ACTION_DARK: u32 = 0xea580c;
+/// 实心操作按钮底色（浅色 `--action-bg`）。
+pub const ACTION_LIGHT: u32 = 0xf97316;
 
 // ===========================================================================
-// 浅色主题令牌（暖金浅色变体）。
+// 浅色主题令牌（cc-switch v7 `:root`）。
 // ===========================================================================
-pub const LIGHT_BG_0: u32 = 0xf7f3ea;
-pub const LIGHT_BG_1: u32 = 0xfdfaf3;
-pub const LIGHT_BG_2: u32 = 0xefe8d9;
-pub const LIGHT_PANEL: u32 = 0xf2ecdf;
-pub const LIGHT_TEXT: u32 = 0x2a2118;
-pub const LIGHT_TEXT_DIM: u32 = 0x5c5142;
-pub const LIGHT_TEXT_FAINT: u32 = 0x8a7c66;
-pub const LIGHT_ACCENT: u32 = 0x8a6a2f;
-pub const LIGHT_ACCENT_2: u32 = 0xa57a3d;
-pub const LIGHT_ACCENT_3: u32 = 0xb8914e;
-pub const LIGHT_STROKE: u32 = 0xc9a86a;
+pub const LIGHT_BG_0: u32 = 0xffffff;
+pub const LIGHT_BG_1: u32 = 0xf5f5f7;
+pub const LIGHT_BG_2: u32 = 0xefeff2;
+pub const LIGHT_PANEL: u32 = 0xffffff;
+pub const LIGHT_TEXT: u32 = 0x18181b;
+pub const LIGHT_TEXT_DIM: u32 = 0x52525b;
+pub const LIGHT_TEXT_FAINT: u32 = 0x65656e;
+pub const LIGHT_ACCENT: u32 = 0xc2410c;
+pub const LIGHT_ACCENT_2: u32 = 0xea620a;
+pub const LIGHT_ACCENT_3: u32 = 0xf97316;
+pub const LIGHT_STROKE: u32 = 0xe4e4e7;
+/// cc-switch 浅色语义色（`--success` / `--warning` / `--danger`）。
+pub const LIGHT_JADE: u32 = 0x16a34a;
+pub const LIGHT_CINNABAR: u32 = 0xd97706;
+pub const LIGHT_DANGER: u32 = 0xdc2626;
+/// cc-switch 深色语义底（成功/告警/危险软色）。
+pub const DARK_SUCCESS_SOFT: u32 = 0x0f2b1a;
+pub const DARK_WARNING_SOFT: u32 = 0x33260a;
+pub const DARK_DANGER_SOFT: u32 = 0x3a1414;
+/// cc-switch 浅色语义底。
+pub const LIGHT_SUCCESS_SOFT: u32 = 0xe8f7ee;
+pub const LIGHT_WARNING_SOFT: u32 = 0xfef3c7;
+pub const LIGHT_DANGER_SOFT: u32 = 0xfee2e2;
+/// 模式色（cc-switch `--direct-*` / `--route-*` / `--stack-*`）。
+pub const DIRECT_FILL: u32 = 0x4a8fd9;
+pub const ROUTE_FILL: u32 = 0x2a9d8f;
+pub const STACK_FILL: u32 = 0xa78bfa;
+pub const LIGHT_DIRECT_FILL: u32 = 0x0a84ff;
+pub const LIGHT_ROUTE_FILL: u32 = 0x0d9488;
+pub const LIGHT_STACK_FILL: u32 = 0x7c3aed;
 
 /// 主题模式（设置页切换）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,8 +201,8 @@ impl Palette {
             bg_1: BG_1,
             bg_2: BG_2,
             panel: PANEL_SOLID,
-            surface: 0x261d12,
-            surface_alt: 0x2c2314,
+            surface: 0x2e2e33,
+            surface_alt: 0x313136,
             text: TEXT,
             text_dim: TEXT_DIM,
             text_faint: TEXT_FAINT,
@@ -196,18 +220,100 @@ impl Palette {
             bg_1: LIGHT_BG_1,
             bg_2: LIGHT_BG_2,
             panel: LIGHT_PANEL,
-            surface: 0xf5f0e6,
-            surface_alt: 0xece4d4,
+            surface: 0xffffff,
+            surface_alt: 0xe4e4ea,
             text: LIGHT_TEXT,
             text_dim: LIGHT_TEXT_DIM,
             text_faint: LIGHT_TEXT_FAINT,
             accent: LIGHT_ACCENT,
             stroke: LIGHT_STROKE,
-            jade: JADE,
-            danger: DANGER,
-            cinnabar: CINNABAR,
+            jade: LIGHT_JADE,
+            danger: LIGHT_DANGER,
+            cinnabar: LIGHT_CINNABAR,
         }
     }
+}
+
+/// 是否浅色主题（活动有效模式）。
+pub fn is_light() -> bool {
+    active_palette().bg_0 == LIGHT_BG_0
+}
+
+/// 语义软色底（cc-switch `--success-soft` 等）。
+pub fn soft(kind: Soft) -> Hsla {
+    let light = is_light();
+    let hex = match (kind, light) {
+        (Soft::Success, true) => LIGHT_SUCCESS_SOFT,
+        (Soft::Success, false) => DARK_SUCCESS_SOFT,
+        (Soft::Warning, true) => LIGHT_WARNING_SOFT,
+        (Soft::Warning, false) => DARK_WARNING_SOFT,
+        (Soft::Danger, true) => LIGHT_DANGER_SOFT,
+        (Soft::Danger, false) => DARK_DANGER_SOFT,
+    };
+    color(hex)
+}
+
+/// 语义色种类。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Soft {
+    Success,
+    Warning,
+    Danger,
+}
+
+/// 模式色（直连/路由/聚合，cc-switch `--direct-fill` / `--route-fill` / `--stack-fill`）。
+pub fn mode_color(kind: ModeColor) -> Hsla {
+    let light = is_light();
+    let hex = match (kind, light) {
+        (ModeColor::Direct, true) => LIGHT_DIRECT_FILL,
+        (ModeColor::Direct, false) => DIRECT_FILL,
+        (ModeColor::Route, true) => LIGHT_ROUTE_FILL,
+        (ModeColor::Route, false) => ROUTE_FILL,
+        (ModeColor::Stack, true) => LIGHT_STACK_FILL,
+        (ModeColor::Stack, false) => STACK_FILL,
+    };
+    color(hex)
+}
+
+/// 模式色种类。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModeColor {
+    Direct,
+    Route,
+    Stack,
+}
+/// 路由/聚合软底与文字（cc-switch `--route-soft` / `--route-text` / `--stack-soft` / `--stack-text`）。
+pub fn route_soft() -> Hsla {
+    if is_light() { color(0xe7f6f4) } else { alpha(0x2a9d8f, 0.12) }
+}
+pub fn route_text() -> Hsla {
+    color(if is_light() { 0x06726b } else { 0x7cc4ba })
+}
+pub fn stack_soft() -> Hsla {
+    if is_light() { color(0xf2ecfe) } else { alpha(0x8b74d6, 0.12) }
+}
+pub fn stack_text() -> Hsla {
+    color(if is_light() { 0x6d28d9 } else { 0xb5a6e3 })
+}
+
+/// 强描边（cc-switch `--border-strong`）。
+pub fn border_strong() -> Hsla {
+    color(if is_light() { 0xcfcfd6 } else { 0x4a4a52 })
+}
+
+/// 卡片表面（cc-switch `--bg-card`）。
+pub fn surface() -> Hsla {
+    color(active_palette().surface)
+}
+
+/// 选中/抬升表面（cc-switch `--bg-selected`）。
+pub fn selected() -> Hsla {
+    color(active_palette().surface_alt)
+}
+
+/// 悬停底色（cc-switch `--bg-subtle`）。
+pub fn subtle() -> Hsla {
+    color(active_palette().bg_2)
 }
 
 // === 动态颜色访问器（读取全局活动主题）===
@@ -249,7 +355,7 @@ pub fn app_background_for(mode: ThemeMode) -> Background {
     )
 }
 
-pub const UI_FONT: &str = "PingFang SC";
+pub const UI_FONT: &str = "-apple-system";
 pub const SERIF_FONT: &str = "Songti SC";
 pub const MONO_FONT: &str = "Menlo";
 
@@ -271,12 +377,15 @@ pub fn app_background() -> Background {
     )
 }
 
+/// 实心操作按钮底色（cc-switch `bg-action`；深色 #ea580c，浅色 #f97316）。
+pub fn action_background() -> Background {
+    let hex = if active_palette().bg_0 == LIGHT_BG_0 { ACTION_LIGHT } else { ACTION_DARK };
+    color(hex).into()
+}
+
+/// 主实心按钮背景（沿用旧名，语义已对齐 cc-switch 的 `--action-bg`）。
 pub fn gold_gradient() -> Background {
-    linear_gradient(
-        135.,
-        linear_color_stop(color(ACCENT_3), 0.),
-        linear_color_stop(color(ACCENT_2), 1.),
-    )
+    action_background()
 }
 
 #[cfg(test)]

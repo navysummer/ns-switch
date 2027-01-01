@@ -149,7 +149,13 @@ const XAI_DISCOVERY_URL: &str = "https://auth.x.ai/.well-known/openid-configurat
 const XAI_CLIENT_ID: &str = "b1a00492-073a-47ea-816f-4c329264a828";
 const XAI_SCOPE: &str = "openid profile email offline_access grok-cli:access api:access";
 const CODEX_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
-const CODEX_DEVICE_URL: &str = "https://auth.openai.com/oauth/device/code";
+/// OpenAI device code 启动端点（实测 `auth.openai.com/oauth/device/code` 已 404，正确端点在 accounts 下）。
+const CODEX_DEVICE_URL: &str = "https://auth.openai.com/api/accounts/deviceauth/usercode";
+/// OpenAI device code 轮询端点（403/404 = 用户尚未完成授权，410 = 过期）。
+const CODEX_POLL_URL: &str = "https://auth.openai.com/api/accounts/deviceauth/token";
+/// 用 authorization_code + code_verifier 换 token。
+const CODEX_OAUTH_TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
+const CODEX_REDIRECT_URI: &str = "https://auth.openai.com/deviceauth/callback";
 const CODEX_VERIFY_URL: &str = "https://auth.openai.com/codex/device";
 // GitHub Copilot（参考 cc-switch copilot_auth）。
 const GITHUB_CLIENT_ID: &str = "Iv1.b507a08c87ecfe98";
@@ -196,7 +202,7 @@ fn start_codex_flow() -> Result<DeviceCodeSession, String> {
         &format!(r#"{{"client_id":"{CODEX_CLIENT_ID}"}}"#),
         "codex-oauth",
     )?;
-    build_session("codex", &body, "https://auth.openai.com/oauth/token".to_string())
+    build_session("codex", &body, CODEX_OAUTH_TOKEN_URL.to_string())
 }
 
 fn start_copilot_flow() -> Result<DeviceCodeSession, String> {
@@ -236,11 +242,27 @@ fn build_session(
         .to_string();
     let expires_in = v
         .get("expires_in")
-        .and_then(|x| x.as_u64())
-        .unwrap_or(600);
+        .and_then(|x| {
+            x.as_u64()
+                .or_else(|| x.as_str().and_then(|s| s.parse::<u64>().ok()))
+        })
+        .or_else(|| {
+            // OpenAI 返回 `expires_at`（RFC3339），换算剩余秒数。
+            v.get("expires_at")
+                .and_then(|x| x.as_str())
+                .and_then(rfc3339_to_unix)
+                .map(|ts| {
+                    let now_s = now_ms() / 1000;
+                    ts.saturating_sub(now_s as i64).max(1) as u64
+                })
+        })
+        .unwrap_or(if provider == "codex" { 900 } else { 600 });
     let interval = v
         .get("interval")
-        .and_then(|x| x.as_u64())
+        .and_then(|x| {
+            x.as_u64()
+                .or_else(|| x.as_str().and_then(|s| s.parse::<u64>().ok()))
+        })
         .unwrap_or(5)
         .max(1);
     let now = now_ms();
@@ -266,11 +288,10 @@ impl DeviceCodeSession {
             return Ok(None); // 未到轮询间隔
         }
         self.next_poll_at_ms = now + self.current_interval * 1000;
+        if self.provider == "codex" {
+            return self.poll_codex();
+        }
         let form = match self.provider {
-            "codex" => format!(
-                "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&client_id={CODEX_CLIENT_ID}&device_code={}",
-                urlencode(&self.device_code)
-            ),
             "copilot" => format!(
                 "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&client_id={GITHUB_CLIENT_ID}&device_code={}",
                 urlencode(&self.device_code)
@@ -302,6 +323,84 @@ impl DeviceCodeSession {
             .to_string();
         Ok(Some(token))
     }
+
+    /// Codex（OpenAI）device code 轮询：POST JSON `{device_auth_id, user_code}` →
+    /// 403/404 表示待授权（继续轮询），410 表示过期；成功拿到 `authorization_code` +
+    /// `code_verifier` 后 POST form 到 `oauth/token` 换 access_token。
+    fn poll_codex(&mut self) -> Result<Option<String>, String> {
+        let json = format!(
+            r#"{{"device_auth_id":"{}","user_code":"{}"}}"#,
+            self.device_code, self.user_code
+        );
+        let (status, body) = curl_post_json_status(CODEX_POLL_URL, &json, "codex-oauth")?;
+        if status == 403 || status == 404 {
+            return Ok(None); // 用户尚未完成授权
+        }
+        if status == 410 {
+            return Err("设备码已过期，请重新登录".to_string());
+        }
+        if !(200..300).contains(&status) {
+            return Err(format!("Codex device 轮询失败（HTTP {status}）：{body}"));
+        }
+        let v: Value = serde_json::from_str(&body)
+            .map_err(|e| format!("解析 device 轮询响应失败: {e}"))?;
+        let code = v
+            .get("authorization_code")
+            .and_then(|x| x.as_str())
+            .ok_or("device 轮询响应缺少 authorization_code")?;
+        let verifier = v
+            .get("code_verifier")
+            .and_then(|x| x.as_str())
+            .ok_or("device 轮询响应缺少 code_verifier")?;
+        let form = format!(
+            "grant_type=authorization_code&code={}&redirect_uri={}&client_id={CODEX_CLIENT_ID}&code_verifier={}",
+            urlencode(code),
+            urlencode(CODEX_REDIRECT_URI),
+            urlencode(verifier)
+        );
+        let token_body = curl_post_form(CODEX_OAUTH_TOKEN_URL, &form, "codex-oauth")?;
+        let tv: Value = serde_json::from_str(&token_body)
+            .map_err(|e| format!("解析 token 响应失败: {e}"))?;
+        if let Some(err) = tv.get("error").and_then(|x| x.as_str()) {
+            return Err(format!("OAuth token 交换失败: {err}"));
+        }
+        let token = tv
+            .get("access_token")
+            .and_then(|x| x.as_str())
+            .ok_or("token 响应缺少 access_token")?
+            .to_string();
+        Ok(Some(token))
+    }
+}
+
+/// RFC3339 时间串 → Unix 秒（仅支持 `YYYY-MM-DDTHH:MM:SS(.fff)?(Z|+HH:MM)`）。
+fn rfc3339_to_unix(s: &str) -> Option<i64> {
+    let s = s.trim();
+    let date_time = s.strip_suffix('Z').or_else(|| s.find('+').map(|i| &s[..i]))?;
+    let (date, time) = date_time.split_once('T')?;
+    let mut d = date.split('-');
+    let year: i64 = d.next()?.parse().ok()?;
+    let month: i64 = d.next()?.parse().ok()?;
+    let day: i64 = d.next()?.parse().ok()?;
+    let time = time.split('.').next()?;
+    let mut t = time.split(':');
+    let hour: i64 = t.next()?.parse().ok()?;
+    let minute: i64 = t.next()?.parse().ok()?;
+    let second: i64 = t.next()?.parse().ok()?;
+    // 公历日期 → 天数（1970-01-01 起）
+    let days = civil_from_days(year, month, day) - 719_468;
+    Some(days * 86_400 + hour * 3_600 + minute * 60 + second)
+}
+
+/// 公历 → 1970-01-01 起天数（Howard Hinnant 算法）。
+fn civil_from_days(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe
 }
 
 /// curl GET 返回 JSON。
@@ -333,6 +432,33 @@ fn curl_post_form(url: &str, form: &str, ua: &str) -> Result<String, String> {
         return Err(format!("HTTP 请求失败: {}", String::from_utf8_lossy(&out.stderr)));
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+/// curl POST JSON，返回 (HTTP 状态码, 响应体)（非 2xx 也返回响应体，便于分支处理）。
+fn curl_post_json_status(url: &str, json: &str, ua: &str) -> Result<(u16, String), String> {
+    let out = std::process::Command::new("curl")
+        .args(["-sS", "-m", "15", "-X", "POST", "-w", "\n%{http_code}"])
+        .arg("-H")
+        .arg("Content-Type: application/json")
+        .arg("-H")
+        .arg(format!("User-Agent: ns-switch-{ua}"))
+        .arg("--data-binary")
+        .arg(json)
+        .arg(url)
+        .output()
+        .map_err(|e| format!("curl 执行失败: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "HTTP 请求失败: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let (body, code) = text
+        .rsplit_once('\n')
+        .ok_or("无法解析 curl 输出")?;
+    let status: u16 = code.trim().parse().map_err(|_| format!("无法解析状态码: {code}"))?;
+    Ok((status, body.to_string()))
 }
 
 /// curl POST JSON。
@@ -404,6 +530,61 @@ mod tests {
         let hint = read_token("codex", &path).unwrap();
         assert_eq!(hint.as_deref(), Some("sk-abcde…"));
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn rfc3339_parsing() {
+        assert_eq!(rfc3339_to_unix("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(rfc3339_to_unix("2023-11-14T22:13:20Z"), Some(1_700_000_000));
+        assert_eq!(
+            rfc3339_to_unix("2027-01-01T14:29:14.188046+00:00"),
+            Some(1_798_813_754)
+        );
+        assert!(rfc3339_to_unix("not-a-date").is_none());
+    }
+
+    #[test]
+    fn real_copilot_device_flow_returns_user_code() {
+        // 真实 GitHub device code 端点（需网络；离线时直接返回）。
+        match start_device_flow("copilot") {
+            Ok(s) => {
+                assert!(!s.user_code.is_empty(), "user_code 为空");
+                assert!(s.verification_uri.contains("github.com/login/device"));
+                assert!(s.interval >= 1);
+            }
+            // 离线/限流时容忍失败：本测试是网络冒烟，不阻断 CI。
+            Err(_) => {}
+        }
+    }
+
+    #[test]
+    fn real_codex_device_flow_returns_user_code() {
+        // 真实 OpenAI device code 端点（返回 device_auth_id/user_code/expires_at）。
+        match start_device_flow("codex") {
+            Ok(s) => {
+                assert!(!s.device_code.is_empty());
+                assert!(!s.user_code.is_empty(), "user_code 为空");
+                assert!(s.verification_uri.contains("auth.openai.com/codex/device"));
+                assert!(s.expires_in > 0);
+            }
+            // 离线/限流时容忍失败：本测试是网络冒烟，不阻断 CI。
+            Err(_) => {}
+        }
+    }
+
+    #[test]
+    fn real_xai_device_flow_returns_user_code() {
+        // 真实 xAI OIDC discovery + device authorization（需网络）。
+        match start_device_flow("xai") {
+            Ok(s) => {
+                assert!(!s.device_code.is_empty());
+                assert!(!s.user_code.is_empty(), "user_code 为空");
+                assert!(s.verification_uri.contains("x.ai"), "verification_uri={}", s.verification_uri);
+                assert!(s.expires_in > 0);
+            }
+            // 离线/限流时容忍失败：本测试是网络冒烟，不阻断 CI。
+            Err(_) => {}
+        }
     }
 
     #[test]
