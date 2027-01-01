@@ -525,6 +525,14 @@ pub struct SwitchApp {
     pub(crate) tools_scanning: bool,
     /// 「安装命令」对话框是否打开。
     pub(crate) install_cmds_open: bool,
+    /// Skills 仓库管理对话框。
+    pub(crate) skills_repo_open: bool,
+    pub(crate) skills_repo_owner: Option<gpui::Entity<crate::text_field::TextField>>,
+    pub(crate) skills_repo_name: Option<gpui::Entity<crate::text_field::TextField>>,
+    pub(crate) skills_repo_branch: Option<gpui::Entity<crate::text_field::TextField>>,
+    pub(crate) skills_repo_token: Option<gpui::Entity<crate::text_field::TextField>>,
+    pub(crate) skills_repo_status: String,
+    pub(crate) skills_repo_skills: Vec<ns_skills::manager::RepoSkill>,
     /// 工具安装/卸载结果消息。
     pub(crate) tool_msg: String,
     /// 待确认卸载的工具（卸载为不可逆操作，先确认）。
@@ -783,6 +791,13 @@ impl SwitchApp {
             wsl_tools: Vec::new(),
             tools_scanning: false,
             install_cmds_open: false,
+            skills_repo_open: false,
+            skills_repo_owner: Some(cx.new(|cx| crate::text_field::TextField::new("owner（如 anthropics）", cx))),
+            skills_repo_name: Some(cx.new(|cx| crate::text_field::TextField::new("仓库名（如 skills）", cx))),
+            skills_repo_branch: Some(cx.new(|cx| crate::text_field::TextField::new("分支（留空=默认）", cx))),
+            skills_repo_token: Some(cx.new(|cx| crate::text_field::TextField::new("GitHub Token（私有仓库，留空=不认证）", cx))),
+            skills_repo_status: String::new(),
+            skills_repo_skills: Vec::new(),
             tool_msg: String::new(),
             tool_uninstall_pending: None,
             project_name: cx.new(|cx| crate::text_field::TextField::new("项目名…", cx)),
@@ -4604,6 +4619,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.mcp.sync_targets_open = None;
         } else if self.mcp.dialog_open {
             self.mcp.dialog_open = false;
+        } else if self.skills_repo_open {
+            self.skills_repo_open = false;
         } else if self.install_cmds_open {
             self.install_cmds_open = false;
         } else if self.openclaw_tools_open {
@@ -6253,6 +6270,418 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     /// 渲染工具配置页：OpenClaw 工作区指令 + Hermes 记忆。
+    /// 打开 Skills 仓库管理对话框（回填已保存 token）。
+    fn open_skills_repo(&mut self, cx: &mut Context<Self>) {
+        let token = self
+            .store
+            .read()
+            .map(|s| s.config().settings.skill_repo_token.clone())
+            .unwrap_or_default();
+        if let Some(e) = self.skills_repo_token.as_ref() {
+            e.update(cx, |f, _| f.set_text(&token));
+        }
+        self.skills_repo_status.clear();
+        self.skills_repo_skills.clear();
+        self.skills_repo_open = true;
+        cx.notify();
+    }
+
+    fn repo_field_text(
+        e: &Option<gpui::Entity<crate::text_field::TextField>>,
+        cx: &Context<Self>,
+    ) -> String {
+        e.as_ref()
+            .map(|x| x.read(cx).text().trim().to_string())
+            .unwrap_or_default()
+    }
+
+    /// 添加 Skills 仓库。
+    fn add_skills_repo(&mut self, cx: &mut Context<Self>) {
+        let owner = Self::repo_field_text(&self.skills_repo_owner, cx);
+        let name = Self::repo_field_text(&self.skills_repo_name, cx);
+        let branch = Self::repo_field_text(&self.skills_repo_branch, cx);
+        let r = {
+            let mut s = self.store.write().expect("store lock");
+            s.add_skill_repo(&owner, &name, &branch)
+        };
+        match r {
+            Ok(()) => {
+                self.skills_repo_status = format!("已添加仓库 {owner}/{name}");
+                if let Some(e) = self.skills_repo_name.as_ref() {
+                    e.update(cx, |f, _| f.set_text(""));
+                }
+            }
+            Err(e) => self.skills_repo_status = format!("添加失败: {e}"),
+        }
+        cx.notify();
+    }
+
+    /// 保存私有仓库 token。
+    fn save_skills_repo_token(&mut self, cx: &mut Context<Self>) {
+        let token = Self::repo_field_text(&self.skills_repo_token, cx);
+        let r = {
+            let mut s = self.store.write().expect("store lock");
+            s.set_skill_repo_token(&token)
+        };
+        self.skills_repo_status = match r {
+            Ok(()) => {
+                if token.is_empty() {
+                    "已清除访问令牌".into()
+                } else {
+                    "已保存访问令牌".into()
+                }
+            }
+            Err(e) => format!("保存失败: {e}"),
+        };
+        cx.notify();
+    }
+
+    /// 发现已启用仓库中的可安装技能。
+    fn discover_skill_repos(&mut self, cx: &mut Context<Self>) {
+        let (repos, token) = self
+            .store
+            .read()
+            .map(|s| {
+                (
+                    s.config()
+                        .settings
+                        .skill_repos
+                        .iter()
+                        .filter(|r| r.enabled)
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                    s.config().settings.skill_repo_token.clone(),
+                )
+            })
+            .unwrap_or_default();
+        if repos.is_empty() {
+            self.skills_repo_status = "没有已启用的仓库（请先添加）".into();
+            cx.notify();
+            return;
+        }
+        let mut found = Vec::new();
+        let mut failures = Vec::new();
+        for r in &repos {
+            match ns_skills::manager::list_repo_skills(&r.url(), &r.branch, &token) {
+                Ok(mut list) => found.append(&mut list),
+                Err(e) => failures.push(format!("{}/{}: {e}", r.owner, r.name)),
+            }
+        }
+        let n = found.len();
+        self.skills_repo_skills = found;
+        self.skills_repo_status = if failures.is_empty() {
+            format!("识别到 {n} 个技能")
+        } else {
+            format!("识别到 {n} 个技能；失败：{}", failures.join("；"))
+        };
+        cx.notify();
+    }
+
+    /// 从仓库安装指定技能到 Claude/Codex/Gemini。
+    fn install_skill_repo_skill(
+        &mut self,
+        repo_url: &str,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let (token, branch) = self
+            .store
+            .read()
+            .map(|s| {
+                let b = s
+                    .config()
+                    .settings
+                    .skill_repos
+                    .iter()
+                    .find(|r| r.url() == repo_url)
+                    .map(|r| r.branch.clone())
+                    .unwrap_or_default();
+                (s.config().settings.skill_repo_token.clone(), b)
+            })
+            .unwrap_or_default();
+        let mut paths = ns_skills::model::SkillPaths::from_env();
+        paths.shared = self.skills.shared;
+        let targets = [Tool::Claude, Tool::Codex, Tool::Gemini];
+        match ns_skills::manager::install_from_repo(
+            repo_url, name, &branch, &token, &paths, &targets,
+        ) {
+            Ok(installed) => {
+                self.skills_repo_status = format!("已安装技能 {installed}");
+                self.skills.write_msg = format!("已安装技能 {installed}");
+                self.skills.load(cx);
+            }
+            Err(e) => self.skills_repo_status = format!("安装失败: {e}"),
+        }
+        cx.notify();
+    }
+
+    /// 渲染 Skills 仓库管理对话框。
+    fn render_skills_repo_dialog(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if !self.skills_repo_open {
+            return div().into_any_element();
+        }
+        let (repos, token_saved) = self
+            .store
+            .read()
+            .map(|s| {
+                (
+                    s.config().settings.skill_repos.clone(),
+                    !s.config().settings.skill_repo_token.is_empty(),
+                )
+            })
+            .unwrap_or_default();
+        let discovered = self.skills_repo_skills.clone();
+        div()
+            .id("skills-repo-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(640.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(20.))
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child("Skills 仓库"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .child("添加 GitHub 仓库（识别 skills/<name>/SKILL.md）；停用的仓库不参与发现。"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .when_some(self.skills_repo_owner.clone(), |d, e| d.child(e)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .when_some(self.skills_repo_name.clone(), |d, e| d.child(e)),
+                            )
+                            .child(
+                                div()
+                                    .w(px(120.))
+                                    .when_some(self.skills_repo_branch.clone(), |d, e| d.child(e)),
+                            )
+                            .child(
+                                widgets::primary_button("skills-repo-add", "添加").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.add_skills_repo(cx);
+                                    }),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("skills-repo-list")
+                            .max_h(px(150.))
+                            .overflow_y_scroll()
+                            .flex_col()
+                            .gap(px(6.))
+                            .children(if repos.is_empty() {
+                                vec![div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::text_faint())
+                                    .child("暂无仓库")
+                                    .into_any_element()]
+                            } else {
+                                repos
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, r)| {
+                                        let owner = r.owner.clone();
+                                        let name = r.name.clone();
+                                        let r_enabled = r.enabled;
+                                        let label = format!(
+                                            "{}/{} · {}",
+                                            r.owner,
+                                            r.name,
+                                            if r.branch.is_empty() { "默认分支" } else { r.branch.as_str() }
+                                        );
+                                        div()
+                                            .id(("skills-repo-row", i))
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .p(px(8.))
+                                            .rounded(px(8.))
+                                            .bg(theme::panel_a(0.4))
+                                            .border_1()
+                                            .border_color(theme::stroke_a(0.1))
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .text_size(px(12.5))
+                                                    .text_color(theme::text())
+                                                    .child(label),
+                                            )
+                                            .child(
+                                                widgets::ghost_button(
+                                                    ("skills-repo-toggle", i),
+                                                    if r.enabled { "已启用" } else { "已停用" },
+                                                )
+                                                .on_click({
+                                                    let owner = owner.clone();
+                                                    let name = name.clone();
+                                                    cx.listener(move |this, _, _, cx| {
+                                                        {
+                                                            let mut s = this.store.write().expect("store lock");
+                                                            let _ = s.set_skill_repo_enabled(&owner, &name, !r_enabled);
+                                                        }
+                                                        cx.notify();
+                                                    })
+                                                }),
+                                            )
+                                            .child(
+                                                widgets::ghost_button(
+                                                    ("skills-repo-del", i),
+                                                    "删除",
+                                                )
+                                                .on_click({
+                                                    let owner = owner.clone();
+                                                    let name = name.clone();
+                                                    cx.listener(move |this, _, _, cx| {
+                                                        {
+                                                            let mut s = this.store.write().expect("store lock");
+                                                            let _ = s.remove_skill_repo(&owner, &name);
+                                                        }
+                                                        cx.notify();
+                                                    })
+                                                }),
+                                            )
+                                            .into_any_element()
+                                    })
+                                    .collect()
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .when_some(self.skills_repo_token.clone(), |d, e| d.child(e)),
+                            )
+                            .child(
+                                widgets::ghost_button("skills-repo-save-token", "保存令牌")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.save_skills_repo_token(cx);
+                                    })),
+                            )
+                            .when(token_saved, |el| {
+                                el.child(widgets::pill("已保存令牌", theme::jade()))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                widgets::ghost_button("skills-repo-discover", "发现技能").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.discover_skill_repos(cx);
+                                    }),
+                                ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(theme::text_dim())
+                                    .child(self.skills_repo_status.clone()),
+                            ),
+                    )
+                    .when(!discovered.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .id("skills-repo-discovered")
+                                .max_h(px(150.))
+                                .overflow_y_scroll()
+                                .flex_col()
+                                .gap(px(6.))
+                                .children(discovered.into_iter().enumerate().map(|(i, sk)| {
+                                    let repo_url = sk.repo_url.clone();
+                                    let name = sk.name.clone();
+                                    div()
+                                        .id(("skills-repo-skill", i))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .p(px(8.))
+                                        .rounded(px(8.))
+                                        .bg(theme::panel_a(0.4))
+                                        .border_1()
+                                        .border_color(theme::stroke_a(0.1))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .flex_col()
+                                                .child(
+                                                    div()
+                                                        .text_size(px(12.5))
+                                                        .text_color(theme::text())
+                                                        .child(sk.name.clone()),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_size(px(11.))
+                                                        .text_color(theme::text_faint())
+                                                        .child(sk.description.clone()),
+                                                ),
+                                        )
+                                        .child(
+                                            widgets::ghost_button(
+                                                ("skills-repo-install", i),
+                                                "安装",
+                                            )
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.install_skill_repo_skill(&repo_url, &name, cx);
+                                            })),
+                                        )
+                                        .into_any_element()
+                                })),
+                        )
+                    })
+                    .child(
+                        div().flex().justify_end().child(
+                            widgets::ghost_button("skills-repo-close", "关闭").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.skills_repo_open = false;
+                                    cx.notify();
+                                }),
+                            ),
+                        ),
+                    ),
+            )
+            .into_any_element()
+    }
+
     /// 渲染「安装命令」对话框（手动安装/卸载 CLI 命令，便于复制）。
     fn render_install_cmds_dialog(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         if !self.install_cmds_open {
@@ -12930,6 +13359,12 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     })),
                             )
                             .child(
+                                widgets::ghost_button(("skills-repo", 0usize), "仓库")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_skills_repo(cx);
+                                    })),
+                            )
+                            .child(
                                 widgets::ghost_button(("skills-install", 0usize), "安装")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.skills.open_install(cx);
@@ -13331,6 +13766,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             })
             .child(if self.skills.install_open {
                 self.render_skill_install_dialog(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.skills_repo_open {
+                self.render_skills_repo_dialog(cx)
             } else {
                 div().into_any_element()
             })

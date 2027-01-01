@@ -190,6 +190,23 @@ impl CodexQuotaProtection {
     }
 }
 
+/// Skills 仓库条目（对齐 cc-switch `SkillRepo`）：owner/name/branch/enabled。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkillRepo {
+    pub owner: String,
+    pub name: String,
+    #[serde(default)]
+    pub branch: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+impl SkillRepo {
+    pub fn url(&self) -> String {
+        format!("https://github.com/{}/{}", self.owner, self.name)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -246,6 +263,10 @@ pub struct Settings {
     pub log_level: String,
     /// 自动更新提示中已选择「稍后」的版本（同版本不再弹）。
     pub dismissed_update_version: String,
+    /// Skills 仓库列表（发现/安装技能来源）。
+    pub skill_repos: Vec<SkillRepo>,
+    /// 私有仓库访问令牌（GitHub token；空 = 不认证）。
+    pub skill_repo_token: String,
 }
 
 impl Settings {
@@ -379,6 +400,8 @@ impl Default for Settings {
             log_enabled: true,
             log_level: "info".into(),
             dismissed_update_version: String::new(),
+            skill_repos: Vec::new(),
+            skill_repo_token: String::new(),
         }
     }
 }
@@ -1165,6 +1188,56 @@ impl Store {
     /// 记录自动更新提示中已选择「稍后」的版本。
     pub fn set_dismissed_update_version(&mut self, version: &str) -> Result<()> {
         self.config.settings.dismissed_update_version = version.to_string();
+        self.save()
+    }
+
+    /// 添加 Skills 仓库（按 owner/name 去重；branch 空 = 默认分支）。
+    pub fn add_skill_repo(&mut self, owner: &str, name: &str, branch: &str) -> Result<()> {
+        let owner = owner.trim();
+        let name = name.trim();
+        if owner.is_empty() || name.is_empty() {
+            return Err(anyhow::anyhow!("owner 与 name 不能为空"));
+        }
+        if self
+            .config
+            .settings
+            .skill_repos
+            .iter()
+            .any(|r| r.owner == owner && r.name == name)
+        {
+            return Ok(());
+        }
+        self.config.settings.skill_repos.push(SkillRepo {
+            owner: owner.to_string(),
+            name: name.to_string(),
+            branch: branch.trim().to_string(),
+            enabled: true,
+        });
+        self.save()
+    }
+
+    /// 删除 Skills 仓库。
+    pub fn remove_skill_repo(&mut self, owner: &str, name: &str) -> Result<()> {
+        self.config
+            .settings
+            .skill_repos
+            .retain(|r| !(r.owner == owner && r.name == name));
+        self.save()
+    }
+
+    /// 启用/停用 Skills 仓库（停用不参与发现）。
+    pub fn set_skill_repo_enabled(&mut self, owner: &str, name: &str, enabled: bool) -> Result<()> {
+        for r in self.config.settings.skill_repos.iter_mut() {
+            if r.owner == owner && r.name == name {
+                r.enabled = enabled;
+            }
+        }
+        self.save()
+    }
+
+    /// 设置私有仓库访问令牌。
+    pub fn set_skill_repo_token(&mut self, token: &str) -> Result<()> {
+        self.config.settings.skill_repo_token = token.trim().to_string();
         self.save()
     }
 

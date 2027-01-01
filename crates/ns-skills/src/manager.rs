@@ -167,6 +167,149 @@ pub fn install_from_github(
     Ok(installed)
 }
 
+/// 仓库中发现的可安装技能。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoSkill {
+    pub name: String,
+    pub description: String,
+    pub repo_url: String,
+}
+
+/// 克隆仓库（支持分支候选：配置分支 → main → master；token 用于私有仓库）。
+fn clone_repo(
+    repo_url: &str,
+    branch: &str,
+    token: &str,
+) -> Result<PathBuf, String> {
+    let url = if token.trim().is_empty() {
+        repo_url.to_string()
+    } else {
+        repo_url.replacen(
+            "https://github.com/",
+            &format!("https://x-access-token:{}@github.com/", token.trim()),
+            1,
+        )
+    };
+    let mut branches: Vec<String> = Vec::new();
+    let b = branch.trim();
+    if !b.is_empty() && b != "HEAD" {
+        branches.push(b.to_string());
+    }
+    branches.push("main".into());
+    branches.push("master".into());
+    let slug = repo_url
+        .trim_end_matches('/')
+        .rsplit('/')
+        .take(2)
+        .collect::<Vec<_>>()
+        .join("-");
+    let tmp = std::env::temp_dir().join(format!(
+        "ns-skills-repo-{slug}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    for br in &branches {
+        let _ = std::fs::remove_dir_all(&tmp);
+        let status = std::process::Command::new("git")
+            .args(["clone", "--depth", "1", "--branch", br])
+            .arg(&url)
+            .arg(&tmp)
+            .output()
+            .map_err(|e| format!("git 不可用: {e}"))?;
+        if status.status.success() {
+            return Ok(tmp);
+        }
+    }
+    Err(format!("git clone 失败（{repo_url}）"))
+}
+
+/// 列出仓库 `skills/*/SKILL.md` 中可安装的技能（name/description）。
+pub fn list_repo_skills(repo_url: &str, branch: &str, token: &str) -> Result<Vec<RepoSkill>, String> {
+    let tmp = clone_repo(repo_url, branch, token)?;
+    let mut out = Vec::new();
+    let skills_dir = tmp.join("skills");
+    if skills_dir.is_dir() {
+        if let Ok(rd) = std::fs::read_dir(&skills_dir) {
+            for entry in rd.flatten() {
+                let p = entry.path();
+                let md = p.join("SKILL.md");
+                if !p.is_dir() || !md.exists() {
+                    continue;
+                }
+                let Ok(text) = std::fs::read_to_string(&md) else {
+                    continue;
+                };
+                let (meta, _) = split_meta(&text);
+                let dir_name = p
+                    .file_name()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let name = meta
+                    .get("name")
+                    .filter(|s| !s.trim().is_empty())
+                    .cloned()
+                    .unwrap_or(dir_name);
+                out.push(RepoSkill {
+                    name,
+                    description: meta.get("description").cloned().unwrap_or_default(),
+                    repo_url: repo_url.to_string(),
+                });
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+    out.sort_by(|a, b| a.name.cmp(&b.name));
+    out.dedup_by(|a, b| a.name == b.name);
+    Ok(out)
+}
+
+/// 从仓库安装指定技能（`<repo>/skills/<name>`，分支候选与 token 支持）。
+pub fn install_from_repo(
+    repo_url: &str,
+    name: &str,
+    branch: &str,
+    token: &str,
+    paths: &SkillPaths,
+    targets: &[Tool],
+) -> Result<String, String> {
+    let tmp = clone_repo(repo_url, branch, token)?;
+    let skills_dir = tmp.join("skills");
+    let src = if name.is_empty() {
+        find_skill_dir(&skills_dir).unwrap_or_else(|| tmp.clone())
+    } else {
+        let candidate = skills_dir.join(name);
+        if candidate.join("SKILL.md").exists() {
+            candidate
+        } else {
+            // 按 SKILL.md 的 name 字段匹配目录。
+            let mut found = None;
+            if let Ok(rd) = std::fs::read_dir(&skills_dir) {
+                for entry in rd.flatten() {
+                    let p = entry.path();
+                    let md = p.join("SKILL.md");
+                    if !md.exists() {
+                        continue;
+                    }
+                    if let Ok(text) = std::fs::read_to_string(&md) {
+                        let (meta, _) = split_meta(&text);
+                        if meta.get("name").map(|s| s.as_str()) == Some(name) {
+                            found = Some(p);
+                            break;
+                        }
+                    }
+                }
+            }
+            found.ok_or_else(|| format!("仓库中未找到技能 {name}"))?
+        }
+    };
+    let installed = install_from_dir(&src, paths, targets, Some(repo_url))?;
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(installed)
+}
+
 /// 在 `<dir>/skills/` 下查找第一个含 `SKILL.md` 的子目录（或目录本身）。
 fn find_skill_dir(dir: &Path) -> Option<PathBuf> {
     if dir.join("SKILL.md").exists() {
@@ -398,6 +541,57 @@ mod tests {
             .current_dir(&repo)
             .status();
         assert!(check_for_updates(&skills).unwrap().contains(&"demo".to_string()));
+        let _ = std::fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn list_repo_skills_and_install_from_repo() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let repo = std::env::temp_dir().join(format!("ns-skill-repo-list-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&repo);
+        std::fs::create_dir_all(repo.join("skills/alpha")).unwrap();
+        std::fs::create_dir_all(repo.join("skills/beta")).unwrap();
+        std::fs::write(
+            repo.join("skills/alpha/SKILL.md"),
+            "---\nname: alpha\ndescription: first skill\n---\n# alpha\n",
+        )
+        .unwrap();
+        std::fs::write(
+            repo.join("skills/beta/SKILL.md"),
+            "---\nname: beta\ndescription: second skill\n---\n# beta\n",
+        )
+        .unwrap();
+        if std::process::Command::new("git")
+            .args(["init", "-q"])
+            .arg(&repo)
+            .status()
+            .map(|s| !s.success())
+            .unwrap_or(true)
+        {
+            return; // git 不可用跳过
+        }
+        let _ = std::process::Command::new("git")
+            .args(["add", "."])
+            .current_dir(&repo)
+            .status();
+        let _ = std::process::Command::new("git")
+            .args(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"])
+            .current_dir(&repo)
+            .status();
+        let url = format!("file://{}", repo.display());
+        let found = list_repo_skills(&url, "", "").unwrap();
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[0].name, "alpha");
+        assert_eq!(found[0].description, "first skill");
+        assert_eq!(found[1].name, "beta");
+        // 安装指定技能（按 meta name 匹配目录）。
+        let paths = temp_paths();
+        let name = install_from_repo(&url, "beta", "", "", &paths, &[Tool::Claude]).unwrap();
+        assert_eq!(name, "beta");
+        let skills = read_tool(Tool::Claude, &paths).unwrap();
+        assert!(skills.iter().any(|s| s.name == "beta" && s.repo_url.as_deref() == Some(url.as_str())));
+        // 不存在的技能报错。
+        assert!(install_from_repo(&url, "nope", "", "", &paths, &[Tool::Claude]).is_err());
         let _ = std::fs::remove_dir_all(&repo);
     }
 }

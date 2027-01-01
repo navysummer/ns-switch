@@ -825,3 +825,9 @@
   - `toolconfig::files()` 的 OpenClaw 文件由 2 个（`~/.openclaw/AGENTS.md`、`SOUL.md`，路径错误）改为 `~/.openclaw/workspace/` 下完整 9 个白名单文件：AGENTS.md / SOUL.md / USER.md / IDENTITY.md / TOOLS.md / MEMORY.md / HEARTBEAT.md / BOOTSTRAP.md / BOOT.md（id：`openclaw-agents`/`-soul`/`-user`/`-identity`/`-tools`/`-memory`/`-heartbeat`/`-bootstrap`/`-boot`），加 openclaw-config 与 hermes-memory/user 共 12 项。
   - 单测 `files_list_includes_both_tools` 扩展断言 9 个工作区文件存在且路径位于 `.openclaw/workspace`。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **357 通过/0 失败**。
+
+- 2026-12-31（续96）：**Skills 仓库管理**（对比 cc-switch `skills/RepoManagerPanel.tsx` + `commands/skill.rs` 仓库发现）。
+  - `ns-store`：`SkillRepo { owner, name, branch, enabled }`（`url()` 生成 GitHub URL）+ `Settings.skill_repos`/`skill_repo_token` + `Store::add_skill_repo`（去重）/`remove_skill_repo`/`set_skill_repo_enabled`/`set_skill_repo_token`。
+  - `ns-skills::manager`：`RepoSkill { name, description, repo_url }`、`clone_repo`（分支候选：配置分支 → main → master；token 注入 `https://x-access-token:<token>@github.com/...`）、`list_repo_skills`（扫描 `skills/*/SKILL.md` 解析 name/description 排序去重）、`install_from_repo`（按目录名或 SKILL.md name 匹配技能安装并记录 `repo_url`）；单测 `list_repo_skills_and_install_from_repo`（本地 git 仓库：发现 2 技能、安装 beta、未知技能报错）。
+  - Skills 页头新增「仓库」按钮；`render_skills_repo_dialog` 对话框（宽 640）：添加仓库（owner/name/branch + 添加）、仓库列表（启用/停用、删除）、私有仓库 Token 输入 + 保存令牌（已保存 pill）、「发现技能」（遍历启用仓库，显示识别数/失败原因）、发现结果列表（名称/描述 + 安装按钮，安装到 Claude/Codex/Gemini 并刷新列表）；Esc 关闭。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **358 通过/0 失败**。
