@@ -770,3 +770,9 @@
 
 - 2026-12-31（续86）：**工具页「安装命令」对话框**（对比 cc-switch `apps/InstallCommandsDialog.tsx`）。
   - 工具管理页头新增「安装命令」按钮，打开 `render_install_cmds_dialog`（宽 620）：列出 Claude Code / Codex / Gemini / Grok / Copilot 五工具，每项显示安装命令（`ns_tools::Tool::install_command`）与卸载命令（`uninstall_command`），各带「复制」/「复制卸载」按钮（写剪贴板 + 状态栏反馈「已复制…」）；Esc/关闭按钮关闭。
+
+- 2026-12-31（续87）：**自定义图标库**（对比 cc-switch `IconPicker.tsx`/`CustomIconNameDialog.tsx`「我的图标」）。
+  - 新增 `crates/ns-switch/src/custom_icons.rs`：`custom_icon_dir()`（`~/.ns-switch/custom-icons/`，跟随 `NS_SWITCH_HOME`）、`sanitize_id`（字母/数字/`-`/`_`/中文，空格→`-`，限长 64）、`is_valid_id`（防路径穿越）、`list_custom_icons`、`read_svg`、`import_svg(source_path, name)`（校验 `<svg`、原子写入、名称留空取文件名）、`remove_custom_icon`；2 单测（id 清洗/校验、导入/列出/读取/删除往返 + 非 SVG 拒绝）。
+  - `assets.rs`：`icon_svg_path` 返回 `Option<String>`，支持 `custom:<id>` → `icons/custom/<id>.svg`；`Assets::load` 对自定义前缀从自定义图标目录读取字节；`main.rs` 注册 `mod custom_icons;`。
+  - 供应商对话框 `DialogInputs` 新增 `custom_icon_path`/`custom_icon_name` 输入框；`icon_picker` 增加「我的图标」区（自定义图标 SVG 预览可点选、`×` 删除）与导入行（路径 + 名称 + 「导入 SVG」按钮，导入成功后自动回填 `custom:<id>`）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **346 通过/0 失败**。

@@ -26,6 +26,7 @@ mod proxy_env;
 mod terminal;
 mod envcheck;
 mod plugins;
+mod custom_icons;
 mod assets;
 
 use gpui::{App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, px, size};

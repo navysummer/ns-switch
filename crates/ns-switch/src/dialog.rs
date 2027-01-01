@@ -168,6 +168,9 @@ pub struct DialogInputs {
     pub usage_script: gpui::Entity<crate::text_field::TextField>,
     pub icon: gpui::Entity<crate::text_field::TextField>,
     pub icon_color: gpui::Entity<crate::text_field::TextField>,
+    /// 自定义图标导入：SVG 路径与名称。
+    pub custom_icon_path: gpui::Entity<crate::text_field::TextField>,
+    pub custom_icon_name: gpui::Entity<crate::text_field::TextField>,
 }
 
 impl DialogInputs {
@@ -183,6 +186,8 @@ impl DialogInputs {
             usage_script: cx.new(|cx| crate::text_field::TextField::new("/path/to/usage.js", cx)),
             icon: cx.new(|cx| crate::text_field::TextField::new("图标 id（如 openai）", cx)),
             icon_color: cx.new(|cx| crate::text_field::TextField::new("#RRGGBB（空=主题色）", cx)),
+            custom_icon_path: cx.new(|cx| crate::text_field::TextField::new("SVG 文件路径（~/icon.svg）", cx)),
+            custom_icon_name: cx.new(|cx| crate::text_field::TextField::new("图标名称（留空取文件名）", cx)),
         }
     }
 }
@@ -376,6 +381,7 @@ fn preset_row(preset: &'static Preset, cx: &mut Context<crate::app::SwitchApp>) 
 /// 图标选择器：品牌字形网格（点选写入图标 id）。
 fn icon_picker(
     icon: &gpui::Entity<crate::text_field::TextField>,
+    inputs: &DialogInputs,
     cx: &mut Context<crate::app::SwitchApp>,
 ) -> Div {
     let current = icon.read(cx).text();
@@ -434,7 +440,162 @@ fn icon_picker(
                     },
                 )),
         )
+        .child(
+            div()
+                .text_size(px(10.5))
+                .text_color(theme::text_faint())
+                .child("我的图标"),
+        )
+        .child({
+            let custom = crate::custom_icons::list_custom_icons();
+            if custom.is_empty() {
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme::text_faint())
+                    .child("尚无自定义图标，可在下方导入 SVG").into_any_element()
+            } else {
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(5.))
+                    .children(custom.into_iter().enumerate().map(|(i, c)| {
+                        let icon_id = format!("custom:{}", c.id);
+                        let selected = current == icon_id;
+                        let id_for_click = icon_id.clone();
+                        let id_for_del = c.id.clone();
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .id(("dlg-custom-icon", i))
+                                    .size(px(28.))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .bg(if selected {
+                                        theme::accent().opacity(0.28)
+                                    } else {
+                                        theme::panel_a(0.4)
+                                    })
+                                    .border_1()
+                                    .border_color(if selected {
+                                        theme::accent()
+                                    } else {
+                                        theme::stroke_a(0.15)
+                                    })
+                                    .text_color(if selected {
+                                        theme::accent()
+                                    } else {
+                                        theme::text_dim()
+                                    })
+                                    .child(
+                                        match crate::assets::icon_svg_path(&icon_id) {
+                                            Some(path) => gpui::svg()
+                                                .path(path)
+                                                .size(px(14.))
+                                                .text_color(theme::text_dim())
+                                                .into_any_element(),
+                                            None => div()
+                                                .text_size(px(12.))
+                                                .child("?")
+                                                .into_any_element(),
+                                        },
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.dialog_inputs
+                                            .icon
+                                            .update(cx, |f, _| f.set_text(&id_for_click));
+                                        this.status = format!("图标：{}", id_for_click);
+                                        this.status_tone = StatusTone::Neutral;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .id(("dlg-custom-icon-del", i))
+                                    .size(px(16.))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .text_size(px(10.))
+                                    .text_color(theme::text_faint())
+                                    .child("×")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let _ = crate::custom_icons::remove_custom_icon(&id_for_del);
+                                        this.status = format!("已删除自定义图标：{}", id_for_del);
+                                        this.status_tone = StatusTone::Neutral;
+                                        cx.notify();
+                                    })),
+                            )
+                            .into_any_element()
+                    }))
+                    .into_any_element()
+            }
+        })
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(inputs.custom_icon_path.clone()),
+                )
+                .child(
+                    div()
+                        .w(px(150.))
+                        .child(inputs.custom_icon_name.clone()),
+                )
+                .child(
+                    widgets::ghost_button("dlg-custom-icon-import", "导入 SVG").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            let path = this
+                                .dialog_inputs
+                                .custom_icon_path
+                                .read(cx)
+                                .text()
+                                .to_string();
+                            let name = this
+                                .dialog_inputs
+                                .custom_icon_name
+                                .read(cx)
+                                .text()
+                                .to_string();
+                            match crate::custom_icons::import_svg(&path, &name) {
+                                Ok(id) => {
+                                    let icon_id = format!("custom:{id}");
+                                    this.dialog_inputs
+                                        .icon
+                                        .update(cx, |f, _| f.set_text(&icon_id));
+                                    this.status = format!("已导入自定义图标：{icon_id}");
+                                    this.status_tone = StatusTone::Success;
+                                    this.dialog_inputs
+                                        .custom_icon_path
+                                        .update(cx, |f, _| f.set_text(""));
+                                    this.dialog_inputs
+                                        .custom_icon_name
+                                        .update(cx, |f, _| f.set_text(""));
+                                }
+                                Err(e) => {
+                                    this.status = format!("导入图标失败：{e}");
+                                    this.status_tone = StatusTone::Error;
+                                }
+                            }
+                            cx.notify();
+                        }),
+                    ),
+                ),
+        )
 }
+
 
 /// 颜色选择器：预设色板（点选写入十六进制颜色）。
 fn color_picker(
@@ -621,7 +782,7 @@ fn form_and_preview(
                         ),
                 )
                 .child(field_input("图标", &inputs.icon, cx))
-                .child(icon_picker(&inputs.icon, cx))
+                .child(icon_picker(&inputs.icon, inputs, cx))
                 .child(field_input("图标颜色", &inputs.icon_color, cx))
                 .child(color_picker(&inputs.icon_color, cx)),
                 )

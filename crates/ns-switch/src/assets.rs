@@ -34,6 +34,13 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(id) = path
+            .strip_prefix("icons/custom/")
+            .and_then(|p| p.strip_suffix(".svg"))
+        {
+            // 自定义图标：从 `~/.ns-switch/custom-icons/` 读取（带 id 合法性校验）。
+            return Ok(crate::custom_icons::read_svg(id).map(Cow::Owned));
+        }
         Ok(ICON_ASSETS
             .iter()
             .find(|(p, _)| *p == path)
@@ -50,15 +57,22 @@ impl AssetSource for Assets {
 }
 
 /// 图标 id → SVG 资源路径（未知返回 None，调用方回退字形）。
-pub fn icon_svg_path(icon_id: &str) -> Option<&'static str> {
+pub fn icon_svg_path(icon_id: &str) -> Option<String> {
     let id = icon_id.trim();
     if id.is_empty() {
         return None;
     }
+    if let Some(custom) = id.strip_prefix("custom:") {
+        let custom = custom.trim();
+        if !crate::custom_icons::is_valid_id(custom) {
+            return None;
+        }
+        return Some(format!("icons/custom/{custom}.svg"));
+    }
     ICON_ASSETS
         .iter()
         .find(|(p, _)| p.strip_prefix("icons/") == Some(&format!("{id}.svg")))
-        .map(|(p, _)| *p)
+        .map(|(p, _)| (*p).to_string())
 }
 
 #[cfg(test)]
@@ -69,7 +83,7 @@ mod tests {
     fn icon_assets_cover_all_brand_icons() {
         for (id, _, _) in ns_presets::ICONS {
             let path = icon_svg_path(id).unwrap_or_else(|| panic!("缺少图标资源: {id}"));
-            let bytes = Assets.load(path).unwrap().expect("asset 可加载");
+            let bytes = Assets.load(&path).unwrap().expect("asset 可加载");
             let text = String::from_utf8_lossy(&bytes);
             assert!(text.contains("<svg"), "{id} 不是 SVG");
             assert!(text.contains("viewBox=\"0 0 24 24\""), "{id} viewBox 不符");
