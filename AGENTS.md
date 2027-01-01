@@ -814,3 +814,9 @@
   - `ns-store`：`Settings.dismissed_update_version`（记录「稍后」的版本）+ `Store::set_dismissed_update_version`。
   - `SwitchApp` 新增 `update_prompt_version`；后台定期检查更新发现新版本且未被「稍后」时写入；`render_update_prompt` 右下角提示卡片（`right 20 / bottom 44 / w 320`）：版本标题、本地路由使用中警告（列出运行中的路由工具，安装会中断请求）、安装状态文案、「稍后」（持久化版本并关闭）、「下载并安装」（复用 `update::download_and_install`，安装中防重复点击）；欢迎页/更新说明显示时不弹出；根渲染接入。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **356 通过/0 失败**。
+
+- 2026-12-31（续94）：**Hermes 记忆面板增强**（对比 cc-switch `hermes/HermesMemoryPanel.tsx` + `hermes_config.rs`）。
+  - **修复路径**：`toolconfig` 的 Hermes 记忆文件由 `~/.hermes/memory/{MEMORY,USER}.md` 改为 `~/.hermes/memories/{MEMORY,USER}.md`（与 Hermes 实际约定一致）。
+  - `toolconfig` 新增 `HermesMemoryKind`（`file_id`/`config_key`：`memory_enabled`/`user_profile_enabled`）、`HermesMemoryLimits`（默认 2200/1375/true/true）、`parse_hermes_memory_limits`（解析 `config.yaml` 的 `memory` 段，缺省/非法回退默认）、`hermes_memory_limits()`、`set_hermes_memory_enabled(kind, enabled)`（保留 `memory` 段其余字段与 config.yaml 其他内容，原子写）；单测 `parses_hermes_memory_limits_and_defaults`。
+  - 工具配置页新增「Hermes 记忆」分区：两份记忆行显示字符数/预算（超出预算朱色提示「Hermes 加载时会截断」）、启用/停用切换、编辑按钮（复用文件编辑器）；`ns-switch` 新增 `serde_yaml = "0.9"` 依赖。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **357 通过/0 失败**。

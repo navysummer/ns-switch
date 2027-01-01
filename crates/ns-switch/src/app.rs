@@ -6606,6 +6606,108 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     })),
             )
             .child({
+                // Hermes 记忆区（MEMORY.md / USER.md：字符预算 + 启用开关 + 编辑）。
+                let limits = crate::toolconfig::hermes_memory_limits();
+                let rows: [(&str, &str, crate::toolconfig::HermesMemoryKind, usize, bool); 2] = [
+                    (
+                        "Hermes 记忆（MEMORY.md）",
+                        "持久记忆，Hermes 下次启动或新建会话时生效",
+                        crate::toolconfig::HermesMemoryKind::Memory,
+                        limits.memory,
+                        limits.memory_enabled,
+                    ),
+                    (
+                        "Hermes 用户记忆（USER.md）",
+                        "用户画像，Hermes 下次启动或新建会话时生效",
+                        crate::toolconfig::HermesMemoryKind::User,
+                        limits.user,
+                        limits.user_enabled,
+                    ),
+                ];
+                div()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(widgets::section_label("Hermes 记忆"))
+                    .children(rows.into_iter().enumerate().map(|(i, (label, desc, kind, limit, enabled))| {
+                        let id = kind.file_id();
+                        let content = crate::toolconfig::read_file(id).ok().flatten().unwrap_or_default();
+                        let chars = content.chars().count();
+                        let over = chars > limit;
+                        div()
+                            .id(("hermes-mem-row", i))
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .p(px(10.))
+                            .rounded(px(8.))
+                            .bg(theme::panel_a(0.5))
+                            .border_1()
+                            .border_color(theme::stroke_a(0.1))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(theme::text())
+                                            .child(label),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(theme::text_faint())
+                                            .child(desc),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(10.5))
+                                            .text_color(rgb(if over { theme::DANGER } else { theme::TEXT_FAINT }))
+                                            .child(if over {
+                                                format!("{chars} / {limit} 字符 · 超出预算，Hermes 加载时会截断")
+                                            } else {
+                                                format!("{chars} / {limit} 字符")
+                                            }),
+                                    ),
+                            )
+                            .child(
+                                widgets::ghost_button(
+                                    ("hermes-mem-toggle", i),
+                                    if enabled { "已启用" } else { "已停用" },
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    match crate::toolconfig::set_hermes_memory_enabled(kind, !enabled) {
+                                        Ok(()) => {
+                                            this.status = format!(
+                                                "Hermes {}记忆已{}",
+                                                if kind == crate::toolconfig::HermesMemoryKind::User { "用户" } else { "" },
+                                                if enabled { "停用" } else { "启用" }
+                                            );
+                                            this.status_tone = StatusTone::Success;
+                                        }
+                                        Err(e) => {
+                                            this.status = format!("保存失败: {e}");
+                                            this.status_tone = StatusTone::Error;
+                                        }
+                                    }
+                                    cx.notify();
+                                })),
+                            )
+                            .child(
+                                widgets::ghost_button(
+                                    ("hermes-mem-edit", i),
+                                    "编辑",
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.open_toolconfig(id, cx);
+                                })),
+                            )
+                            .into_any_element()
+                    }))
+            })
+            .child({
                 // OpenClaw 每日记忆区。
                 let today = crate::toolconfig::today_daily_memory_filename();
                 let today_exists = crate::toolconfig::daily_memory_dir()

@@ -48,13 +48,13 @@ pub fn files() -> Vec<ConfigFile> {
             id: "hermes-memory",
             label: "Hermes 记忆",
             hint: "MEMORY.md · 持久记忆（Hermes）",
-            path: h.join(".hermes").join("memory").join("MEMORY.md"),
+            path: h.join(".hermes").join("memories").join("MEMORY.md"),
         },
         ConfigFile {
             id: "hermes-user",
             label: "Hermes 用户记忆",
             hint: "USER.md · 用户记忆（Hermes）",
-            path: h.join(".hermes").join("memory").join("USER.md"),
+            path: h.join(".hermes").join("memories").join("USER.md"),
         },
     ]
 }
@@ -394,6 +394,122 @@ pub fn openclaw_agents_defaults_exists() -> bool {
         .is_some()
 }
 
+/// Hermes 记忆类别（MEMORY.md / USER.md）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HermesMemoryKind {
+    Memory,
+    User,
+}
+
+impl HermesMemoryKind {
+    pub fn file_id(self) -> &'static str {
+        match self {
+            Self::Memory => "hermes-memory",
+            Self::User => "hermes-user",
+        }
+    }
+    pub fn config_key(self) -> &'static str {
+        match self {
+            Self::Memory => "memory_enabled",
+            Self::User => "user_profile_enabled",
+        }
+    }
+}
+
+/// Hermes 记忆预算与启用开关（读 `~/.hermes/config.yaml` 的 `memory` 段；缺省对齐 Hermes 默认值）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct HermesMemoryLimits {
+    pub memory: usize,
+    pub user: usize,
+    pub memory_enabled: bool,
+    pub user_enabled: bool,
+}
+
+impl Default for HermesMemoryLimits {
+    fn default() -> Self {
+        Self {
+            memory: 2200,
+            user: 1375,
+            memory_enabled: true,
+            user_enabled: true,
+        }
+    }
+}
+
+fn hermes_config_path() -> Option<std::path::PathBuf> {
+    Some(home()?.join(".hermes").join("config.yaml"))
+}
+
+/// 读取 Hermes 记忆预算与启用开关。
+pub fn hermes_memory_limits() -> HermesMemoryLimits {
+    let Some(p) = hermes_config_path() else {
+        return HermesMemoryLimits::default();
+    };
+    let Ok(text) = std::fs::read_to_string(&p) else {
+        return HermesMemoryLimits::default();
+    };
+    parse_hermes_memory_limits(&text)
+}
+
+/// 从 config.yaml 文本解析记忆预算与启用开关（缺省/非法回退默认值）。
+pub fn parse_hermes_memory_limits(text: &str) -> HermesMemoryLimits {
+    let mut out = HermesMemoryLimits::default();
+    let Ok(doc) = serde_yaml::from_str::<serde_yaml::Value>(text) else {
+        return out;
+    };
+    let Some(mem) = doc.get("memory") else {
+        return out;
+    };
+    if let Some(v) = mem.get("memory_char_limit").and_then(|v| v.as_u64()) {
+        out.memory = v as usize;
+    }
+    if let Some(v) = mem.get("user_char_limit").and_then(|v| v.as_u64()) {
+        out.user = v as usize;
+    }
+    if let Some(v) = mem.get("memory_enabled").and_then(|v| v.as_bool()) {
+        out.memory_enabled = v;
+    }
+    if let Some(v) = mem.get("user_profile_enabled").and_then(|v| v.as_bool()) {
+        out.user_enabled = v;
+    }
+    out
+}
+
+/// 切换 Hermes 某份记忆的启用开关（保留 `memory` 段其余字段与 config.yaml 其他内容）。
+pub fn set_hermes_memory_enabled(kind: HermesMemoryKind, enabled: bool) -> Result<(), String> {
+    let p = hermes_config_path().ok_or("无法定位 HOME")?;
+    let mut doc: serde_yaml::Value = if p.exists() {
+        let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
+        serde_yaml::from_str(&text).unwrap_or(serde_yaml::Value::Mapping(Default::default()))
+    } else {
+        serde_yaml::Value::Mapping(Default::default())
+    };
+    let root = doc
+        .as_mapping_mut()
+        .ok_or("config.yaml 根必须是映射")?;
+    let memory_key = serde_yaml::Value::String("memory".into());
+    let mut mem = root
+        .get(&memory_key)
+        .and_then(|v| v.as_mapping().cloned())
+        .unwrap_or_default();
+    mem.insert(
+        serde_yaml::Value::String(kind.config_key().into()),
+        serde_yaml::Value::Bool(enabled),
+    );
+    root.insert(memory_key, serde_yaml::Value::Mapping(mem));
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let tmp = p.with_extension("yaml.tmp");
+    std::fs::write(
+        &tmp,
+        serde_yaml::to_string(&doc).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &p).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// OpenClaw `agents.defaults` 编辑输入实体（真实可编辑文本域）。
 #[derive(Default)]
 pub struct OpenClawDefaultsInputs {
@@ -512,6 +628,21 @@ mod tests {
         let back: OpenClawAgentsDefaults = serde_json::from_value(v).unwrap();
         assert_eq!(back.model.as_ref().unwrap().primary, "x");
         assert_eq!(back.timeout_seconds, Some(60));
+    }
+
+    #[test]
+    fn parses_hermes_memory_limits_and_defaults() {
+        let d = parse_hermes_memory_limits("");
+        assert_eq!(d, HermesMemoryLimits::default());
+        assert_eq!((d.memory, d.user), (2200, 1375));
+        assert!(d.memory_enabled && d.user_enabled);
+        let yaml = "memory:\n  memory_char_limit: 3000\n  user_char_limit: 1500\n  memory_enabled: false\n  user_profile_enabled: true\nother: 1\n";
+        let l = parse_hermes_memory_limits(yaml);
+        assert_eq!(l.memory, 3000);
+        assert_eq!(l.user, 1500);
+        assert!(!l.memory_enabled && l.user_enabled);
+        // 非法 YAML 回退默认。
+        assert_eq!(parse_hermes_memory_limits(":::not yaml").memory, 2200);
     }
 
     #[test]
