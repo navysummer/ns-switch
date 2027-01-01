@@ -8642,9 +8642,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     /// 路由分区：监听地址/端口汇总 + 每工具故障转移设置。
-    fn render_settings_routing(&self, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_settings_routing(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let routable = [Tool::Claude, Tool::Codex, Tool::Gemini, Tool::GrokBuild];
         let config = self.store.read().expect("store lock").config().clone();
+        let optimizer = config.settings.optimizer.clone();
         div()
             .flex_col()
             .gap(px(8.))
@@ -8707,6 +8708,80 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         },
                     ))
             }))
+            .child({
+                let rows: [(&str, &str, bool, usize); 3] = [
+                    ("优化器总开关", "按模型优化 Thinking 参数并自动注入 Cache 断点", optimizer.enabled, 0),
+                    ("Thinking 优化", "haiku 跳过 / adaptive 模型 / legacy 注入 budget_tokens", optimizer.thinking_optimizer, 1),
+                    ("Cache 断点注入", "tools/system/消息注入 cache_control（上限 4）", optimizer.cache_injection, 2),
+                ];
+                div()
+                    .flex_col()
+                    .gap(px(8.))
+                    .pt(px(8.))
+                    .child(widgets::section_label("请求优化器（Anthropic 上游）"))
+                    .children(rows.into_iter().map(|(title, desc, on, idx)| {
+                        div()
+                            .id(("settings-optimizer-row", idx))
+                            .flex()
+                            .items_center()
+                            .gap(px(16.))
+                            .px(px(16.))
+                            .py(px(12.))
+                            .min_h(px(28.))
+                            .rounded(px(10.))
+                            .bg(theme::surface())
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(theme::text())
+                                            .child(title),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(theme::text_faint())
+                                            .child(desc),
+                                    ),
+                            )
+                            .child(
+                                widgets::ghost_button(
+                                    ("settings-optimizer-toggle", idx),
+                                    if on { "开启" } else { "关闭" },
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let r = {
+                                        let mut s = this.store.write().expect("store lock");
+                                        let mut cfg = s.optimizer().clone();
+                                        match idx {
+                                            0 => cfg.enabled = !cfg.enabled,
+                                            1 => cfg.thinking_optimizer = !cfg.thinking_optimizer,
+                                            _ => cfg.cache_injection = !cfg.cache_injection,
+                                        }
+                                        s.set_optimizer(cfg)
+                                    };
+                                    match r {
+                                        Ok(()) => {
+                                            this.status = "优化器配置已保存（已运行的路由代理需重启后生效）".into();
+                                            this.status_tone = StatusTone::Success;
+                                        }
+                                        Err(e) => {
+                                            this.status = format!("保存失败: {e}");
+                                            this.status_tone = StatusTone::Error;
+                                        }
+                                    }
+                                    cx.notify();
+                                })),
+                            )
+                    }))
+            })
     }
 
     /// 网络分区：连接状态概览 + 全局代理占位。
@@ -13733,7 +13808,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             cx.notify();
             return;
         }
-        let (listen_addr, failover_enabled, breaker_threshold, breaker_cooldown, rectify_enabled, rectify_thinking, rectify_image, privacy) = {
+        let (listen_addr, failover_enabled, breaker_threshold, breaker_cooldown, rectify_enabled, rectify_thinking, rectify_image, privacy, optimizer) = {
             let s = self.store.read().expect("store lock");
             let rc = s.config().settings.routing_for(tool);
             (
@@ -13745,6 +13820,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 rc.rectify_thinking,
                 rc.rectify_image,
                 s.privacy_filter().clone(),
+                s.optimizer().clone(),
             )
         };
         let tool = tool;
@@ -13763,6 +13839,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     rectify_thinking,
                     rectify_image,
                     Some(privacy),
+                    Some(optimizer),
                 )
                 .await
             {

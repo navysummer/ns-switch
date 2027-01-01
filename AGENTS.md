@@ -776,3 +776,10 @@
   - `assets.rs`：`icon_svg_path` 返回 `Option<String>`，支持 `custom:<id>` → `icons/custom/<id>.svg`；`Assets::load` 对自定义前缀从自定义图标目录读取字节；`main.rs` 注册 `mod custom_icons;`。
   - 供应商对话框 `DialogInputs` 新增 `custom_icon_path`/`custom_icon_name` 输入框；`icon_picker` 增加「我的图标」区（自定义图标 SVG 预览可点选、`×` 删除）与导入行（路径 + 名称 + 「导入 SVG」按钮，导入成功后自动回填 `custom:<id>`）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **346 通过/0 失败**。
+
+- 2026-12-31（续88）：**请求优化器（Thinking 优化 + Cache 断点注入）**（对比 cc-switch `RectifierConfigPanel.tsx` / `thinking_optimizer.rs` / `cache_injector.rs`）。
+  - `ns-store`：新增 `OptimizerConfig { enabled(默认 false), thinking_optimizer(默认 true), cache_injection(默认 true) }` + `Settings.optimizer`（`#[serde(default)]` 向后兼容）+ `Store::set_optimizer`/`optimizer()`；单测 `optimizer_config_defaults_and_roundtrip`。
+  - `ns-proxy`：新增 `optimizer.rs` —— `apply(body, cfg)`（总开关）、`optimize_thinking`（haiku 跳过 / adaptive 模型注入 `thinking: adaptive` + `output_config.effort=max` + `context-1m-2025-08-07` / legacy 注入 enabled + `budget_tokens = max_tokens-1` + `interleaved-thinking-2025-05-14`）、`inject_cache`（保留已有断点、总数上限 4、tools 末尾 / system 末尾（字符串转数组）/ 最新可缓存消息（跳过 thinking 块）/ 较早 user 锚点）；`ProxyConfig.optimizer` + `with_optimizer`，`handle` 在 Anthropic 入站整流前应用；3 单测（关闭 no-op、thinking 三分支与 budget 提升、cache 上限 4 与幂等）。
+  - `routing::ensure_running_with` 新增 `optimizer` 参数并 `.with_optimizer`；`app.rs` 启动代理时从 `store.optimizer()` 传入。
+  - 设置 → 路由分区新增「请求优化器（Anthropic 上游）」卡片：优化器总开关 / Thinking 优化 / Cache 断点注入 三行开关（保存到 settings，提示已运行代理需重启生效）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **350 通过/0 失败**。

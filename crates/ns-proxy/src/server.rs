@@ -85,6 +85,8 @@ pub struct ProxyConfig {
     pub failover_enabled: bool,
     /// 隐私过滤器配置（None = 不过滤；对齐 cc-switch `PrivacyFilterConfig`）。
     pub privacy: Option<Arc<ns_store::PrivacyFilterConfig>>,
+    /// 请求优化器配置（Thinking 优化 / Cache 注入）。
+    pub optimizer: Option<Arc<ns_store::OptimizerConfig>>,
 }
 impl ProxyConfig {
     pub fn new(upstream: Upstream) -> Self {
@@ -104,12 +106,19 @@ impl ProxyConfig {
             model_routes: None,
             failover_enabled: true,
             privacy: None,
+            optimizer: None,
         }
     }
 
     /// 设置隐私过滤器（链式）。
     pub fn with_privacy(mut self, cfg: ns_store::PrivacyFilterConfig) -> Self {
         self.privacy = Some(Arc::new(cfg));
+        self
+    }
+
+    /// 配置请求优化器。
+    pub fn with_optimizer(mut self, cfg: ns_store::OptimizerConfig) -> Self {
+        self.optimizer = Some(Arc::new(cfg));
         self
     }
 
@@ -305,14 +314,19 @@ pub async fn handle(
         let upstream = config.upstreams[i].clone();
         // 上行：Anthropic 入站按上游格式转换；否则原样（已脱敏则用改写后的 JSON）。
         let outbound = if inbound_anthropic {
-            let parsed = parsed_body.clone().unwrap_or(Value::Null);
+            let mut parsed = parsed_body.clone().unwrap_or(Value::Null);
+            if let Some(opt) = &config.optimizer {
+                crate::optimizer::apply(&mut parsed, opt);
+            }
             let rectified = crate::rectify::rectify_anthropic(
                 &parsed,
                 config.supports_thinking,
                 config.image_mode,
             );
             convert_inbound(&rectified, &upstream.api_format, &body)
-        } else if parsed_body.is_some() && config.privacy.is_some() {
+        } else if parsed_body.is_some()
+            && (config.privacy.is_some() || config.optimizer.is_some())
+        {
             serde_json::to_vec(parsed_body.as_ref().unwrap()).unwrap_or_else(|_| body.clone())
         } else {
             body.clone()

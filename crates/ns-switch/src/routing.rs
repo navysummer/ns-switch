@@ -65,6 +65,7 @@ impl RoutingRuntime {
         rectify_thinking: bool,
         rectify_image: u32,
         privacy: Option<ns_store::PrivacyFilterConfig>,
+        optimizer: Option<ns_store::OptimizerConfig>,
     ) -> anyhow::Result<u16> {
         if let Some(p) = self.proxies.get_mut(&tool) {
             return Ok(p.port);
@@ -95,6 +96,10 @@ impl RoutingRuntime {
         let config = config.with_rectify(rect_supports, rect_image);
         let config = match privacy {
             Some(cfg) => config.with_privacy(cfg),
+            None => config,
+        };
+        let config = match optimizer {
+            Some(cfg) => config.with_optimizer(cfg),
             None => config,
         };
         let breakers = config.breakers.clone();
@@ -294,7 +299,7 @@ mod tests {
         let mut rt = RoutingRuntime::new();
         let upstream = Upstream::new("http://127.0.0.1:9", "sk"); // 无需可达，仅生命周期。
         let port = rt
-            .ensure_running_with(Tool::Claude, vec![upstream], None, "127.0.0.1", true, 3, 30, true, false, 0, None)
+            .ensure_running_with(Tool::Claude, vec![upstream], None, "127.0.0.1", true, 3, 30, true, false, 0, None, None)
             .await
             .unwrap();
         assert!(port > 0);
@@ -313,6 +318,7 @@ mod tests {
                 true,
                 false,
                 0,
+                None,
                 None,
             )
             .await
@@ -335,6 +341,7 @@ mod tests {
                 true,
                 false,
                 0,
+                None,
                 None,
             )
             .await

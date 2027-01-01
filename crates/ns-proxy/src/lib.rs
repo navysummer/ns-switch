@@ -7,6 +7,7 @@
 pub mod convert;
 pub mod failover;
 pub mod log;
+pub mod optimizer;
 pub mod rectify;
 pub mod server;
 pub use failover::{CircuitBreaker, CircuitState, FailoverQueue, probe};

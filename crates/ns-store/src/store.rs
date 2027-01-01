@@ -133,6 +133,27 @@ impl Default for SyncConfig {
     }
 }
 /// 应用设置（子集，后续扩展）。
+/// 请求优化器配置（对齐 cc-switch `OptimizerConfig`）：默认关闭。
+/// - `thinking_optimizer`：按模型自动注入/调整 Anthropic thinking 参数；
+/// - `cache_injection`：自动注入 cache_control 断点（≤4 个）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OptimizerConfig {
+    pub enabled: bool,
+    pub thinking_optimizer: bool,
+    pub cache_injection: bool,
+}
+
+impl Default for OptimizerConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            thinking_optimizer: true,
+            cache_injection: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -180,6 +201,8 @@ pub struct Settings {
     /// 隐私过滤器配置（cc-switch `PrivacyFilterConfig`：请求转发上游前脱敏 PII/密钥）。
     #[serde(default)]
     pub privacy_filter: crate::privacy::PrivacyFilterConfig,
+    /// 请求优化器（Thinking 优化 + Cache 断点注入）。
+    pub optimizer: OptimizerConfig,
 }
 
 impl Settings {
@@ -308,6 +331,7 @@ impl Default for Settings {
             disabled_features: Vec::new(),
             disabled_apps: Vec::new(),
             privacy_filter: crate::privacy::PrivacyFilterConfig::default(),
+            optimizer: OptimizerConfig::default(),
         }
     }
 }
@@ -1060,6 +1084,17 @@ impl Store {
     /// 读取隐私过滤配置。
     pub fn privacy_filter(&self) -> &crate::privacy::PrivacyFilterConfig {
         &self.config.settings.privacy_filter
+    }
+
+    /// 设置请求优化器配置（保存）。
+    pub fn set_optimizer(&mut self, cfg: OptimizerConfig) -> Result<()> {
+        self.config.settings.optimizer = cfg;
+        self.save()
+    }
+
+    /// 读取请求优化器配置。
+    pub fn optimizer(&self) -> &OptimizerConfig {
+        &self.config.settings.optimizer
     }
 
     /// 设置自定义模型定价（保存）。
@@ -2332,5 +2367,19 @@ mod app_toggle_tests {
         st.set_tool_enabled(Tool::Claude, true);
         assert!(st.tool_enabled(Tool::Claude));
         assert!(st.disabled_apps.is_empty());
+    }
+
+    #[test]
+    fn optimizer_config_defaults_and_roundtrip() {
+        let d = OptimizerConfig::default();
+        assert!(!d.enabled && d.thinking_optimizer && d.cache_injection);
+        // 旧 config 无 optimizer 字段 → 默认值。
+        let settings: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!settings.optimizer.enabled);
+        // 往返保留。
+        let cfg = OptimizerConfig { enabled: true, thinking_optimizer: false, cache_injection: true };
+        let v = serde_json::to_value(&cfg).unwrap();
+        let back: OptimizerConfig = serde_json::from_value(v).unwrap();
+        assert!(back.enabled && !back.thinking_optimizer && back.cache_injection);
     }
 }
