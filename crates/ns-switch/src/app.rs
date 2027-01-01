@@ -525,6 +525,8 @@ pub struct SwitchApp {
     pub(crate) tools_scanning: bool,
     /// 「安装命令」对话框是否打开。
     pub(crate) install_cmds_open: bool,
+    /// 工具升级确认（待升级工具列表；None = 无浮层）。
+    pub(crate) upgrade_confirm: Option<Vec<ns_tools::Tool>>,
     /// Skills 仓库管理对话框。
     pub(crate) skills_repo_open: bool,
     pub(crate) skills_repo_owner: Option<gpui::Entity<crate::text_field::TextField>>,
@@ -791,6 +793,7 @@ impl SwitchApp {
             wsl_tools: Vec::new(),
             tools_scanning: false,
             install_cmds_open: false,
+            upgrade_confirm: None,
             skills_repo_open: false,
             skills_repo_owner: Some(cx.new(|cx| crate::text_field::TextField::new("owner（如 anthropics）", cx))),
             skills_repo_name: Some(cx.new(|cx| crate::text_field::TextField::new("仓库名（如 skills）", cx))),
@@ -4623,6 +4626,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.prompts.copy_open = false;
         } else if self.skills_repo_open {
             self.skills_repo_open = false;
+        } else if self.upgrade_confirm.is_some() {
+            self.upgrade_confirm = None;
         } else if self.install_cmds_open {
             self.install_cmds_open = false;
         } else if self.openclaw_tools_open {
@@ -5401,12 +5406,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     cx.notify();
                                     return;
                                 }
-                                this.tool_msg =
-                                    format!("正在升级 {} 个工具…", installed.len());
+                                this.upgrade_confirm = Some(installed);
                                 cx.notify();
-                                for t in installed {
-                                    this.install_cli(t, cx);
-                                }
                             }),
                         ),
                     ])
@@ -5511,8 +5512,14 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                         )
                                         .on_click({
                                             let t = *tool;
+                                            let is_upgrade = inst.is_some();
                                             cx.listener(move |this, _, _, cx| {
-                                                this.install_cli(t, cx);
+                                                if is_upgrade {
+                                                    this.upgrade_confirm = Some(vec![t]);
+                                                    cx.notify();
+                                                } else {
+                                                    this.install_cli(t, cx);
+                                                }
                                             })
                                         }),
                                     )
@@ -6679,6 +6686,104 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 }),
                             ),
                         ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// 渲染工具升级确认对话框（对齐 cc-switch `ToolUpgradeConfirmDialog`）。
+    fn render_upgrade_confirm_dialog(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let Some(list) = self.upgrade_confirm.clone() else {
+            return div().into_any_element();
+        };
+        div()
+            .id("upgrade-confirm-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(560.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(20.))
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(format!("确认升级 {} 个工具", list.len())),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .child("将执行全局 npm 安装并替换当前版本；进行中的 CLI 会话可能受影响。"),
+                    )
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .children(list.iter().enumerate().map(|(i, t)| {
+                                div()
+                                    .id(("upgrade-confirm-row", i))
+                                    .p(px(8.))
+                                    .rounded(px(8.))
+                                    .bg(theme::panel_a(0.4))
+                                    .border_1()
+                                    .border_color(theme::stroke_a(0.1))
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text())
+                                            .child(t.name().to_string()),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .font_family("Menlo")
+                                            .text_color(theme::text_faint())
+                                            .child(t.install_command().to_string()),
+                                    )
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                widgets::ghost_button("upgrade-confirm-cancel", "取消").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.upgrade_confirm = None;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::primary_button("upgrade-confirm-ok", "确认升级")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let Some(list) = this.upgrade_confirm.take() else {
+                                            return;
+                                        };
+                                        this.tool_msg =
+                                            format!("正在升级 {} 个工具…", list.len());
+                                        cx.notify();
+                                        for t in list {
+                                            this.install_cli(t, cx);
+                                        }
+                                    })),
+                            ),
                     ),
             )
             .into_any_element()
@@ -17625,6 +17730,11 @@ impl Render for SwitchApp {
             })
             .child(if self.install_cmds_open {
                 self.render_install_cmds_dialog(cx)
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.upgrade_confirm.is_some() {
+                self.render_upgrade_confirm_dialog(cx)
             } else {
                 div().into_any_element()
             })

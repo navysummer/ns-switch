@@ -838,3 +838,6 @@
   - Prompts 行新增「复制到」按钮；`render_prompt_copy_dialog`（宽 480：标题/说明/目标勾选/消息/取消/复制）；Esc 关闭。
   - 单测 `copy_entry_creates_disabled_independent_entries`（跳过同名、独立未启用、不覆盖目标、重复复制 0、重开持久化）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **359 通过/0 失败**。
+
+- 2026-12-31（续98）：**工具升级确认对话框**（对比 cc-switch `ToolUpgradeConfirmDialog.tsx`）。
+  - `SwitchApp` 新增 `upgrade_confirm: Option<Vec<ns_tools::Tool>>`；工具页「升级」（已安装时）与「全部升级」改为弹出 `render_upgrade_confirm_dialog`（宽 560）：标题（确认升级 N 个工具）、影响提示（全局 npm 安装替换当前版本）、待升级工具列表（名称 + 安装命令）、取消 / 确认升级（确认后逐个 `install_cli`）；「安装」（未安装）仍直接执行；Esc 关闭。
