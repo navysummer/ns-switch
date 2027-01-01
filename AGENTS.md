@@ -831,3 +831,10 @@
   - `ns-skills::manager`：`RepoSkill { name, description, repo_url }`、`clone_repo`（分支候选：配置分支 → main → master；token 注入 `https://x-access-token:<token>@github.com/...`）、`list_repo_skills`（扫描 `skills/*/SKILL.md` 解析 name/description 排序去重）、`install_from_repo`（按目录名或 SKILL.md name 匹配技能安装并记录 `repo_url`）；单测 `list_repo_skills_and_install_from_repo`（本地 git 仓库：发现 2 技能、安装 beta、未知技能报错）。
   - Skills 页头新增「仓库」按钮；`render_skills_repo_dialog` 对话框（宽 640）：添加仓库（owner/name/branch + 添加）、仓库列表（启用/停用、删除）、私有仓库 Token 输入 + 保存令牌（已保存 pill）、「发现技能」（遍历启用仓库，显示识别数/失败原因）、发现结果列表（名称/描述 + 安装按钮，安装到 Claude/Codex/Gemini 并刷新列表）；Esc 关闭。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **358 通过/0 失败**。
+
+- 2026-12-31（续97）：**提示词「复制到其他应用」**（对比 cc-switch `PromptCopyDialog.tsx`）。
+  - `ns-prompts::store::PromptStore::copy_entry(from, name, targets)`：复制条目到目标工具，各自存为独立条目、`enabled=false`、`updated_at=0`；目标已有同名条目跳过；返回实际复制数量。
+  - `PromptsPanel` 新增 `copy_open`/`copy_source`/`copy_targets`/`copy_msg` + `open_copy`（默认勾选非当前工具、非 Hermes 且目标无同名条目，与 cc-switch 默认策略一致）+ `confirm_copy`（调用 `copy_entry`，反馈「已复制到 N 个应用（独立条目、未启用）」）。
+  - Prompts 行新增「复制到」按钮；`render_prompt_copy_dialog`（宽 480：标题/说明/目标勾选/消息/取消/复制）；Esc 关闭。
+  - 单测 `copy_entry_creates_disabled_independent_entries`（跳过同名、独立未启用、不覆盖目标、重复复制 0、重开持久化）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **359 通过/0 失败**。

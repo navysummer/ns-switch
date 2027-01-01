@@ -4619,6 +4619,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.mcp.sync_targets_open = None;
         } else if self.mcp.dialog_open {
             self.mcp.dialog_open = false;
+        } else if self.prompts.copy_open {
+            self.prompts.copy_open = false;
         } else if self.skills_repo_open {
             self.skills_repo_open = false;
         } else if self.install_cmds_open {
@@ -14369,6 +14371,14 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             }),
                                     )
                                     .child(
+                                        widgets::ghost_button(("prompt-copy", i), "复制到").on_click({
+                                            let en = ename.clone();
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.prompts.open_copy(&en, cx);
+                                            })
+                                        }),
+                                    )
+                                    .child(
                                         widgets::ghost_button(("prompt-edit", i), "编辑").on_click({
                                             let en = ename.clone();
                                             cx.listener(move |this, _, _, cx| {
@@ -14398,6 +14408,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             })
             .child(if self.prompts.confirm_close {
                 self.render_prompt_confirm_close(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.prompts.copy_open {
+                self.render_prompt_copy_dialog(cx).into_any_element()
             } else {
                 div().into_any_element()
             })
@@ -14503,6 +14518,90 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     /// Prompts 删除确认浮层。
+    /// 渲染提示词「复制到其他应用」对话框（对齐 cc-switch `PromptCopyDialog`）。
+    fn render_prompt_copy_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let targets = self.prompts.copy_targets.clone();
+        div()
+            .id("prompt-copy-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(480.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(24.))
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(format!("复制「{}」到其他应用", self.prompts.copy_source)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .child("各自存成独立的一条、不启用；目标已有同名条目时跳过。"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(6.))
+                            .children(targets.into_iter().enumerate().map(|(i, (t, on))| {
+                                widgets::ghost_button(
+                                    ("prompt-copy-target", i),
+                                    format!("{} {}", if on { "☑" } else { "☐" }, t.label()),
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some((_, v)) = this.prompts.copy_targets.get_mut(i) {
+                                        *v = !*v;
+                                    }
+                                    cx.notify();
+                                }))
+                            })),
+                    )
+                    .child(
+                        div()
+                            .min_h(px(18.))
+                            .text_size(px(11.5))
+                            .text_color(theme::text_dim())
+                            .child(self.prompts.copy_msg.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                widgets::ghost_button("prompt-copy-cancel", "取消").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.prompts.copy_open = false;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::primary_button("prompt-copy-confirm", "复制").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.prompts.confirm_copy(cx);
+                                    }),
+                                ),
+                            ),
+                    ),
+            )
+    }
+
     fn render_prompt_confirm_delete(&self, name: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let name = name.to_string();
         div()

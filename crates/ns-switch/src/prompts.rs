@@ -31,6 +31,11 @@ pub struct PromptsPanel {
     pub write_msg: String,
     /// 未保存更改确认关闭（true = 显示确认浮层）。
     pub confirm_close: bool,
+    /// 「复制到其他应用」对话框：源条目名 + 目标勾选（工具 → 是否勾选）+ 消息。
+    pub copy_open: bool,
+    pub copy_source: String,
+    pub copy_targets: Vec<(Tool, bool)>,
+    pub copy_msg: String,
 }
 
 impl PromptsPanel {
@@ -45,6 +50,10 @@ impl PromptsPanel {
             confirm_delete: None,
             write_msg: String::new(),
             confirm_close: false,
+            copy_open: false,
+            copy_source: String::new(),
+            copy_targets: Vec::new(),
+            copy_msg: String::new(),
         }
     }
 
@@ -52,6 +61,63 @@ impl PromptsPanel {
     pub fn set_tool(&mut self, tool: Tool, cx: &mut Context<crate::app::SwitchApp>) {
         self.tool = tool;
         self.load(cx);
+    }
+
+    /// 打开「复制到其他应用」对话框（默认勾选：非 Hermes 且目标无同名条目）。
+    pub fn open_copy(&mut self, name: &str, cx: &mut Context<crate::app::SwitchApp>) {
+        const TOOLS: [Tool; 4] = [Tool::Claude, Tool::Codex, Tool::Gemini, Tool::Pi];
+        let lib = PromptStore::open().ok().map(|s| s.library());
+        let targets: Vec<(Tool, bool)> = TOOLS
+            .iter()
+            .copied()
+            .filter(|t| *t != self.tool)
+            .map(|t| {
+                let has_same = lib
+                    .as_ref()
+                    .map(|l| l.get(t, name).is_some())
+                    .unwrap_or(false);
+                (t, !has_same && t != Tool::Hermes)
+            })
+            .collect();
+        self.copy_source = name.to_string();
+        self.copy_targets = targets;
+        self.copy_msg.clear();
+        self.copy_open = true;
+        cx.notify();
+    }
+
+    /// 确认复制到勾选的目标工具（独立条目、不启用）。
+    pub fn confirm_copy(&mut self, cx: &mut Context<crate::app::SwitchApp>) {
+        let targets: Vec<Tool> = self
+            .copy_targets
+            .iter()
+            .filter(|(_, on)| *on)
+            .map(|(t, _)| *t)
+            .collect();
+        if targets.is_empty() {
+            self.copy_msg = "请至少勾选一个目标应用".into();
+            cx.notify();
+            return;
+        }
+        let mut store = match PromptStore::open() {
+            Ok(s) => s,
+            Err(e) => {
+                self.copy_msg = format!("打开提示词库失败: {e}");
+                cx.notify();
+                return;
+            }
+        };
+        let from = self.tool;
+        let source = self.copy_source.clone();
+        match store.copy_entry(from, &source, &targets) {
+            Ok(n) => {
+                self.copy_msg = format!("已复制到 {n} 个应用（独立条目、未启用）");
+                self.write_msg = self.copy_msg.clone();
+                self.copy_open = false;
+            }
+            Err(e) => self.copy_msg = format!("复制失败: {e}"),
+        }
+        cx.notify();
     }
 
     /// 加载当前工具的条目。

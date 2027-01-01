@@ -105,6 +105,34 @@ impl PromptStore {
         Ok(is_new)
     }
 
+    /// 复制条目到其他工具（各自存为独立一条、不启用；目标已有同名条目时跳过）。
+    /// 返回实际复制的目标工具数量。
+    pub fn copy_entry(&mut self, from: Tool, name: &str, targets: &[Tool]) -> Result<usize, String> {
+        let Some(src) = self.lib.get(from, name).cloned() else {
+            return Err(format!("条目不存在: {name}"));
+        };
+        let mut copied = 0;
+        let mut changed = false;
+        for &to in targets {
+            if to == from {
+                continue;
+            }
+            if self.lib.get(to, &src.name).is_some() {
+                continue;
+            }
+            let mut entry = src.clone();
+            entry.enabled = false;
+            entry.updated_at = 0;
+            self.lib.put(to, entry);
+            copied += 1;
+            changed = true;
+        }
+        if changed {
+            self.persist()?;
+        }
+        Ok(copied)
+    }
+
     /// 删除条目并保存。
     pub fn remove_entry(&mut self, tool: Tool, name: &str) -> Result<bool, String> {
         let removed = self.lib.remove(tool, name);
@@ -219,6 +247,49 @@ mod tests {
         assert_eq!(read_file_or_empty(&path).unwrap(), "");
         write_file(&path, "hello").unwrap();
         assert_eq!(read_file_or_empty(&path).unwrap(), "hello");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copy_entry_creates_disabled_independent_entries() {
+        let dir = std::env::temp_dir().join(format!("ns-prompts-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut store = PromptStore::open_at(dir.clone()).unwrap();
+        let src = PromptEntry {
+            name: "rule".into(),
+            body: "always test".into(),
+            enabled: true,
+            updated_at: 123,
+        };
+        store.save_entry(Tool::Claude, src).unwrap();
+        // 目标 Codex 已有同名条目 → 跳过；Gemini 复制成功。
+        store
+            .save_entry(
+                Tool::Codex,
+                PromptEntry { name: "rule".into(), body: "old".into(), ..Default::default() },
+            )
+            .unwrap();
+        let n = store
+            .copy_entry(Tool::Claude, "rule", &[Tool::Claude, Tool::Codex, Tool::Gemini])
+            .unwrap();
+        assert_eq!(n, 1);
+        let g = store.library().get(Tool::Gemini, "rule").cloned().unwrap();
+        assert_eq!(g.body, "always test");
+        assert!(!g.enabled);
+        assert_eq!(g.updated_at, 0);
+        // Codex 原条目未被覆盖。
+        assert_eq!(store.library().get(Tool::Codex, "rule").unwrap().body, "old");
+        // 再次复制（目标已有同名）→ 0。
+        let n2 = store
+            .copy_entry(Tool::Claude, "rule", &[Tool::Gemini])
+            .unwrap();
+        assert_eq!(n2, 0);
+        // 源不存在报错。
+        assert!(store.copy_entry(Tool::Claude, "nope", &[Tool::Gemini]).is_err());
+        // 重新打开库后仍保留复制结果。
+        let reopened = PromptStore::open_at(dir.clone()).unwrap();
+        assert!(reopened.library().get(Tool::Gemini, "rule").is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
