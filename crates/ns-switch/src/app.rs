@@ -573,6 +573,9 @@ pub struct SwitchApp {
     /// Codex 会话压缩状态提示与会话目录占用（字节）。
     pub(crate) codex_compress_msg: String,
     pub(crate) codex_session_usage: Option<u64>,
+    /// 年度报告对话框：是否打开、选中年份（0=最新可用年份）。
+    pub(crate) annual_open: bool,
+    pub(crate) annual_year: i32,
     /// Pi 原生提示词资源对话框：是否打开、当前文件类型（0=SYSTEM.md 1=APPEND_SYSTEM.md）、
     /// 系统文件编辑器、模板列表、模板表单、状态。
     pub(crate) pi_res_open: bool,
@@ -850,6 +853,8 @@ impl SwitchApp {
             modelsdev_loading: false,
             codex_compress_msg: String::new(),
             codex_session_usage: None,
+            annual_open: false,
+            annual_year: 0,
             pi_res_open: false,
             pi_res_kind: 0,
             pi_res_editor: cx.new(|cx| crate::text_area::TextArea::new("", cx)),
@@ -3180,6 +3185,275 @@ impl SwitchApp {
         cx.notify();
     }
 
+    /// 渲染年度报告对话框（对齐 cc-switch `usage/annual-report`）。
+    fn render_annual_report_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let years = ns_usage::available_years(&self.usage_details);
+        let year = if self.annual_year != 0 {
+            self.annual_year
+        } else {
+            years
+                .first()
+                .copied()
+                .unwrap_or_else(|| {
+                    ns_usage::current_year()
+                })
+        };
+        let cache_read: u64 = self
+            .session_stats
+            .iter()
+            .map(|s| s.cache_read_tokens)
+            .sum();
+        let report = ns_usage::build_annual_report(year, &self.usage_details, cache_read);
+        let max_month = report
+            .months
+            .iter()
+            .map(|m| m.tokens)
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        let stat = |label: &str, value: String| {
+            div()
+                .w(px(210.))
+                .p(px(10.))
+                .rounded(px(8.))
+                .bg(theme::panel_a(0.35))
+                .border_1()
+                .border_color(theme::stroke_a(0.1))
+                .flex_col()
+                .gap(px(2.))
+                .child(
+                    div()
+                        .text_size(px(10.5))
+                        .text_color(theme::text_faint())
+                        .child(label.to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(px(15.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(theme::text())
+                        .child(value),
+                )
+        };
+        let pct = |n: u64| {
+            if report.total_requests > 0 {
+                format!("{}%", n * 100 / report.total_requests)
+            } else {
+                "0%".into()
+            }
+        };
+        let top_model = report
+            .top_model
+            .as_ref()
+            .map(|(m, n)| format!("{m}（{n} 次）"))
+            .unwrap_or_else(|| "—".into());
+        let top_tool = report
+            .top_tool
+            .as_ref()
+            .map(|(m, n)| format!("{m}（{n} 次）"))
+            .unwrap_or_else(|| "—".into());
+        let peak_day = report
+            .peak_day
+            .as_ref()
+            .map(|(d, n)| format!("{d}（{n} 次）"))
+            .unwrap_or_else(|| "—".into());
+        div()
+            .id("annual-report-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .id("annual-report-scroll")
+                    .w(px(700.))
+                    .max_h(px(620.))
+                    .overflow_y_scroll()
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(24.))
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .text_size(px(16.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme::text())
+                                    .child(format!("年度报告 · {year}")),
+                            )
+                            .child(div().flex_1())
+                            .children(years.into_iter().map(|y| {
+                                let selected = y == year;
+                                div()
+                                    .id(("annual-year", y as usize))
+                                    .px(px(8.))
+                                    .py(px(3.))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(if selected {
+                                        theme::accent()
+                                    } else {
+                                        theme::stroke()
+                                    })
+                                    .text_size(px(11.5))
+                                    .text_color(if selected {
+                                        theme::text()
+                                    } else {
+                                        theme::text_dim()
+                                    })
+                                    .cursor_pointer()
+                                    .child(y.to_string())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.annual_year = y;
+                                        cx.notify();
+                                    }))
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(8.))
+                            .child(stat("总请求", report.total_requests.to_string()))
+                            .child(stat(
+                                "总 Token",
+                                format!(
+                                    "{}（入 {} / 出 {}）",
+                                    format_tokens(report.total_tokens),
+                                    format_tokens(report.input_tokens),
+                                    format_tokens(report.output_tokens)
+                                ),
+                            ))
+                            .child(stat("活跃天数", format!("{} 天", report.active_days)))
+                            .child(stat("最长连续", format!("{} 天", report.longest_streak)))
+                            .child(stat("使用模型", report.used_models.to_string()))
+                            .child(stat("使用工具", report.used_tools.to_string()))
+                            .child(stat("夜间请求（0–5 点）", pct(report.night_requests)))
+                            .child(stat("清晨请求（5–9 点）", pct(report.morning_requests)))
+                            .child(stat("周末请求", pct(report.weekend_requests)))
+                            .child(stat("缓存读 Token", format_tokens(report.cache_read_tokens)))
+                            .child(stat("峰值日", peak_day))
+                            .child(stat("最常用模型", top_model))
+                            .child(stat("最常用工具", top_tool)),
+                    )
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme::text())
+                                    .child("月度 Token 分布"),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_end()
+                                    .gap(px(4.))
+                                    .h(px(90.))
+                                    .children(report.months.iter().map(|m| {
+                                        let h = ((m.tokens as f64 / max_month as f64) * 78.0) as f32;
+                                        div()
+                                            .flex_1()
+                                            .flex_col()
+                                            .items_center()
+                                            .justify_end()
+                                            .gap(px(2.))
+                                            .child(
+                                                div()
+                                                    .w_full()
+                                                    .h(px(h.max(2.0)))
+                                                    .rounded_t(px(3.))
+                                                    .bg(if m.tokens > 0 {
+                                                        theme::accent()
+                                                    } else {
+                                                        theme::stroke_a(0.15)
+                                                    }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(9.))
+                                                    .text_color(theme::text_faint())
+                                                    .child(format!("{}", m.month)),
+                                            )
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme::text())
+                                    .child(format!("年度徽章（{}）", report.badges.len())),
+                            )
+                            .children(if report.badges.is_empty() {
+                                vec![div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_faint())
+                                    .child("暂无徽章（多用一些就有啦）")
+                                    .into_any_element()]
+                            } else {
+                                report
+                                    .badges
+                                    .iter()
+                                    .map(|b| {
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .px(px(8.))
+                                            .py(px(5.))
+                                            .rounded(px(6.))
+                                            .bg(theme::panel_a(0.35))
+                                            .border_1()
+                                            .border_color(theme::stroke_a(0.12))
+                                            .child(
+                                                div()
+                                                    .text_size(px(12.))
+                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                    .text_color(theme::accent())
+                                                    .child(b.label.to_string()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.))
+                                                    .text_color(theme::text_dim())
+                                                    .child(b.desc.clone()),
+                                            )
+                                            .into_any_element()
+                                    })
+                                    .collect()
+                            }),
+                    )
+                    .child(
+                        div().flex().justify_end().child(
+                            widgets::ghost_button("annual-close", "关闭").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.annual_open = false;
+                                    cx.notify();
+                                }),
+                            ),
+                        ),
+                    ),
+            )
+    }
+
     /// 渲染用量「导出数据」对话框（对齐 cc-switch `UsageExportDialog`）。
     fn render_usage_export_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let fmt_opt = |this: &Self, key: &str, title: &str, desc: &str, idx: usize, cx: &mut Context<Self>| {
@@ -3972,6 +4246,14 @@ impl SwitchApp {
                                     .text_color(theme::text_faint())
                                     .child("配额 / 余额 / 重置倒计时"),
                             ),
+                    )
+                    .child(
+                        widgets::ghost_button(("usage-annual-open", 0usize), "年度报告").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.annual_open = true;
+                                cx.notify();
+                            }),
+                        ),
                     )
                     .child(
                         widgets::ghost_button(("usage-export-open", 0usize), "导出数据").on_click(
@@ -5342,6 +5624,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.mcp.sync_targets_open = None;
         } else if self.mcp.dialog_open {
             self.mcp.dialog_open = false;
+        } else if self.annual_open {
+            self.annual_open = false;
         } else if self.pi_res_open {
             self.pi_res_open = false;
         } else if self.modelsdev_open {
@@ -15223,6 +15507,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             })
             .child(if self.pi_res_open {
                 self.render_pi_resources_dialog(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.annual_open {
+                self.render_annual_report_dialog(cx).into_any_element()
             } else {
                 div().into_any_element()
             })

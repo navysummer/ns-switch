@@ -24,6 +24,8 @@ mod coding_plan;
 pub use coding_plan::*;
 mod copilot;
 pub use copilot::*;
+mod annual;
+pub use annual::*;
 
 
 use std::path::Path;

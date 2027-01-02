@@ -894,3 +894,8 @@
   - `ns-prompts::pi`：`PiSystemFile`（SYSTEM.md / APPEND_SYSTEM.md）、`agent_dir`（`PI_CODING_AGENT_DIR` 优先，否则 `~/.pi/agent`）、`read_system_file`/`write_system_file`、`PiPromptTemplate { slug, description, body }`、`is_valid_slug`（1–64 小写字母/数字/-/_）、`parse_template`/`render_template`（可选 `description:` frontmatter）、`list_templates`、`save_template`、`delete_template`；2 单测。
   - Prompts 页头新增「Pi 提示词资源」按钮 → `render_pi_resources_dialog`（640 宽：SYSTEM.md/APPEND_SYSTEM.md 切换 + TextArea 编辑 + 保存、模板列表（编辑/删除）、新建模板表单（slug/描述/正文 + 保存模板）、状态、关闭）；`open_pi_resources`/`pi_res_switch_kind`/`save_pi_system_file`/`edit_pi_template`/`new_pi_template`/`save_pi_template`/`delete_pi_template`；Esc 关闭。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **382 通过/0 失败**。
+
+- 2026-12-31（续110）：**年度报告**（对比 cc-switch `usage/annual-report/`）。
+  - `ns-usage::annual`：`AnnualReport`（总请求/输入/输出 Token、活跃天数、最长连续、模型数/工具数、峰值日、最常用模型/工具、夜间（0–5 点）/清晨（5–9 点）/周末请求、缓存读 Token、12 个月分布、徽章）、`AnnualBadge { id, label, desc }`、`build_annual_report(year, details, cache_read_tokens)`（按年份过滤、最长连续活跃天数、9 类徽章：Token 巨鲸/常驻用户/连击达人/模型品鉴家/模型尝鲜者/多工具玩家/夜猫子/早起鸟/缓存大师/峰值之日）、`available_years`、`current_year`；`session.rs` 的 `date_str`/`days_from_civil`/`civil_from_days` 改 `pub(crate)`；单测 `builds_annual_report_with_badges`。
+  - 用量页头新增「年度报告」按钮 → `render_annual_report_dialog`（700 宽可滚动：年份 pill 切换、统计卡片网格、12 月 Token 柱状分布、徽章列表、关闭）；Esc 关闭。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **383 通过/0 失败**。
