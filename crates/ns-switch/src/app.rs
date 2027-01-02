@@ -311,6 +311,15 @@ fn tool_icon_id(tool: Tool) -> &'static str {
     }
 }
 
+/// 全局页页头图标（20px 线性 SVG）。
+fn header_icon(icon_id: &str) -> gpui::AnyElement {
+    gpui::svg()
+        .path(format!("icons/{icon_id}.svg"))
+        .size(gpui::px(20.))
+        .text_color(theme::text())
+        .into_any_element()
+}
+
 fn nav_icon_element(label: &str, glyph: &str, size: f32) -> gpui::AnyElement {
     match ui_icon_for_label(label) {
         Some(id) => gpui::svg()
@@ -692,6 +701,8 @@ pub struct SwitchApp {
     pub(crate) sync_bucket: gpui::Entity<crate::text_field::TextField>,
     /// 自动同步间隔（分钟）。
     pub(crate) sync_interval: gpui::Entity<crate::text_field::TextField>,
+    /// 云同步加密口令（非空时推送加密产物）。
+    pub(crate) sync_enc_password: gpui::Entity<crate::text_field::TextField>,
     pub(crate) price_model: gpui::Entity<crate::text_field::TextField>,
     /// models.dev 定价选择器：是否打开、目录缓存、搜索框、已选模型、状态。
     pub(crate) modelsdev_open: bool,
@@ -1007,6 +1018,7 @@ impl SwitchApp {
             sync_provider: "webdav".into(),
             sync_bucket: cx.new(|cx| crate::text_field::TextField::new("S3 bucket（S3 用）", cx)),
             sync_interval: cx.new(|cx| crate::text_field::TextField::new("自动同步间隔（分钟，0=关）", cx)),
+            sync_enc_password: cx.new(|cx| crate::text_field::TextField::new("加密口令（可选，PBKDF2+AES-256-GCM）", cx)),
             price_model: cx.new(|cx| crate::text_field::TextField::new("模型前缀（如 claude-sonnet-4-5）", cx)),
             modelsdev_open: false,
             modelsdev_catalog: Vec::new(),
@@ -5063,20 +5075,27 @@ impl SwitchApp {
                     .justify_between()
                     .child(
                         div()
-                            .flex_col()
-                            .gap(px(2.))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(header_icon("ui-chart"))
                             .child(
                                 div()
-                                    .text_size(px(18.))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(theme::text())
-                                    .child("用量统计"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(theme::text_faint())
-                                    .child("配额 / 余额 / 重置倒计时"),
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(18.))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(theme::text())
+                                            .child("用量统计"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text_faint())
+                                            .child("配额 / 余额 / 重置倒计时"),
+                                    ),
                             ),
                     )
                     .child(
@@ -8460,7 +8479,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
-                    .gap(px(12.))
+                    .gap(px(10.))
+                    .child(header_icon("ui-key"))
                     .child(
                         div()
                             .text_size(px(18.))
@@ -12340,6 +12360,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         el.child(div().w_full().child(self.sync_bucket.clone()))
                     })
                     .child(div().w_full().child(self.sync_interval.clone()))
+                    .child(div().w_full().child(self.sync_enc_password.clone()))
                     .child(
                         div()
                             .flex()
@@ -12360,6 +12381,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .unwrap_or(0);
                                         let enabled = !url.is_empty();
                                         let provider = this.sync_provider.clone();
+                                        let enc_pw = this.sync_enc_password.read(cx).text().trim().to_string();
                                         let ok = {
                                             let mut s = this.store.write().expect("store lock");
                                             s.set_sync_config(ns_store::SyncConfig {
@@ -12370,6 +12392,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                                 bucket,
                                                 enabled,
                                                 auto_sync_minutes: interval,
+                                                encryption_password: enc_pw,
                                             })
                                             .is_ok()
                                         };
@@ -14652,7 +14675,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(12.))
+                            .gap(px(10.))
+                            .child(header_icon("ui-puzzle"))
                             .child(
                                 div()
                                     .text_size(px(18.))
@@ -15263,20 +15287,26 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .justify_between()
                     .child(
                         div()
-                            .flex_col()
-                            .gap(px(2.))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(header_icon("ui-history"))
                             .child(
                                 div()
-                                    .text_size(px(18.))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(theme::text())
-                                    .child("会话管理"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(theme::text_faint())
-                                    .child(format!(
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(18.))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(theme::text())
+                                            .child("会话"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text_faint())
+                                            .child(format!(
                                         "{total} 个会话 · {} · 按项目分组",
                                         match self.session_tool {
                                             ns_sessions::SessionTool::Claude => "Claude Code",
@@ -15289,6 +15319,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             ns_sessions::SessionTool::Agy => "Antigravity",
                                         }
                                     )),
+                                    ),
                             ),
                     )
                     .child(
@@ -16666,20 +16697,27 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .justify_between()
                     .child(
                         div()
-                            .flex_col()
-                            .gap(px(2.))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(header_icon("ui-server"))
                             .child(
                                 div()
-                                    .text_size(px(18.))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(theme::text())
-                                    .child("统一 MCP 面板"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(theme::text_faint())
-                                    .child("一处管理各工具的 MCP 服务器，可跨工具同步"),
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(18.))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(theme::text())
+                                            .child("MCP"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text_faint())
+                                            .child("一处管理各工具的 MCP 服务器，可跨工具同步"),
+                                    ),
                             ),
                     )
                     .child(
@@ -17672,20 +17710,27 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .justify_between()
                     .child(
                         div()
-                            .flex_col()
-                            .gap(px(2.))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(header_icon("ui-sparkle"))
                             .child(
                                 div()
-                                    .text_size(px(18.))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(theme::text())
-                                    .child("统一 Skills 面板"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(theme::text_faint())
-                                    .child("一处管理各工具的 Skills，可跨工具同步"),
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(18.))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(theme::text())
+                                            .child("Skills"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text_faint())
+                                            .child("一处管理各工具的 Skills，可跨工具同步"),
+                                    ),
                             ),
                     )
                     .child(
@@ -19205,20 +19250,27 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .justify_between()
                     .child(
                         div()
-                            .flex_col()
-                            .gap(px(2.))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(header_icon("ui-book"))
                             .child(
                                 div()
-                                    .text_size(px(18.))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(theme::text())
-                                    .child("统一提示词面板"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(theme::text_faint())
-                                    .child("管理各工具提示词，写回提示文件（先回存既有内容）"),
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(18.))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(theme::text())
+                                            .child("提示词"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text_faint())
+                                            .child("管理各工具提示词，写回提示文件（先回存既有内容）"),
+                                    ),
                             ),
                     )
                     .child(

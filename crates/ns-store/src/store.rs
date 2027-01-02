@@ -117,6 +117,9 @@ pub struct SyncConfig {
     /// 自动同步间隔（分钟；0 = 关闭）。
     #[serde(default)]
     pub auto_sync_minutes: u32,
+    /// 云同步加密口令（非空时推送加密产物 `config.json.enc`，PBKDF2+AES-256-GCM）。
+    #[serde(default)]
+    pub encryption_password: String,
 }
 
 impl Default for SyncConfig {
@@ -129,6 +132,7 @@ impl Default for SyncConfig {
             bucket: String::new(),
             enabled: false,
             auto_sync_minutes: 0,
+            encryption_password: String::new(),
         }
     }
 }
@@ -1546,7 +1550,21 @@ impl Store {
         if cfg.provider != "webdav" {
             bail!("仅支持 WebDAV / S3 推送");
         }
-        let url = format!("{}/config.json", cfg.url.trim_end_matches('/'));
+        let (name, upload_path) = if cfg.encryption_password.is_empty() {
+            ("config.json".to_string(), self.config_path.clone())
+        } else {
+            let plain = fs::read(&self.config_path)
+                .with_context(|| format!("读配置失败: {}", self.config_path.display()))?;
+            let enc = crate::sync_crypto::encrypt(&plain, &cfg.encryption_password)
+                .map_err(|e| anyhow::anyhow!("加密失败: {e}"))?;
+            let tmp = self
+                .config_path
+                .with_file_name(format!(".sync-push-{}.enc", std::process::id()));
+            fs::write(&tmp, &enc)
+                .with_context(|| format!("写加密临时文件失败: {}", tmp.display()))?;
+            ("config.json.enc".to_string(), tmp)
+        };
+        let url = format!("{}/{}", cfg.url.trim_end_matches('/'), name);
         let out = std::process::Command::new("curl")
             .arg("-sS")
             .arg("-o")
@@ -1556,10 +1574,14 @@ impl Store {
             .arg("-u")
             .arg(format!("{}:{}", cfg.username, cfg.password))
             .arg("-T")
-            .arg(self.config_path.to_string_lossy().into_owned())
+            .arg(upload_path.to_string_lossy().into_owned())
             .arg(&url)
             .output()
             .map_err(|e| anyhow::anyhow!("curl 执行失败: {e}"))?;
+        if cfg.encryption_password.is_empty() {
+        } else {
+            let _ = fs::remove_file(&upload_path);
+        }
         let code = String::from_utf8_lossy(&out.stdout);
         if code.starts_with('2') {
             Ok(())
@@ -1573,11 +1595,19 @@ impl Store {
         if cfg.bucket.is_empty() || cfg.username.is_empty() || cfg.password.is_empty() {
             bail!("S3 需配置 bucket、Access Key、Secret Key");
         }
-        let body = fs::read_to_string(&self.config_path)
+        let plain = fs::read(&self.config_path)
             .with_context(|| format!("读配置失败: {}", self.config_path.display()))?;
+        let (object_name, body_bytes) = if cfg.encryption_password.is_empty() {
+            ("config.json".to_string(), plain)
+        } else {
+            let enc = crate::sync_crypto::encrypt(&plain, &cfg.encryption_password)
+                .map_err(|e| anyhow::anyhow!("加密失败: {e}"))?;
+            ("config.json.enc".to_string(), enc)
+        };
+        let body = String::from_utf8_lossy(&body_bytes).into_owned();
         let (amz_date, _date) = aws_now();
-        let payload_hash = hex::encode(sha2::Sha256::digest(body.as_bytes()));
-        let url = s3_object_url(&cfg.url, &cfg.bucket, "config.json");
+        let payload_hash = hex::encode(sha2::Sha256::digest(&body_bytes));
+        let url = s3_object_url(&cfg.url, &cfg.bucket, &object_name);
         let host = url
             .trim_start_matches("https://")
             .trim_start_matches("http://")
@@ -1602,6 +1632,15 @@ impl Store {
             &payload_hash,
             &amz_date,
         );
+        let data_arg = if cfg.encryption_password.is_empty() {
+            body.clone()
+        } else {
+            let tmp = self
+                .config_path
+                .with_file_name(format!(".sync-push-{}.enc", std::process::id()));
+            fs::write(&tmp, &body_bytes).ok();
+            format!("@{}", tmp.display())
+        };
         let out = std::process::Command::new("curl")
             .arg("-sS")
             .arg("-o")
@@ -1617,7 +1656,7 @@ impl Store {
             .arg("-H")
             .arg(format!("x-amz-content-sha256: {payload_hash}"))
             .arg("--data-binary")
-            .arg(&body)
+            .arg(&data_arg)
             .arg(&url)
             .output()
             .map_err(|e| anyhow::anyhow!("curl 执行失败: {e}"))?;
@@ -1636,13 +1675,15 @@ impl Store {
         if cfg.url.is_empty() {
             bail!("请先在设置配置同步 URL");
         }
+        let encrypted = !cfg.encryption_password.is_empty();
+        let object_name = if encrypted { "config.json.enc" } else { "config.json" };
         let remote: Config = if cfg.provider == "s3" {
             if cfg.bucket.is_empty() || cfg.username.is_empty() || cfg.password.is_empty() {
                 bail!("S3 需配置 bucket、Access Key、Secret Key");
             }
             let (amz_date, _date) = aws_now();
             let payload_hash = hex::encode(sha2::Sha256::digest(b""));
-            let url = s3_object_url(&cfg.url, &cfg.bucket, "config.json");
+            let url = s3_object_url(&cfg.url, &cfg.bucket, object_name);
             let host = url
                 .trim_start_matches("https://")
                 .trim_start_matches("http://")
@@ -1679,13 +1720,19 @@ impl Store {
             if !out.status.success() {
                 bail!("S3 拉取失败: HTTP {}", out.status);
             }
-            serde_json::from_slice(&out.stdout)
+            let bytes = if encrypted {
+                crate::sync_crypto::decrypt(&out.stdout, &cfg.encryption_password)
+                    .map_err(|e| anyhow::anyhow!("远端 config 解密失败: {e}"))?
+            } else {
+                out.stdout
+            };
+            serde_json::from_slice(&bytes)
                 .map_err(|e| anyhow::anyhow!("远端 config 解析失败: {e}"))?
         } else {
             if cfg.provider != "webdav" {
                 bail!("仅支持 WebDAV / S3 拉取");
             }
-            let url = format!("{}/config.json", cfg.url.trim_end_matches('/'));
+            let url = format!("{}/{}", cfg.url.trim_end_matches('/'), object_name);
             let out = std::process::Command::new("curl")
                 .arg("-sS")
                 .arg("-u")
@@ -1696,7 +1743,13 @@ impl Store {
             if !out.status.success() {
                 bail!("WebDAV 拉取失败: HTTP {}", out.status);
             }
-            serde_json::from_slice(&out.stdout)
+            let bytes = if encrypted {
+                crate::sync_crypto::decrypt(&out.stdout, &cfg.encryption_password)
+                    .map_err(|e| anyhow::anyhow!("远端 config 解密失败: {e}"))?
+            } else {
+                out.stdout
+            };
+            serde_json::from_slice(&bytes)
                 .map_err(|e| anyhow::anyhow!("远端 config 解析失败: {e}"))?
         };
         // 冲突处理：覆盖前自动备份本地 config（避免丢失本地修改）。
@@ -2500,6 +2553,7 @@ mod tests {
                     bucket: String::new(),
                     enabled: true,
                     auto_sync_minutes: 30,
+                    encryption_password: String::new(),
                 })
                 .unwrap();
             assert_eq!(store.config().settings.sync.provider, "webdav");

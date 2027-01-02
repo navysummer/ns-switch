@@ -13,4 +13,5 @@ serde_json.workspace = true
 sha2 = "0.10"
 hmac = "0.12"
 hex = "0.4"
+ring = "0.17"
 regex = "1"

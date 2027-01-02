@@ -1075,3 +1075,9 @@
   - **应用专属子页签**：`render_tool_subtabs` 在供应商页头下渲染下划线页签——OpenClaw「供应商 / 工作区 / 配置」、Hermes「供应商 / 记忆」，点击非供应商页签跳转工具配置页并打开对应文件（OpenClaw 工作区→AGENTS.md、配置→openclaw.json；Hermes 记忆→MEMORY.md）。
   - **启用下拉浮层**：菜单包 `gpui::deferred(...).with_priority(20)`，绘制在所有行之上不再被下一行按钮遮挡。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **454 通过/0 失败**；实机截图 `/tmp/ns_apps9.png`（启用下拉置顶）、`/tmp/ns_oc2.png`（OpenClaw 页头星形图标 + 供应商/工作区/配置页签）、`/tmp/ns_oc3.png`（点击工作区打开 AGENTS.md 编辑器）。
+
+- 2026-12-31（续141）：**全局页页头对齐 + 云同步加密（sync_crypto）**。
+  - **全局页页头**：用量/插件/会话/MCP/Skills/提示词/授权中心页头加入 20px 线性 SVG 图标（`header_icon`）并把标题对齐 cc-switch（「会话管理」→「会话」、「统一 MCP 面板」→「MCP」、「统一 Skills 面板」→「Skills」、「统一提示词面板」→「提示词」），标题+副标题改为图标+竖排两行结构。
+  - **云同步加密**：新增 `crates/ns-store/src/sync_crypto.rs`（对齐 cc-switch `services/sync_crypto.rs`）：AES-256-GCM + PBKDF2-HMAC-SHA256（600,000 轮），格式 `CCSWITCH ENC v2 || SALT(16) || NONCE(12) || CIPHERTEXT+TAG`（与 cc-switch 产物互通）；`encrypt`/`decrypt`/`is_encrypted`/`compute_key_check`/`verify_key_check` + `KeyCheckResult`；3 单测（roundtrip/错口令/格式校验/密钥校验）。`ns-store` 新增 `ring = "0.17"` 依赖。
+  - **同步配置加密接线**：`SyncConfig.encryption_password`（`#[serde(default)]` 向后兼容）；`sync_push`（WebDAV/S3）在口令非空时加密为 `config.json.enc` 上传（临时文件清理），`sync_pull` 对应拉取并解密（解密失败明确报错）；设置页云同步分区新增「加密口令」输入框。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **457 通过/0 失败**（ns-store 新增 3 项）。
