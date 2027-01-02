@@ -32,6 +32,7 @@ mod logging;
 mod assets;
 mod claude_accounts;
 mod auto_sync;
+mod omo;
 mod pi_state;
 mod speedtest;
 mod tool_probe;

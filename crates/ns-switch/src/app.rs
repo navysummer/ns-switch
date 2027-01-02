@@ -9909,6 +9909,162 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .into_any_element()
     }
 
+    /// OMO（oh-my-openagent / oh-my-opencode-slim）本地配置只读概览卡片。
+    fn render_omo_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let row = |variant: crate::omo::OmoVariant| -> gpui::AnyElement {
+            let (path, unified) = crate::omo::resolve_config_path(&variant, &home);
+            let data = crate::omo::read_local(&home, &variant);
+            let path_str = path.to_string_lossy().to_string();
+            let (status, tone) = match &data {
+                Ok(Some(d)) => {
+                    let agents = d
+                        .agents
+                        .as_ref()
+                        .and_then(|v| v.as_object())
+                        .map(|m| m.len())
+                        .unwrap_or(0);
+                    let cats = d
+                        .categories
+                        .as_ref()
+                        .and_then(|v| v.as_object())
+                        .map(|m| m.len())
+                        .unwrap_or(0);
+                    let extra = d
+                        .other_fields
+                        .as_ref()
+                        .and_then(|v| v.as_object())
+                        .map(|m| m.len())
+                        .unwrap_or(0);
+                    (
+                        format!(
+                            "agents {agents} · categories {cats} · 其他字段 {extra} · {}",
+                            if unified { "统一配置 [opencode] 段" } else { "旧版独立文件" }
+                        ),
+                        theme::jade(),
+                    )
+                }
+                Ok(None) => ("未创建（使用默认配置）".to_string(), theme::text_faint()),
+                Err(e) => (format!("读取失败：{e}"), theme::danger()),
+            };
+            let open_path = path_str.clone();
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .p(px(12.))
+                .rounded(px(10.))
+                .bg(theme::surface())
+                .border_1()
+                .border_color(theme::stroke())
+                .child(
+                    div()
+                        .size(px(8.))
+                        .rounded_full()
+                        .bg(tone),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme::text())
+                                .child(variant.name.to_string()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(theme::text_dim())
+                                .child(status),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(theme::text_faint())
+                                .child(path_str.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .when(matches!(data, Ok(None)), |el| {
+                            let create_path = path.clone();
+                            let create_name = variant.name;
+                            el.child(
+                                widgets::ghost_button(
+                                    if variant.has_categories {
+                                        "omo-create-standard"
+                                    } else {
+                                        "omo-create-slim"
+                                    },
+                                    "初始化配置",
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let v = if create_name == "OMO" {
+                                        crate::omo::STANDARD
+                                    } else {
+                                        crate::omo::SLIM
+                                    };
+                                    match crate::omo::write_local_at(
+                                        &create_path,
+                                        &v,
+                                        unified,
+                                        None,
+                                        None,
+                                        None,
+                                    ) {
+                                        Ok(()) => {
+                                            this.toolconfig_status = format!(
+                                                "已初始化 {} 配置：{}",
+                                                v.name,
+                                                create_path.display()
+                                            );
+                                        }
+                                        Err(e) => {
+                                            this.toolconfig_status = format!("初始化失败：{e}");
+                                        }
+                                    }
+                                    cx.notify();
+                                })),
+                            )
+                        })
+                        .child(
+                            widgets::ghost_button(
+                                if variant.has_categories {
+                                    "omo-open-standard"
+                                } else {
+                                    "omo-open-slim"
+                                },
+                                "打开文件",
+                            )
+                            .on_click(cx.listener(move |_this, _, _, _cx| {
+                                let _ = std::process::Command::new("open")
+                                    .arg("-t")
+                                    .arg(&open_path)
+                                    .spawn();
+                            })),
+                        ),
+                )
+                .into_any_element()
+        };
+        div()
+            .flex_col()
+            .gap(px(8.))
+            .child(widgets::section_label("OMO 本地配置（oh-my-openagent / slim）"))
+            .child(row(crate::omo::STANDARD))
+            .child(row(crate::omo::SLIM))
+    }
+
     fn render_toolconfig_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let files = crate::toolconfig::files();
         div()
@@ -10030,6 +10186,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             .child("agents.defaults · 主模型/工作区/超时/并发 · tools 策略"),
                     ),
             )
+            .child(self.render_omo_card(cx))
             .child(
                 div()
                     .flex_col()
