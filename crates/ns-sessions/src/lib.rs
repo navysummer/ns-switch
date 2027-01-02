@@ -1559,6 +1559,27 @@ pub fn filter_sessions(sessions: &[SessionMeta], query: &str) -> Vec<SessionMeta
         .collect()
 }
 
+/// 搜索会话正文：读取会话文件内容，返回命中关键词（大小写不敏感）的会话路径集合。
+/// 用于「搜索消息正文」开关（对齐 cc-switch `sessionContentSearchEnabled`）。
+pub fn search_session_contents(
+    sessions: &[SessionMeta],
+    query: &str,
+) -> std::collections::BTreeSet<String> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Default::default();
+    }
+    sessions
+        .iter()
+        .filter(|s| {
+            std::fs::read_to_string(&s.path)
+                .map(|t| t.to_lowercase().contains(&q))
+                .unwrap_or(false)
+        })
+        .map(|s| s.path.clone())
+        .collect()
+}
+
 /// 删除会话文件（返回是否成功）。
 pub fn delete_session(path: &Path) -> anyhow::Result<()> {
     std::fs::remove_file(path).map_err(|e| anyhow::anyhow!("删除会话失败: {e}"))
@@ -2194,6 +2215,33 @@ INSERT INTO transcript_events VALUES ('other', 1, '{"role":"user","text":"别的
         assert!(msgs[0].text.contains("你好"));
         assert!(msgs[2].is_tool_use);
         assert_eq!(msgs[2].tool_name.as_deref(), Some("bash"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn search_session_contents_finds_query_in_body() {
+        let dir = std::env::temp_dir().join(format!("ns-sessions-content-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let hit = dir.join("hit.jsonl");
+        let miss = dir.join("miss.jsonl");
+        std::fs::write(&hit, "{\"message\":\"hello RustWorld\"}\n").unwrap();
+        std::fs::write(&miss, "{\"message\":\"nothing here\"}\n").unwrap();
+        let mk = |p: &std::path::Path, id: &str| SessionMeta {
+            id: id.into(),
+            project: "p".into(),
+            path: p.to_string_lossy().to_string(),
+            mtime: 0,
+            message_count: 1,
+            last_model: None,
+            title: "t".into(),
+            tool: "claude".into(),
+        };
+        let sessions = vec![mk(&hit, "a"), mk(&miss, "b")];
+        let hits = search_session_contents(&sessions, "rustworld");
+        assert_eq!(hits.len(), 1);
+        assert!(hits.contains(&hit.to_string_lossy().to_string()));
+        assert!(search_session_contents(&sessions, "").is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

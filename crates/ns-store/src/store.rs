@@ -301,6 +301,9 @@ pub struct Settings {
     /// Skills 同步方式（auto / symlink / copy）。
     #[serde(default = "default_skill_sync_method")]
     pub skill_sync_method: String,
+    /// 会话页「搜索消息正文」开关（默认关闭；开启后可扫描会话文件正文）。
+    #[serde(default)]
+    pub session_content_search: bool,
 }
 
 fn default_skill_storage_location() -> String {
@@ -469,6 +472,7 @@ impl Default for Settings {
             usage_trend_chart: default_usage_trend_chart(),
             skill_storage_location: default_skill_storage_location(),
             skill_sync_method: default_skill_sync_method(),
+            session_content_search: false,
         }
     }
 }
@@ -1242,6 +1246,12 @@ impl Store {
         s.skill_storage_location = location.to_string();
         s.skill_sync_method = sync_method.to_string();
         s.shared_skills = location == "unified";
+        self.save()
+    }
+
+    /// 会话正文搜索开关（保存）。
+    pub fn set_session_content_search(&mut self, enabled: bool) -> Result<()> {
+        self.config.settings.session_content_search = enabled;
         self.save()
     }
 

@@ -558,6 +558,10 @@ pub struct SwitchApp {
     /// 会话多选：已选会话路径集合 + 批量删除确认列表。
     pub(crate) session_selected: std::collections::BTreeSet<String>,
     pub(crate) session_batch_delete: Option<Vec<String>>,
+    /// 会话正文搜索命中路径集合 + 状态 + 是否扫描中。
+    pub(crate) session_content_hits: std::collections::BTreeSet<String>,
+    pub(crate) session_content_msg: String,
+    pub(crate) session_content_scanning: bool,
     /// 会话加载中。
     pub(crate) sessions_loading: bool,
     /// 会话来源工具（Claude/Codex）。
@@ -875,6 +879,9 @@ impl SwitchApp {
             session_delete: None,
             session_selected: std::collections::BTreeSet::new(),
             session_batch_delete: None,
+            session_content_hits: std::collections::BTreeSet::new(),
+            session_content_msg: String::new(),
+            session_content_scanning: false,
             sessions_loading: false,
             session_tool: ns_sessions::SessionTool::Claude,
             session_viewing: None,
@@ -5768,6 +5775,37 @@ impl SwitchApp {
                 this.sessions = sessions;
                 this.sessions_loading = false;
                 this.session_selected.clear();
+                this.session_content_hits.clear();
+                this.session_content_msg.clear();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 会话正文全文搜索（读取会话文件内容，后台扫描）。
+    fn search_session_contents(&mut self, cx: &mut Context<Self>) {
+        let query = self.session_search.read(cx).text().trim().to_string();
+        if query.is_empty() {
+            self.session_content_msg = "请输入搜索关键词".into();
+            self.session_content_hits.clear();
+            cx.notify();
+            return;
+        }
+        self.session_content_scanning = true;
+        self.session_content_msg = format!("正在扫描会话正文（{query}）…");
+        cx.notify();
+        let sessions = self.sessions.clone();
+        cx.spawn(async move |this, cx| {
+            let hits = cx
+                .background_executor()
+                .spawn(async move { ns_sessions::search_session_contents(&sessions, &query) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.session_content_scanning = false;
+                this.session_content_msg = format!("正文命中 {} 个会话", hits.len());
+                this.session_content_hits = hits;
                 cx.notify();
             })
             .ok();
@@ -13714,7 +13752,18 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     /// 渲染 M10 会话页：列表 / 搜索 / 分组 / 批量删除。
     fn render_sessions_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let query = self.session_search.read(cx).text();
-        let filtered = ns_sessions::filter_sessions(&self.sessions, &query);
+        let mut filtered = ns_sessions::filter_sessions(&self.sessions, &query);
+        // 开启正文搜索且有命中时，并入命中会话（按路径去重）。
+        if !query.trim().is_empty() && !self.session_content_hits.is_empty() {
+            for s in &self.sessions {
+                if self.session_content_hits.contains(&s.path)
+                    && !filtered.iter().any(|f| f.path == s.path)
+                {
+                    filtered.push(s.clone());
+                }
+            }
+            filtered.sort_by(|a, b| b.mtime.cmp(&a.mtime));
+        }
         let grouped = ns_sessions::group_by_project(&filtered);
         let total = filtered.len();
         let delete_confirm = self.session_delete.clone();
@@ -13803,6 +13852,65 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     this.load_sessions(cx);
                                 }),
                             ))
+                            .when({
+                                let on = self
+                                    .store
+                                    .read()
+                                    .map(|s| s.config().settings.session_content_search)
+                                    .unwrap_or(false);
+                                on
+                            }, |el| {
+                                el.child(
+                                    widgets::ghost_button(("sessions-content-search", 0usize), "搜索正文")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.search_session_contents(cx);
+                                        })),
+                                )
+                            })
+                            .child(
+                                widgets::ghost_button(
+                                    ("sessions-content-toggle", 0usize),
+                                    format!(
+                                        "正文搜索：{}",
+                                        if self
+                                            .store
+                                            .read()
+                                            .map(|s| s.config().settings.session_content_search)
+                                            .unwrap_or(false)
+                                        {
+                                            "开"
+                                        } else {
+                                            "关"
+                                        }
+                                    ),
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let cur = this
+                                        .store
+                                        .read()
+                                        .map(|s| s.config().settings.session_content_search)
+                                        .unwrap_or(false);
+                                    let next = !cur;
+                                    if this
+                                        .store
+                                        .write()
+                                        .expect("store lock")
+                                        .set_session_content_search(next)
+                                        .is_ok()
+                                    {
+                                        this.status = format!(
+                                            "会话正文搜索已{}",
+                                            if next { "开启" } else { "关闭" }
+                                        );
+                                        this.status_tone = StatusTone::Success;
+                                        if !next {
+                                            this.session_content_hits.clear();
+                                            this.session_content_msg.clear();
+                                        }
+                                    }
+                                    cx.notify();
+                                })),
+                            )
                             .when(!self.session_selected.is_empty(), |el| {
                                 el.child(widgets::ghost_button(
                                     ("sessions-clear-selected", 0usize),
@@ -13840,8 +13948,26 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .pb(px(48.))
             .child(
                 div()
-                    .w(px(280.))
-                    .child(self.session_search.clone()),
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .w(px(280.))
+                            .child(self.session_search.clone()),
+                    )
+                    .when(!self.session_content_msg.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(if self.session_content_scanning {
+                                    theme::text_faint()
+                                } else {
+                                    theme::text_dim()
+                                })
+                                .child(self.session_content_msg.clone()),
+                        )
+                    }),
             )
             .child(if self.sessions_loading {
                 div()

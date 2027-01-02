@@ -931,3 +931,9 @@
   - `ns-skills::manager::migrate_storage(target, paths, tools)`：unified → 各工具目录技能复制到 `~/.agents/skills` 并从原目录移除（同名去重；Codex 目录本身即统一目录故跳过）；per_tool → 统一目录技能复制到各工具目录并移除统一目录副本；单测 `migrate_storage_roundtrip_between_per_tool_and_unified`。
   - `SkillsPanel` 新增 `storage_open`/`storage_location`/`storage_sync`/`storage_confirm`/`storage_msg` + `open_storage`/`migrate_storage_to`；Skills 页头新增「存储与同步」按钮；对话框（560 宽：存储位置单选 + 目标目录与已安装数 + 移动并切换/打开目录 + 同步方式单选即时保存 + 状态）；「移动并切换」确认浮层（420 宽：迁移数量、原目录移除与自动备份说明、取消/确认移动）；打开目录按平台调用 open/explorer/xdg-open；Esc 关闭确认/对话框。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **395 通过/0 失败**。
+
+- 2026-12-31（续117）：**会话正文全文搜索**（对比 cc-switch `sessionContentSearchEnabled` 会话内容检索）。
+  - `ns-sessions::search_session_contents(sessions, query)`：读取会话文件内容做大小写不敏感子串匹配，返回命中路径集合；单测 `search_session_contents_finds_query_in_body`。
+  - `ns-store::Settings.session_content_search`（默认关）+ `Store::set_session_content_search`。
+  - 会话页头新增「正文搜索：开/关」切换与（开启时）「搜索正文」按钮；后台扫描当前工具全部会话正文，命中路径并入筛选结果（按路径去重、按时间排序），搜索框旁显示扫描状态/命中数量；切换工具或刷新时清空命中。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **396 通过/0 失败**。
