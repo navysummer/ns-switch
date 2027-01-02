@@ -7,7 +7,8 @@
 
 mod pricing;
 pub use pricing::{
-    CustomPrice, ModelPrice, cost, cost_with_custom, import_models_dev, model_price,
+    CustomPrice, ModelPrice, ModelsDevModel, ModelsDevProvider, cost, cost_with_custom,
+    fetch_models_dev_catalog, import_models_dev, model_price, parse_models_dev_catalog,
 };
 mod session;
 pub use session::*;

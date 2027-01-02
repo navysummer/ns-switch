@@ -145,6 +145,91 @@ pub fn import_models_dev() -> anyhow::Result<std::collections::BTreeMap<String, 
     Ok(map)
 }
 
+/// models.dev 目录中的一个模型条目。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelsDevModel {
+    pub id: String,
+    pub name: String,
+    pub price: CustomPrice,
+}
+
+/// models.dev 目录中的一个提供商。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelsDevProvider {
+    pub id: String,
+    pub name: String,
+    pub models: Vec<ModelsDevModel>,
+}
+
+/// 解析 models.dev `api.json` 为提供商 → 模型目录（纯函数，便于测试）。
+pub fn parse_models_dev_catalog(text: &str) -> anyhow::Result<Vec<ModelsDevProvider>> {
+    let root: serde_json::Value = serde_json::from_str(text)
+        .map_err(|e| anyhow::anyhow!("models.dev 响应解析失败: {e}"))?;
+    let obj = root
+        .as_object()
+        .ok_or_else(|| anyhow::anyhow!("models.dev 响应非对象"))?;
+    let mut providers = Vec::new();
+    for (pid, provider) in obj {
+        let Some(models) = provider.get("models").and_then(|m| m.as_object()) else {
+            continue;
+        };
+        let pname = provider
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or(pid)
+            .to_string();
+        let mut list = Vec::new();
+        for (mid, model) in models {
+            let Some(cost) = model.get("cost") else {
+                continue;
+            };
+            let Some(input) = cost.get("input").and_then(|v| v.as_f64()) else {
+                continue;
+            };
+            let output = cost.get("output").and_then(|v| v.as_f64()).unwrap_or(input);
+            let cache_read = cost.get("cache_read").and_then(|v| v.as_f64());
+            let mname = model
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or(mid)
+                .to_string();
+            list.push(ModelsDevModel {
+                id: mid.to_lowercase(),
+                name: mname,
+                price: CustomPrice::new(input, output, cache_read),
+            });
+        }
+        if list.is_empty() {
+            continue;
+        }
+        list.sort_by(|a, b| a.id.cmp(&b.id));
+        providers.push(ModelsDevProvider {
+            id: pid.clone(),
+            name: pname,
+            models: list,
+        });
+    }
+    providers.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(providers)
+}
+
+/// 下载并解析 models.dev 目录（curl 子进程）。
+pub fn fetch_models_dev_catalog() -> anyhow::Result<Vec<ModelsDevProvider>> {
+    let out = std::process::Command::new("curl")
+        .args(["-sS", "-m", "30", "https://models.dev/api.json"])
+        .output()
+        .map_err(|e| anyhow::anyhow!("curl failed: {e}"))?;
+    if !out.status.success() {
+        return Err(anyhow::anyhow!(
+            "models.dev 下载失败 ({}): {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    parse_models_dev_catalog(&text)
+}
+
 /// 查询模型单价（前缀匹配，未收录返回 None）。
 pub fn model_price(model: &str) -> Option<ModelPrice> {
     let m = model.to_lowercase();
@@ -233,5 +318,38 @@ mod tests {
                 eprintln!("models.dev 网络不可用，跳过");
             }
         }
+    }
+
+    #[test]
+    fn parses_models_dev_catalog() {
+        let text = r#"{
+            "openai": {"name": "OpenAI", "models": {
+                "gpt-5": {"name": "GPT-5", "cost": {"input": 1.25, "output": 10, "cache_read": 0.125}},
+                "no-cost": {"name": "Free"}
+            }},
+            "empty": {"name": "Empty", "models": {}},
+            "anthropic": {"models": {
+                "Claude-Sonnet-4": {"name": "Claude Sonnet 4", "cost": {"input": 3, "output": 15}}
+            }}
+        }"#;
+        let catalog = parse_models_dev_catalog(text).unwrap();
+        assert_eq!(catalog.len(), 2, "{catalog:?}");
+        // 按 provider 名称排序：anthropic（无 name → id）在 OpenAI 前？
+        // "anthropic" < "OpenAI"（不区分大小写）。
+        assert_eq!(catalog[0].id, "anthropic");
+        assert_eq!(catalog[1].id, "openai");
+        let oai = &catalog[1];
+        assert_eq!(oai.name, "OpenAI");
+        assert_eq!(oai.models.len(), 1, "无 cost 的模型应跳过");
+        assert_eq!(oai.models[0].id, "gpt-5");
+        assert_eq!(oai.models[0].name, "GPT-5");
+        assert_eq!(oai.models[0].price.input_per_mtok, 1.25);
+        assert_eq!(oai.models[0].price.output_per_mtok, 10.0);
+        assert_eq!(oai.models[0].price.cache_read_per_mtok, Some(0.125));
+        // 模型 id 小写化。
+        assert_eq!(catalog[0].models[0].id, "claude-sonnet-4");
+        assert!(catalog[0].models[0].price.cache_read_per_mtok.is_none());
+        // 非对象响应报错。
+        assert!(parse_models_dev_catalog("[]").is_err());
     }
 }

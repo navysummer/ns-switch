@@ -563,6 +563,13 @@ pub struct SwitchApp {
     /// 自动同步间隔（分钟）。
     pub(crate) sync_interval: gpui::Entity<crate::text_field::TextField>,
     pub(crate) price_model: gpui::Entity<crate::text_field::TextField>,
+    /// models.dev 定价选择器：是否打开、目录缓存、搜索框、已选模型、状态。
+    pub(crate) modelsdev_open: bool,
+    pub(crate) modelsdev_catalog: Vec<ns_usage::ModelsDevProvider>,
+    pub(crate) modelsdev_query: gpui::Entity<crate::text_field::TextField>,
+    pub(crate) modelsdev_selected: std::collections::BTreeSet<String>,
+    pub(crate) modelsdev_status: String,
+    pub(crate) modelsdev_loading: bool,
     pub(crate) price_input: gpui::Entity<crate::text_field::TextField>,
     pub(crate) price_output: gpui::Entity<crate::text_field::TextField>,
     pub(crate) price_cache: gpui::Entity<crate::text_field::TextField>,
@@ -821,6 +828,12 @@ impl SwitchApp {
             sync_bucket: cx.new(|cx| crate::text_field::TextField::new("S3 bucket（S3 用）", cx)),
             sync_interval: cx.new(|cx| crate::text_field::TextField::new("自动同步间隔（分钟，0=关）", cx)),
             price_model: cx.new(|cx| crate::text_field::TextField::new("模型前缀（如 claude-sonnet-4-5）", cx)),
+            modelsdev_open: false,
+            modelsdev_catalog: Vec::new(),
+            modelsdev_query: cx.new(|cx| crate::text_field::TextField::new("搜索提供商或模型", cx)),
+            modelsdev_selected: std::collections::BTreeSet::new(),
+            modelsdev_status: String::new(),
+            modelsdev_loading: false,
             price_input: cx.new(|cx| crate::text_field::TextField::new("输入 $/1M", cx)),
             price_output: cx.new(|cx| crate::text_field::TextField::new("输出 $/1M", cx)),
             price_cache: cx.new(|cx| crate::text_field::TextField::new("缓存读 $/1M（可选）", cx)),
@@ -3369,6 +3382,305 @@ impl SwitchApp {
         cx.notify();
     }
 
+    /// 打开 models.dev 定价选择器（首次打开后台拉取目录）。
+    fn open_modelsdev_picker(&mut self, cx: &mut Context<Self>) {
+        self.modelsdev_open = true;
+        self.modelsdev_selected.clear();
+        self.modelsdev_query.update(cx, |f, _| f.set_text(""));
+        if self.modelsdev_catalog.is_empty() && !self.modelsdev_loading {
+            self.modelsdev_loading = true;
+            self.modelsdev_status = "正在从 models.dev 拉取模型目录…".into();
+            cx.spawn(async move |this, cx| {
+                let result = cx
+                    .background_executor()
+                    .spawn(async { ns_usage::fetch_models_dev_catalog() })
+                    .await;
+                this.update(cx, |this, cx| {
+                    this.modelsdev_loading = false;
+                    match result {
+                        Ok(catalog) => {
+                            let n: usize = catalog.iter().map(|p| p.models.len()).sum();
+                            this.modelsdev_status = format!(
+                                "共 {} 个提供商 / {} 个模型",
+                                catalog.len(),
+                                n
+                            );
+                            this.modelsdev_catalog = catalog;
+                        }
+                        Err(e) => {
+                            this.modelsdev_status = format!("拉取目录失败: {e}");
+                        }
+                    }
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    /// 把选择器中勾选的模型定价写入自定义定价表。
+    fn import_selected_modelsdev(&mut self, cx: &mut Context<Self>) {
+        let mut n = 0usize;
+        let selected = self.modelsdev_selected.clone();
+        {
+            let mut store = self.store.write().expect("store lock");
+            for provider in &self.modelsdev_catalog {
+                for m in &provider.models {
+                    if !selected.contains(&m.id) {
+                        continue;
+                    }
+                    if store
+                        .set_custom_price(
+                            &m.id,
+                            m.price.input_per_mtok,
+                            m.price.output_per_mtok,
+                            m.price.cache_read_per_mtok,
+                        )
+                        .is_ok()
+                    {
+                        n += 1;
+                    }
+                }
+            }
+        }
+        self.modelsdev_status = format!("已导入 {n} 个模型定价");
+        self.pricing_status = format!("已从 models.dev 导入 {n} 个模型定价");
+        self.modelsdev_selected.clear();
+        self.modelsdev_open = false;
+        cx.notify();
+    }
+
+    /// 渲染 models.dev 定价选择器对话框（对齐 cc-switch `ModelsDevPickerDialog`）。
+    fn render_modelsdev_picker_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let query = self.modelsdev_query.read(cx).text().trim().to_lowercase();
+        let mut rows: Vec<(String, ns_usage::ModelsDevModel)> = Vec::new();
+        for p in &self.modelsdev_catalog {
+            for m in &p.models {
+                if query.is_empty()
+                    || p.name.to_lowercase().contains(&query)
+                    || p.id.to_lowercase().contains(&query)
+                    || m.id.contains(&query)
+                    || m.name.to_lowercase().contains(&query)
+                {
+                    rows.push((p.name.clone(), m.clone()));
+                }
+            }
+        }
+        let total = rows.len();
+        rows.truncate(150);
+        let selected_count = self.modelsdev_selected.len();
+        div()
+            .id("modelsdev-picker-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(600.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(24.))
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child("从 models.dev 选择模型导入"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .child("勾选模型后写入自定义定价表（USD / 1M tokens），覆盖内置价目。"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(div().flex_1().child(self.modelsdev_query.clone()))
+                            .child(
+                                widgets::ghost_button("modelsdev-filter", "筛选").on_click(
+                                    cx.listener(|_this, _, _, cx| {
+                                        cx.notify();
+                                    }),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(theme::text_faint())
+                            .child(format!(
+                                "{}（显示前 {} 条）· 已选 {}",
+                                self.modelsdev_status, rows.len(), selected_count
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("modelsdev-list")
+                            .max_h(px(300.))
+                            .overflow_y_scroll()
+                            .flex_col()
+                            .gap(px(4.))
+                            .children(if rows.is_empty() {
+                                vec![div()
+                                    .py(px(24.))
+                                    .text_size(px(12.))
+                                    .text_color(theme::text_faint())
+                                    .child(if self.modelsdev_loading {
+                                        "加载中…"
+                                    } else if total == 0 {
+                                        "无匹配模型"
+                                    } else {
+                                        "无匹配模型"
+                                    })
+                                    .into_any_element()]
+                            } else {
+                                rows.into_iter()
+                                    .enumerate()
+                                    .map(|(i, (provider, m))| {
+                                        let checked = self.modelsdev_selected.contains(&m.id);
+                                        let id = m.id.clone();
+                                        let price = format!(
+                                            "${}/{} /cache {}",
+                                            m.price.input_per_mtok,
+                                            m.price.output_per_mtok,
+                                            m.price
+                                                .cache_read_per_mtok
+                                                .map(|c| c.to_string())
+                                                .unwrap_or_else(|| "—".into())
+                                        );
+                                        div()
+                                            .id(("modelsdev-row", i))
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .px(px(8.))
+                                            .py(px(6.))
+                                            .rounded(px(6.))
+                                            .border_1()
+                                            .border_color(if checked {
+                                                theme::accent()
+                                            } else {
+                                                theme::stroke_a(0.1)
+                                            })
+                                            .bg(if checked {
+                                                theme::panel_a(0.6)
+                                            } else {
+                                                theme::panel_a(0.3)
+                                            })
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                if !this.modelsdev_selected.remove(&id) {
+                                                    this.modelsdev_selected.insert(id.clone());
+                                                }
+                                                cx.notify();
+                                            }))
+                                            .child(
+                                                div()
+                                                    .w(px(14.))
+                                                    .text_size(px(12.))
+                                                    .text_color(if checked {
+                                                        theme::accent()
+                                                    } else {
+                                                        theme::text_faint()
+                                                    })
+                                                    .child(if checked { "✓" } else { "○" }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .flex_col()
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(12.))
+                                                            .text_color(theme::text())
+                                                            .child(format!("{} · {}", provider, m.id)),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(10.5))
+                                                            .text_color(theme::text_faint())
+                                                            .child(m.name.clone()),
+                                                    ),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(10.5))
+                                                    .text_color(theme::text_dim())
+                                                    .child(price),
+                                            )
+                                            .into_any_element()
+                                    })
+                                    .collect()
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                widgets::ghost_button("modelsdev-select-all", "全选当前筛选")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let q = this.modelsdev_query.read(cx).text().trim().to_lowercase();
+                                        for p in &this.modelsdev_catalog {
+                                            for m in &p.models {
+                                                if q.is_empty()
+                                                    || p.name.to_lowercase().contains(&q)
+                                                    || p.id.to_lowercase().contains(&q)
+                                                    || m.id.contains(&q)
+                                                    || m.name.to_lowercase().contains(&q)
+                                                {
+                                                    this.modelsdev_selected.insert(m.id.clone());
+                                                }
+                                            }
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                widgets::ghost_button("modelsdev-clear", "清空已选").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.modelsdev_selected.clear();
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(div().flex_1())
+                            .child(
+                                widgets::ghost_button("modelsdev-cancel", "取消").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.modelsdev_open = false;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::primary_button(
+                                    "modelsdev-import",
+                                    format!("导入选中（{}）", selected_count),
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.import_selected_modelsdev(cx);
+                                })),
+                            ),
+                    ),
+            )
+    }
+
     /// 从 models.dev API 拉取定价并批量写入自定义定价表。
     fn import_models_dev_pricing(&mut self, cx: &mut Context<Self>) {
         self.pricing_status = "正在从 models.dev 拉取定价…".into();
@@ -4998,6 +5310,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.mcp.sync_targets_open = None;
         } else if self.mcp.dialog_open {
             self.mcp.dialog_open = false;
+        } else if self.modelsdev_open {
+            self.modelsdev_open = false;
         } else if self.usage_export_open {
             self.usage_export_open = false;
         } else if self.skills.backup_open {
@@ -9953,6 +10267,12 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.import_models_dev_pricing(cx);
                                     })),
+                            )
+                            .child(
+                                widgets::ghost_button("price-pick-models", "选择模型导入")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_modelsdev_picker(cx);
+                                    })),
                             ),
                     )
                     .child(if pricing.is_empty() {
@@ -14432,6 +14752,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             })
             .child(if self.usage_export_open {
                 self.render_usage_export_dialog(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.modelsdev_open {
+                self.render_modelsdev_picker_dialog(cx).into_any_element()
             } else {
                 div().into_any_element()
             })

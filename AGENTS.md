@@ -879,3 +879,8 @@
 - 2026-12-31（续106）：**用量「导出数据」对话框**（对比 cc-switch `UsageExportDialog.tsx`）。
   - `SwitchApp` 新增 `usage_export_open`/`usage_export_format`（xlsx/csv）/`usage_export_scope`（range/all）；用量页头导出按钮改为单个「导出数据」打开 `render_usage_export_dialog`（520 宽：格式卡片 Excel/CSV + 范围卡片 当前日期范围/全部数据 + 取消/导出，选中金色描边）；`export_usage_from_dialog` 按范围过滤明细（`filter_usage_details_by_days`：days=0 不过滤，否则保留最近 N 天，含单测）后调用 `export_usage_xlsx_with`/`export_usage_csv_with`（原 `export_usage_xlsx`/`export_usage_csv` 重构为带明细参数版本）；Esc 关闭。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **376 通过/0 失败**。
+
+- 2026-12-31（续107）：**models.dev 定价选择器**（对比 cc-switch `ModelsDevPickerDialog.tsx`）。
+  - `ns-usage::pricing`：`ModelsDevModel { id, name, price }` / `ModelsDevProvider { id, name, models }`、`parse_models_dev_catalog`（纯函数：解析 `api.json` 提供商 → 模型，跳过无 cost 条目、模型 id 小写化、按提供商名排序）、`fetch_models_dev_catalog`（curl 下载）；单测 `parses_models_dev_catalog`。
+  - 设置 → 数据 自定义定价卡片新增「选择模型导入」按钮 → `render_modelsdev_picker_dialog`（600 宽：搜索框 + 筛选按钮、状态行、可滚动列表最多 150 条（提供商·模型 id / 模型名 / 价格）、点击勾选、全选当前筛选 / 清空已选 / 取消 / 导入选中）；`open_modelsdev_picker`（首次打开后台拉取目录）、`import_selected_modelsdev`（勾选模型写入自定义定价表并关闭）；Esc 关闭。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **377 通过/0 失败**。
