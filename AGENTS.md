@@ -1190,3 +1190,13 @@
   - **MCP 边界**：Dsh 的 MCP 条目在 `cordis.patch.yml` 嵌套 `insert` 序列里，`read_tool` 返回空、`write_tool` 明确报「暂未支持」，不加入 `MCP_TOOLS`。
   - 测试：新增 `dsh_patch_writes_provider_into_root_sequence_and_credentials`（根序列写入/幂等/保留其它 provider/凭据 refs）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **490 通过/0 失败**（20 工具全部通过 `every_preset_switches_through_engine`）。
+
+- 2026-12-31（续158）：**Qoder / ZCode / DSH 用量扫描 + WorkBuddy 账号额度（WBIPC）**（对照 cc-switch `session_usage_{qoder,zcode,dsh}.rs`、`workbuddy_account/quota.rs`）。
+  - **`ns-usage::tool_sessions`**（新模块）：
+    - `parse_qoder_usage` / `scan_qoder_usage`：`~/.qoder/projects/**/*.jsonl` + `~/.qoder-cn/projects/**/*.jsonl` 的 Anthropic 形状 assistant 记录；`input_tokens` 扣缓存读写得新输入；按 `message.id`/`requestId`/`uuid` 去重取最大计数；`customProviderId/` 前缀剥离。
+    - `parse_zcode_usage_rows` / `scan_zcode_usage`：`~/.zcode/cli/db/db.sqlite` 的 `model_usage`（`sqlite3 -json`），过滤 `status='running'`，input 含缓存读写。
+    - `parse_dsh_usage` / `scan_dsh_usage`：`$DSH_HOME/sessions/*/*/session.v4.jsonl[.zstd]` 的 `assistant/message` + `compaction/summary` 事件（按 message id / compactionId 去重）；`.zstd` 多帧拼接，`scan_zstd_frames` 只取完整帧再用 `zstd -d -c` 解压（尾帧残缺丢弃）。
+    - 应用层 `refresh_session_stats` 合并三工具统计/明细/每日；图表「图表包含」筛选与请求明细来源列新增 Qoder / ZCode / DSH。
+  - **WorkBuddy 账号额度**（`ns-usage::workbuddy_quota`）：WBIPC unix socket 会话——读 `~/.workbuddy/wbipc/endpoint.json`（国际版兜底）、`session_hello` → `session_challenge`（校验服务端 `server_proof` 的 HMAC-SHA256）→ `session_prove` → `session_hello_ack` → `broker/GetPipe` 取 `wb.request` 通道 → `http.fetch` POST `/billing/meter/get-user-resource-summary`（个人）或 `/v2/billing/meter/get-enterprise-user-usage`（企业号）；套餐明细接口补到期时间（复用 CodeBuddy 的 `package_detail_requests`/`parse_package_expiries`）；`ticket` 不入日志、不调用写接口。Windows 命名管道端点明确报「暂未支持」。4 单测（ticket_id、proof_mac 域分离、发现文件解析、缺文件报 not_running）。
+  - **UI**：授权中心页新增「WorkBuddy 账号额度」卡片（查询额度 + 企业号切换 pill + 套餐/积分/到期行 + 只读说明）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **498 通过/0 失败**。

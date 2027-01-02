@@ -72,7 +72,7 @@ const SLICE_CAPACITY_TYPE: i64 = 4;
 const BILLING_UTC_OFFSET_SECS: i64 = 8 * 3600;
 const NEVER_EXPIRES_AFTER_MS: i64 = 10 * 365 * 24 * 3600 * 1000;
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -331,15 +331,15 @@ pub fn base_url(domain: Option<&str>) -> Option<String> {
 }
 
 #[derive(Debug, PartialEq)]
-struct Credits {
-    plan_name: Option<String>,
-    is_paid: bool,
-    enterprise: bool,
-    unlimited: bool,
-    total: f64,
-    remaining: f64,
-    used: f64,
-    expiries: Option<Vec<WorkBuddyCreditExpiry>>,
+pub(crate) struct Credits {
+    pub(crate) plan_name: Option<String>,
+    pub(crate) is_paid: bool,
+    pub(crate) enterprise: bool,
+    pub(crate) unlimited: bool,
+    pub(crate) total: f64,
+    pub(crate) remaining: f64,
+    pub(crate) used: f64,
+    pub(crate) expiries: Option<Vec<WorkBuddyCreditExpiry>>,
 }
 
 /// 数字或数字字符串（后端积分给的是 `"123.45"` 这样的字符串）；认不出、负数都按 0。
@@ -350,13 +350,13 @@ fn amount(value: Option<&Value>) -> f64 {
 }
 
 #[derive(Debug, PartialEq)]
-enum ParseOutcome {
+pub(crate) enum ParseOutcome {
     Ok(Credits),
     Rejected(String),
 }
 
 /// 拆开 `{code, msg, data}`：`code != 0` 时返回后端的 msg；`data` 不是对象时为 `None`。
-fn envelope(body: &str) -> Result<Option<Value>, String> {
+pub(crate) fn envelope(body: &str) -> Result<Option<Value>, String> {
     let value: Value =
         serde_json::from_str(body).map_err(|_| "WorkBuddy Code 返回的内容认不出".to_string())?;
     let code = value.get("code").and_then(Value::as_i64).unwrap_or(0);
@@ -373,7 +373,7 @@ fn envelope(body: &str) -> Result<Option<Value>, String> {
     Ok(value.get("data").filter(|d| d.is_object()).cloned())
 }
 
-fn parse_personal(body: &str) -> ParseOutcome {
+pub(crate) fn parse_personal(body: &str) -> ParseOutcome {
     let data = match envelope(body) {
         Ok(Some(data)) => data,
         Ok(None) => return ParseOutcome::Rejected("WorkBuddy Code 没有返回额度".into()),
@@ -411,7 +411,7 @@ fn parse_personal(body: &str) -> ParseOutcome {
     })
 }
 
-fn parse_enterprise(body: &str, now: i64) -> ParseOutcome {
+pub(crate) fn parse_enterprise(body: &str, now: i64) -> ParseOutcome {
     let data = match envelope(body) {
         Ok(Some(data)) => data,
         Ok(None) => return ParseOutcome::Rejected("WorkBuddy Code 没有返回额度".into()),
@@ -463,7 +463,7 @@ fn enterprise_cycle_expiry(
         })
 }
 
-fn summary_package_codes(body: &str) -> Vec<String> {
+pub(crate) fn summary_package_codes(body: &str) -> Vec<String> {
     let Ok(doc) = serde_json::from_str::<Value>(body) else {
         return Vec::new();
     };

@@ -41,7 +41,11 @@ pub use step_plan::*;
 mod poster;
 pub use poster::*;
 mod workbuddy;
+mod tool_sessions;
+mod workbuddy_quota;
 pub use workbuddy::*;
+pub use tool_sessions::*;
+pub use workbuddy_quota::*;
 
 
 use std::path::Path;
