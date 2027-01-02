@@ -9285,6 +9285,91 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     )
                             }))
                     })
+                    .child({
+                        let buckets = self
+                            .store
+                            .read()
+                            .expect("store lock")
+                            .backup_storage_buckets();
+                        let total: u64 = buckets.iter().map(|b| b.bytes).sum();
+                        let group_count = buckets.len();
+                        let fmt = |bytes: u64| -> String {
+                            if bytes >= 1024 * 1024 {
+                                format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+                            } else if bytes >= 1024 {
+                                format!("{:.1} KB", bytes as f64 / 1024.0)
+                            } else {
+                                format!("{bytes} B")
+                            }
+                        };
+                        let rows: Vec<gpui::AnyElement> = if buckets.is_empty() {
+                            vec![div()
+                                .text_size(px(11.))
+                                .text_color(theme::text_faint())
+                                .child("暂无备份目录")
+                                .into_any_element()]
+                        } else {
+                            buckets
+                                .into_iter()
+                                .map(|b| {
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(theme::text_dim())
+                                        .child(format!(
+                                            "{} · {} 个文件 · {}",
+                                            b.name,
+                                            b.files,
+                                            fmt(b.bytes)
+                                        ))
+                                        .into_any_element()
+                                })
+                                .collect()
+                        };
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_size(px(11.))
+                                            .text_color(theme::text_faint())
+                                            .child(format!(
+                                                "备份存储占用（{} 组，合计 {}）",
+                                                group_count,
+                                                fmt(total)
+                                            )),
+                                    )
+                                    .child(
+                                        widgets::ghost_button("backup-prune", "清理 30 天前备份")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                let r = this
+                                                    .store
+                                                    .read()
+                                                    .expect("store lock")
+                                                    .prune_backups(30);
+                                                match r {
+                                                    Ok(n) => {
+                                                        this.backup_status = format!(
+                                                            "已清理 {n} 个 30 天前的备份文件"
+                                                        );
+                                                        this.status = this.backup_status.clone();
+                                                    }
+                                                    Err(e) => {
+                                                        this.backup_status =
+                                                            format!("清理失败: {e}");
+                                                    }
+                                                }
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                            .children(rows)
+                    })
                     .when(!self.backup_status.is_empty(), |el| {
                         el.child(
                             div()

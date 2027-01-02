@@ -870,3 +870,8 @@
   - `ns-usage::copilot`：`read_copilot_token`（`~/.config/github-copilot/hosts.json` → `github.com.oauth_token`）、`copilot_usage_to_usage`（`quota_snapshots.premium_interactions.{entitlement,remaining}` → total/used/remaining，`quota_reset_date` 日期转 Unix 秒，unit `premium`）、`query_copilot_usage`（curl GET `api.github.com/copilot_internal/user`，带 Copilot Chat UA/Editor-Version 头）；2 单测。
   - `query_usage` 接线：无自定义脚本且供应商名/ID 含 copilot 时读本机 token 自动查询。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **374 通过/0 失败**。
+
+- 2026-12-31（续105）：**备份存储占用概览与旧备份清理**（对比 cc-switch `BackupStorageSection.tsx`）。
+  - `ns-store::Store`：`backup_storage_buckets()`（遍历 `backups/` 一级目录统计文件数与字节数，按大小降序）、`prune_backups(older_than_days)`（删除早于 N 天的文件并清理空目录，保留 `skills/` 技能备份）；`BackupBucket { name, files, bytes }` + 单测 `backup_storage_buckets_and_prune`（构造手动/首写/技能备份、改 mtime 为 10 天前、断言只删旧文件且 skills 保留）。
+  - 设置 → 数据「备份与环境」卡片新增「备份存储占用（N 组，合计 X）」分组明细 + 「清理 30 天前备份」按钮（`backup_status` 反馈）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **375 通过/0 失败**。

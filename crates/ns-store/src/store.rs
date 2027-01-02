@@ -686,6 +686,52 @@ impl Store {
         Ok(())
     }
 
+    /// 备份存储占用概览：按 `backups/` 下的一级目录分组统计文件数与字节数。
+    pub fn backup_storage_buckets(&self) -> Vec<BackupBucket> {
+        let root = self.backups_root();
+        let Ok(rd) = fs::read_dir(&root) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for entry in rd.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_string();
+            let (files, bytes) = walk_dir_stats(&path);
+            out.push(BackupBucket { name, files, bytes });
+        }
+        out.sort_by(|a, b| b.bytes.cmp(&a.bytes).then(a.name.cmp(&b.name)));
+        out
+    }
+
+    /// 清理 `backups/` 下修改时间早于 `older_than_days` 天的文件（空目录一并清理），
+    /// 返回删除的文件数。`skills/` 子目录（技能备份）不清理。
+    pub fn prune_backups(&self, older_than_days: u64) -> Result<usize> {
+        let root = self.backups_root();
+        let Ok(rd) = fs::read_dir(&root) else {
+            return Ok(0);
+        };
+        let cutoff = std::time::SystemTime::now()
+            .checked_sub(std::time::Duration::from_secs(older_than_days * 86400));
+        let Some(cutoff) = cutoff else {
+            return Ok(0);
+        };
+        let mut removed = 0usize;
+        for entry in rd.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            if entry.file_name() == "skills" {
+                continue;
+            }
+            removed += prune_dir(&path, cutoff)?;
+        }
+        Ok(removed)
+    }
+
     /// 从备份恢复原文件（复制备份内容到 `.source` 标记的路径）。
     pub fn restore_backup(&self, backup_path: &str) -> Result<()> {
         let backup = Path::new(backup_path);
@@ -1494,6 +1540,57 @@ impl Store {
 /// 同步冲突备份：本地 config 与远端不同时，备份本地到 `backups/sync/`。
 ///
 /// 返回是否创建了备份（纯函数，便于单测）。
+/// 备份存储分组占用。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupBucket {
+    pub name: String,
+    pub files: usize,
+    pub bytes: u64,
+}
+
+fn walk_dir_stats(dir: &Path) -> (usize, u64) {
+    let mut files = 0usize;
+    let mut bytes = 0u64;
+    let Ok(rd) = fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            let (f, b) = walk_dir_stats(&p);
+            files += f;
+            bytes += b;
+        } else if let Ok(meta) = p.metadata() {
+            files += 1;
+            bytes += meta.len();
+        }
+    }
+    (files, bytes)
+}
+
+fn prune_dir(dir: &Path, cutoff: std::time::SystemTime) -> Result<usize> {
+    let mut removed = 0usize;
+    let Ok(rd) = fs::read_dir(dir) else {
+        return Ok(0);
+    };
+    for entry in rd.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            removed += prune_dir(&p, cutoff)?;
+            if fs::read_dir(&p).map(|mut it| it.next().is_none()).unwrap_or(false) {
+                let _ = fs::remove_dir(&p);
+            }
+        } else if let Ok(meta) = p.metadata() {
+            if let Ok(modified) = meta.modified() {
+                if modified < cutoff && fs::remove_file(&p).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+    }
+    Ok(removed)
+}
+
 fn backup_sync_conflict(config_path: &Path, local: &Config) -> bool {
     let Ok(local_raw) = fs::read_to_string(config_path) else {
         return false;
@@ -2544,5 +2641,43 @@ mod app_toggle_tests {
         assert!(!back.enabled && back.five_hour_threshold == 90 && back.weekly_threshold == 97);
         let out = serde_json::to_value(&back).unwrap();
         assert!(out.get("fiveHourThreshold").is_some());
+    }
+
+    #[test]
+    fn backup_storage_buckets_and_prune() {
+        let dir = std::env::temp_dir().join(format!("ns-store-bkup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open_at(dir.clone()).unwrap();
+        // 构造手动备份与首写备份。
+        store.manual_backup().unwrap();
+        let first = store.backups_root().join("live-first-write");
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::write(first.join("a.bak"), b"12345").unwrap();
+        std::fs::write(first.join("a.bak.source"), b"/tmp/x").unwrap();
+        let buckets = store.backup_storage_buckets();
+        let manual = buckets.iter().find(|b| b.name == "manual").unwrap();
+        assert_eq!(manual.files, 1);
+        assert!(manual.bytes > 0);
+        let fw = buckets.iter().find(|b| b.name == "live-first-write").unwrap();
+        assert_eq!(fw.files, 2);
+        assert_eq!(fw.bytes, 11);
+        // 把文件 mtime 改成 10 天前 → prune 删除，但 skills/ 不删。
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(10 * 86400);
+        let skills = store.backups_root().join("skills");
+        std::fs::create_dir_all(skills.join("demo")).unwrap();
+        std::fs::write(skills.join("demo/SKILL.md"), b"x").unwrap();
+        let files = [first.join("a.bak"), first.join("a.bak.source"), skills.join("demo/SKILL.md")];
+        let f = fs::File::options().write(true).open(&first.join("a.bak")).unwrap();
+        f.set_modified(old).unwrap();
+        let f = fs::File::options().write(true).open(&first.join("a.bak.source")).unwrap();
+        f.set_modified(old).unwrap();
+        let f = fs::File::options().write(true).open(&skills.join("demo/SKILL.md")).unwrap();
+        f.set_modified(old).unwrap();
+        let removed = store.prune_backups(5).unwrap();
+        assert_eq!(removed, 2, "应只删除 live-first-write 下 2 个旧文件");
+        assert!(!first.join("a.bak").exists());
+        assert!(skills.join("demo/SKILL.md").exists(), "skills 备份不应被清理");
+        let _ = files;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
