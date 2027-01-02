@@ -153,6 +153,10 @@ pub fn plan_for_tool_in_result_opts(
             file: LiveFile::new("omp", dir.join("models.yml"), true),
             patch: Patch::Yaml(ns_live::omp_patch(&provider.id, cfg)),
         }],
+        Tool::Stepcode => vec![LivePlan {
+            file: LiveFile::new("stepcode", dir.join("models.json"), true),
+            patch: Patch::Json(ns_live::stepcode_patch(&provider.id, cfg)),
+        }],
         // Agy 卡只开终端，不写 live 文件。
         Tool::Agy => Vec::new(),
     };

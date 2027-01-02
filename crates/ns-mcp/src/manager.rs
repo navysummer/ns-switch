@@ -30,6 +30,7 @@ pub fn read_tool(tool: Tool, paths: &McpPaths) -> Result<Vec<McpServer>, String>
         Tool::Mcode => minimax::load(&paths.minimax_mcp()),
         Tool::Omp => omp::load(&paths.omp_mcp()),
         Tool::Agy => agy::load(&paths.agy_mcp()),
+        Tool::Stepcode => codex::load(&paths.stepcode_config()),
     }
 }
 
@@ -291,6 +292,15 @@ pub fn write_tool(
             let changed = agy::apply_servers(&mut doc, remove, upserts);
             if changed {
                 write_json(&path, &doc)?;
+            }
+            Ok(changed)
+        }
+        Tool::Stepcode => {
+            let path = paths.stepcode_config();
+            let mut doc = read_toml_or_empty(&path)?;
+            let changed = codex::apply_servers(&mut doc, remove, upserts);
+            if changed {
+                write_toml(&path, &doc)?;
             }
             Ok(changed)
         }

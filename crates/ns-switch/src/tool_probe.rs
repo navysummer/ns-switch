@@ -23,7 +23,8 @@ pub fn runtime_kind(tool: Tool) -> &'static str {
         | Tool::Mcode
         | Tool::Kimi
         | Tool::Agy
-        | Tool::Omp => "curl",
+        | Tool::Omp
+        | Tool::Stepcode => "curl",
         Tool::Opencode | Tool::Openclaw | Tool::Hermes | Tool::Pi => "CLI",
     }
 }
@@ -44,6 +45,7 @@ pub fn tool_bin(tool: Tool) -> Option<&'static str> {
         Tool::Kimi => Some("kimi"),
         Tool::Agy => Some("agy"),
         Tool::Omp => Some("omp"),
+        Tool::Stepcode => Some("stepcode"),
     }
 }
 
@@ -59,7 +61,7 @@ pub fn install_command(tool: Tool) -> &'static str {
         Tool::Pi => "npm install -g @mariozechner/pi-coding-agent",
         Tool::Agy => "curl -fsSL https://antigravity.google/cli/install.sh | bash",
         Tool::ClaudeDesktop => "从 https://claude.ai/download 下载安装 Claude Desktop",
-        Tool::Hermes | Tool::Mcode | Tool::Kimi | Tool::Omp => {
+        Tool::Hermes | Tool::Mcode | Tool::Kimi | Tool::Omp | Tool::Stepcode => {
             "请参考官方文档安装（安装后刷新应用页）"
         }
     }

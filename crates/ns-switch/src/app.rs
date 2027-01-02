@@ -311,6 +311,7 @@ fn tool_icon_id(tool: Tool) -> &'static str {
         Tool::Kimi => "kimi",
         Tool::Agy => "flow",
         Tool::Omp => "omp",
+        Tool::Stepcode => "stepcode",
     }
 }
 
@@ -20623,6 +20624,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 Tool::Kimi => "kimi",
                 Tool::Agy => "flow",
                 Tool::Omp => "omp",
+                Tool::Stepcode => "stepcode",
             }
         };
         let last_checked = self

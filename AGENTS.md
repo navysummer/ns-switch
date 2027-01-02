@@ -1161,3 +1161,11 @@
   - **接线**：`refresh_session_stats` 合并两工具统计/明细/每日；用量图表「图表包含」筛选与请求明细来源列新增 Step Code / WorkBuddy / CodeBuddy。
   - 测试：新增 `parses_raw_usage_with_cache_and_dedups_by_event_id`、`falls_back_to_agents_sdk_usage_without_raw_usage`、`scan_reads_projects_and_subagent_files`、`parses_codebuddy_steps_and_dedups_by_message_step`（ns-usage 89 通过）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **487 通过/0 失败**。
+
+- 2026-12-31（续154）：**新增工具 Step Code（14 工具）**（对照 cc-switch `stepcode_config.rs` / `src/config/stepcodeProviderPresets.ts`）。
+  - `Tool` 枚举新增 `Stepcode`（`id_str="stepcode"`、label `Step Code`、字形 `✧`、配置目录 `~/.stepcode`、主配置 `models.json`）；新增品牌图标 `stepcode.svg`（注册进 `ICONS` 与 `ICON_ASSETS`）。
+  - **live 切换**：`ns_live::stepcode_patch` 写 `models.json` 的 `providers.<id>`（`name`/`baseUrl`/`apiKey`/`api="openai-completions"`/`models[{id,name}]`）；`switch_engine` 新增 StepCode 计划（`~/.stepcode/models.json`）。
+  - **MCP**：Step Code MCP 在 `~/.stepcode/config.toml` 的 `[mcp_servers]`（复用 Codex TOML 适配器），`McpPaths::stepcode_config()` + `read_tool`/`write_tool`/`config_for` 分支，`MCP_TOOLS` 扩为 13。
+  - **预设**：新增 5 个 StepCode 预设（Step Plan Official / OpenAI / DeepSeek / OpenRouter / 88API）。
+  - **探测**：`tool_probe` 加 `stepcode` 可执行名与 runtime 类型。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **487 通过/0 失败**。

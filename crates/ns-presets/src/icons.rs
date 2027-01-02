@@ -23,6 +23,7 @@ pub const ICONS: &[(&str, &str, char)] = &[
     ("hermes", "Hermes", '⚡'),
     ("claw", "OpenClaw", '✪'),
     ("omp", "Oh My Pi", '◉'),
+    ("stepcode", "Step Code", '✧'),
 ];
 
 /// 图标配色预设：`(十六进制, 名称)`。

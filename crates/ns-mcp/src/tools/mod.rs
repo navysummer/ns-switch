@@ -149,6 +149,14 @@ impl McpPaths {
         dir.join("mcp.json")
     }
 
+    /// Step Code MCP 配置（`~/.stepcode/config.toml` 的 `[mcp_servers]` 表）。
+    pub fn stepcode_config(&self) -> PathBuf {
+        let dir = std::env::var_os("STEPCODE_CONFIG_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.home.join(".stepcode"));
+        dir.join("config.toml")
+    }
+
     /// 某工具的 MCP 配置文件（用户作用域；无项目上下文）。
     pub fn config_for(&self, tool: Tool) -> Option<PathBuf> {
         match tool {
@@ -164,6 +172,7 @@ impl McpPaths {
             Tool::Mcode => Some(self.minimax_mcp()),
             Tool::Omp => Some(self.omp_mcp()),
             Tool::Agy => Some(self.agy_mcp()),
+            Tool::Stepcode => Some(self.stepcode_config()),
         }
     }
 }

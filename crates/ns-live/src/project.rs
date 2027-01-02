@@ -380,6 +380,29 @@ pub fn pi_patch(id: &str, settings_config: &Value) -> JsonPatch {
     patch
 }
 
+/// Step Code：`models.json` 的 `providers.<id>`（`baseUrl`/`apiKey`/`api`/`models[]`）。
+///
+/// 对照 cc-switch `stepcode_config.rs`：provider 节点要求 `name`（可选）、`baseUrl`、
+/// `apiKey`、`api`（token 字符串）与 `models` 数组（每项 `id` + `name`）。
+pub fn stepcode_patch(id: &str, settings_config: &Value) -> JsonPatch {
+    let (base_url, api_key, model) = json_tool_fields(settings_config);
+    let mut patch = JsonPatch::default();
+    patch.set.push((
+        KeyPath(vec!["providers".into(), id.into()]),
+        serde_json::json!({
+            "name": if model.is_empty() { id } else { &model },
+            "baseUrl": base_url,
+            "apiKey": api_key,
+            "api": "openai-completions",
+            "models": [{
+                "id": model,
+                "name": model,
+            }],
+        }),
+    ));
+    patch
+}
+
 /// Hermes：`custom_providers` 列表按 `name` upsert（`base_url`/`api_key`/`model`）。
 pub fn hermes_patch(id: &str, settings_config: &Value) -> YamlPatch {
     let (base_url, api_key, model) = json_tool_fields(settings_config);

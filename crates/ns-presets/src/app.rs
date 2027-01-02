@@ -20,10 +20,11 @@ pub enum Tool {
     Kimi,
     Agy,
     Omp,
+    Stepcode,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 13] = [
+    pub const ALL: [Tool; 14] = [
         Tool::Claude,
         Tool::ClaudeDesktop,
         Tool::Codex,
@@ -37,6 +38,7 @@ impl Tool {
         Tool::Kimi,
         Tool::Agy,
         Tool::Omp,
+        Tool::Stepcode,
     ];
 
     /// 界面显示名。
@@ -55,6 +57,7 @@ impl Tool {
             Tool::Kimi => "Kimi Code",
             Tool::Agy => "Antigravity",
             Tool::Omp => "Oh My Pi",
+            Tool::Stepcode => "Step Code",
         }
     }
 
@@ -74,6 +77,7 @@ impl Tool {
             Tool::Kimi => "☾",
             Tool::Agy => "✦",
             Tool::Omp => "☯",
+            Tool::Stepcode => "✧",
         }
     }
 
@@ -147,6 +151,7 @@ impl Tool {
             Tool::Kimi => home.join(".kimi-code"),
             Tool::Agy => home.join(".agy"),
             Tool::Omp => home.join(".omp").join("agent"),
+            Tool::Stepcode => home.join(".stepcode"),
         }
     }
 
@@ -167,6 +172,7 @@ impl Tool {
             Tool::Kimi => "config.toml",
             Tool::Agy => "settings.json",
             Tool::Omp => "models.yml",
+            Tool::Stepcode => "models.json",
         })
     }
 
@@ -186,6 +192,7 @@ impl Tool {
             Tool::Kimi => "kimi",
             Tool::Agy => "agy",
             Tool::Omp => "omp",
+            Tool::Stepcode => "stepcode",
         }
     }
 }
