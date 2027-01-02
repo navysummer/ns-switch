@@ -14537,6 +14537,78 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div()
             })
+            .child(if self.mcp.matrix.is_empty() {
+                div()
+            } else {
+                div()
+                    .flex_col()
+                    .gap(px(6.))
+                    .p(px(12.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(format!("跨工具矩阵（{} 个服务器）", self.mcp.matrix.len())),
+                    )
+                    .child(
+                        div()
+                            .id("mcp-matrix-scroll")
+                            .overflow_x_scroll()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .child(
+                                        div()
+                                            .w(px(160.))
+                                            .text_size(px(10.5))
+                                            .text_color(theme::text_faint())
+                                            .child("服务器"),
+                                    )
+                                    .children(mcp_tools.iter().map(|t| {
+                                        let short: String = t.label().chars().take(4).collect();
+                                        div()
+                                            .w(px(54.))
+                                            .text_size(px(10.5))
+                                            .text_color(theme::text_faint())
+                                            .child(short)
+                                    })),
+                            )
+                            .children(self.mcp.matrix.iter().enumerate().map(|(i, (name, cols))| {
+                                div()
+                                    .id(("mcp-matrix-row", i))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(4.))
+                                    .child(
+                                        div()
+                                            .w(px(160.))
+                                            .text_size(px(11.5))
+                                            .text_color(theme::text())
+                                            .child(name.clone()),
+                                    )
+                                    .children(cols.iter().map(|present| {
+                                        div()
+                                            .w(px(54.))
+                                            .text_size(px(12.))
+                                            .text_color(if *present {
+                                                theme::jade()
+                                            } else {
+                                                theme::text_faint()
+                                            })
+                                            .child(if *present { "✓" } else { "·" })
+                                    }))
+                            })),
+                    )
+            })
             .child(if servers.is_empty() {
                 div()
                     .flex_col()

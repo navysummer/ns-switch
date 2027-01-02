@@ -914,3 +914,8 @@
   - `SwitchApp` 新增 `session_selected: BTreeSet<String>`（已选会话路径）与 `session_batch_delete: Option<Vec<String>>`（批量删除确认列表）；`load_sessions` 刷新时清空选择。
   - 会话行左侧新增多选勾选（☐/☑）；页头在有选中时显示「清空选择（N）」「删除选中（N）」；批量确认浮层（400 宽：「删除 N 个会话？」+ 不可撤销说明 + 取消/确认删除，确认后逐个 `delete_session`、清空选择并刷新）；Esc 关闭单删/批删确认浮层。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **385 通过/0 失败**。
+
+- 2026-12-31（续114）：**MCP 跨工具矩阵**（对比 cc-switch `AppMatrix`）。
+  - `ns-mcp::manager::matrix(tools, paths)`：按工具读取 MCP 服务器并汇总为「服务器名 → 各工具是否存在」布尔列（按名排序）；单测 `matrix_marks_presence_per_tool`。
+  - `McpPanel` 新增 `matrix` 字段并在 `load` 时刷新；MCP 页新增「跨工具矩阵（N 个服务器）」区块（服务器列 + 12 工具列 ✓/·，横向可滚动）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **386 通过/0 失败**。

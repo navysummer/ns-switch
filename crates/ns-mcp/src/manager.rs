@@ -36,6 +36,37 @@ pub fn read_tool(tool: Tool, paths: &McpPaths) -> Result<Vec<McpServer>, String>
 /// 发现本机其他 MCP 工具里存在、但当前工具尚未纳管的服务器。
 ///
 /// 返回 `(server, 发现它的工具列表)`（同名服务器合并工具列表）。
+/// 跨工具 MCP 矩阵：服务器名 → 各工具是否已配置（按 `tools` 顺序的布尔列）。
+/// 用于 MCP 页「跨工具矩阵」视图（对齐 cc-switch `AppMatrix`）。
+pub fn matrix(tools: &[Tool], paths: &McpPaths) -> Vec<(String, Vec<bool>)> {
+    let mut names: Vec<String> = Vec::new();
+    let mut per_tool: Vec<Vec<String>> = Vec::new();
+    for &tool in tools {
+        let list = read_tool(tool, paths)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| s.name)
+            .collect::<Vec<_>>();
+        for n in &list {
+            if !names.iter().any(|x| x == n) {
+                names.push(n.clone());
+            }
+        }
+        per_tool.push(list);
+    }
+    names.sort();
+    names
+        .into_iter()
+        .map(|n| {
+            let row = per_tool
+                .iter()
+                .map(|list| list.iter().any(|x| x == &n))
+                .collect();
+            (n, row)
+        })
+        .collect()
+}
+
 pub fn discover_unmanaged(
     current: Tool,
     paths: &McpPaths,
@@ -433,5 +464,20 @@ mod tests {
         let claude = read_tool(Tool::Claude, &paths).unwrap();
         assert!(claude.iter().any(|x| x.name == "docs"));
         assert!(claude.iter().any(|x| x.name == "codex-only"));
+    }
+
+    #[test]
+    fn matrix_marks_presence_per_tool() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let (paths, base) = temp_paths();
+        let srv = server("alpha", "npx");
+        write_tool(Tool::Claude, &paths, &[], &[srv.clone()]).unwrap();
+        write_tool(Tool::Gemini, &paths, &[], &[srv]).unwrap();
+        let tools = [Tool::Claude, Tool::Codex, Tool::Gemini];
+        let m = matrix(&tools, &paths);
+        assert_eq!(m.len(), 1, "{m:?}");
+        assert_eq!(m[0].0, "alpha");
+        assert_eq!(m[0].1, vec![true, false, true]);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

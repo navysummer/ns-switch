@@ -68,6 +68,8 @@ pub struct McpPanel {
     pub discover_query: Entity<TextField>,
     /// 发现对话框状态消息。
     pub discover_msg: String,
+    /// 跨工具矩阵：服务器名 → 各 MCP 工具是否配置（按 `MCP_TOOLS` 顺序）。
+    pub matrix: Vec<(String, Vec<bool>)>,
 }
 
 impl McpPanel {
@@ -91,6 +93,7 @@ impl McpPanel {
             discover_selected: BTreeMap::new(),
             discover_query: cx.new(|cx| TextField::new("搜索服务器名或来源工具", cx)),
             discover_msg: String::new(),
+            matrix: Vec::new(),
         }
     }
 
@@ -210,6 +213,7 @@ impl McpPanel {
                 self.status = format!("读取失败: {e}");
             }
         }
+        self.matrix = manager::matrix(&MCP_TOOLS, &paths);
         cx.notify();
     }
 
