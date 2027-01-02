@@ -1169,3 +1169,10 @@
   - **预设**：新增 5 个 StepCode 预设（Step Plan Official / OpenAI / DeepSeek / OpenRouter / 88API）。
   - **探测**：`tool_probe` 加 `stepcode` 可执行名与 runtime 类型。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **487 通过/0 失败**。
+
+- 2026-12-31（续155）：**新增工具 GitHub Copilot / WorkBuddy / CodeBuddy（17 工具）+ JSON 数组 upsert 补丁原语**（对照 cc-switch `copilot_config.rs` / `workbuddy_config.rs` / `codebuddy_config.rs` / `mcp/{copilot,workbuddy,codebuddy}.rs`）。
+  - **JSON 补丁新原语**：`ns_live::JsonListUpsert { parent, match_field, match_value, entry }`（`JsonPatch.list_upsert`）：按字段定位数组元素 upsert，父路径非数组时报错不猜不改；新增单测 `json_list_upsert_replaces_and_appends_by_match_field`。
+  - **live 切换**：`codebuddy_patch`（`~/.codebuddy/models.json` 的 `models[]` 按 `id` upsert，`url`/`apiKey`/`api`）、`workbuddy_patch`（`~/.workbuddy/models.json` 或 `~/.workbuddy-ai/models.json`，带 `ccSwitchProviderId` 归属）、`copilot_patch`（`~/.copilot/providers.json` 的 `providers[]` + `models[]`）。
+  - **MCP**：CodeBuddy `~/.codebuddy/.mcp.json`、WorkBuddy `~/.workbuddy/mcp.json`（复用 Claude JSON 投影）；新增 `tools/copilot.rs`（`~/.copilot/mcp-config.json`：stdio `type:"local"`、远程 `http`/`sse`、`tools:["*"]`，保留用户自定义字段）；`MCP_TOOLS` 扩为 16。
+  - **工具枚举/探测/预设/图标**：`Tool` 新增 `Copilot` / `Workbuddy` / `Codebuddy`（目录 `~/.copilot`、`~/.workbuddy`、`~/.codebuddy`；主配置 `providers.json`/`models.json`/`models.json`）；新增品牌图标 `workbuddy.svg`/`codebuddy.svg`；每个工具 3 个预设（官方 + DeepSeek + OpenRouter）；`tool_probe` 加可执行名与 runtime 类型。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **489 通过/0 失败**。

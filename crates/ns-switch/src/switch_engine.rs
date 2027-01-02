@@ -60,6 +60,17 @@ fn tool_base_dir(
     tool.default_config_dir(home)
 }
 
+/// WorkBuddy 的 models.json：国内版 `~/.workbuddy`，国际版 `~/.workbuddy-ai`（存在时优先）。
+fn workbuddy_models_path(dir: &std::path::Path, home: &std::path::Path) -> std::path::PathBuf {
+    if dir == home.join(".workbuddy") {
+        let ai = home.join(".workbuddy-ai");
+        if ai.is_dir() {
+            return ai.join("models.json");
+        }
+    }
+    dir.join("models.json")
+}
+
 /// 指定家目录的 live 计划（测试可用临时目录）。
 ///
 /// 失败表示该工具当前无法安全投影（如 Claude Desktop 缺少端点/密钥），
@@ -156,6 +167,21 @@ pub fn plan_for_tool_in_result_opts(
         Tool::Stepcode => vec![LivePlan {
             file: LiveFile::new("stepcode", dir.join("models.json"), true),
             patch: Patch::Json(ns_live::stepcode_patch(&provider.id, cfg)),
+        }],
+        Tool::Copilot => vec![LivePlan {
+            file: LiveFile::new("copilot", dir.join("providers.json"), true),
+            patch: Patch::Json(ns_live::copilot_patch(&provider.id, cfg)),
+        }],
+        Tool::Workbuddy => {
+            let path = workbuddy_models_path(&dir, home);
+            vec![LivePlan {
+                file: LiveFile::new("workbuddy", path, true),
+                patch: Patch::Json(ns_live::workbuddy_patch(&provider.id, cfg)),
+            }]
+        }
+        Tool::Codebuddy => vec![LivePlan {
+            file: LiveFile::new("codebuddy", dir.join("models.json"), true),
+            patch: Patch::Json(ns_live::codebuddy_patch(&provider.id, cfg)),
         }],
         // Agy 卡只开终端，不写 live 文件。
         Tool::Agy => Vec::new(),

@@ -21,10 +21,13 @@ pub enum Tool {
     Agy,
     Omp,
     Stepcode,
+    Copilot,
+    Workbuddy,
+    Codebuddy,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 14] = [
+    pub const ALL: [Tool; 17] = [
         Tool::Claude,
         Tool::ClaudeDesktop,
         Tool::Codex,
@@ -39,6 +42,9 @@ impl Tool {
         Tool::Agy,
         Tool::Omp,
         Tool::Stepcode,
+        Tool::Copilot,
+        Tool::Workbuddy,
+        Tool::Codebuddy,
     ];
 
     /// 界面显示名。
@@ -58,6 +64,9 @@ impl Tool {
             Tool::Agy => "Antigravity",
             Tool::Omp => "Oh My Pi",
             Tool::Stepcode => "Step Code",
+            Tool::Copilot => "GitHub Copilot",
+            Tool::Workbuddy => "WorkBuddy",
+            Tool::Codebuddy => "CodeBuddy",
         }
     }
 
@@ -78,6 +87,9 @@ impl Tool {
             Tool::Agy => "✦",
             Tool::Omp => "☯",
             Tool::Stepcode => "✧",
+            Tool::Copilot => "⌥",
+            Tool::Workbuddy => "◭",
+            Tool::Codebuddy => "◫",
         }
     }
 
@@ -152,6 +164,9 @@ impl Tool {
             Tool::Agy => home.join(".agy"),
             Tool::Omp => home.join(".omp").join("agent"),
             Tool::Stepcode => home.join(".stepcode"),
+            Tool::Copilot => home.join(".copilot"),
+            Tool::Workbuddy => home.join(".workbuddy"),
+            Tool::Codebuddy => home.join(".codebuddy"),
         }
     }
 
@@ -173,6 +188,9 @@ impl Tool {
             Tool::Agy => "settings.json",
             Tool::Omp => "models.yml",
             Tool::Stepcode => "models.json",
+            Tool::Copilot => "providers.json",
+            Tool::Workbuddy => "models.json",
+            Tool::Codebuddy => "models.json",
         })
     }
 
@@ -193,6 +211,9 @@ impl Tool {
             Tool::Agy => "agy",
             Tool::Omp => "omp",
             Tool::Stepcode => "stepcode",
+            Tool::Copilot => "copilot",
+            Tool::Workbuddy => "workbuddy",
+            Tool::Codebuddy => "codebuddy",
         }
     }
 }

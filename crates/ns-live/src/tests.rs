@@ -279,3 +279,38 @@ fn codex_patch_unified_official_defaults() {
     assert!(out.contains("requires_openai_auth = true"), "{out}");
     assert!(out.contains("api.openai.com"), "{out}");
 }
+
+#[test]
+fn json_list_upsert_replaces_and_appends_by_match_field() {
+    use crate::json::{JsonListUpsert, JsonPatch};
+    use crate::KeyPath;
+    let mut doc = serde_json::json!({
+        "models": [
+            { "id": "other", "name": "Other" },
+            { "id": "p1", "name": "Old" }
+        ]
+    });
+    let patch = JsonPatch {
+        list_upsert: vec![
+            JsonListUpsert {
+                parent: KeyPath::from("models"),
+                match_field: "id".into(),
+                match_value: "p1".into(),
+                entry: serde_json::json!({ "id": "p1", "name": "New" }),
+            },
+            JsonListUpsert {
+                parent: KeyPath::from("models"),
+                match_field: "id".into(),
+                match_value: "p2".into(),
+                entry: serde_json::json!({ "id": "p2", "name": "Added" }),
+            },
+        ],
+        ..Default::default()
+    };
+    patch.apply_to(std::path::Path::new("x.json"), &mut doc).unwrap();
+    let arr = doc["models"].as_array().unwrap();
+    assert_eq!(arr.len(), 3);
+    assert_eq!(arr[0]["id"], "other");
+    assert_eq!(arr[1]["name"], "New");
+    assert_eq!(arr[2]["id"], "p2");
+}

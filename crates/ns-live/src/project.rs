@@ -403,6 +403,81 @@ pub fn stepcode_patch(id: &str, settings_config: &Value) -> JsonPatch {
     patch
 }
 
+/// CodeBuddy：`models.json` 的 `models[]` 按 `id` upsert（`url`/`apiKey`/`api`）。
+///
+/// 对照 cc-switch `codebuddy_config.rs`：条目字段 `id`/`name`/`vendor`/`url`/`apiKey`/`api`。
+pub fn codebuddy_patch(id: &str, settings_config: &Value) -> JsonPatch {
+    let (base_url, api_key, model) = json_tool_fields(settings_config);
+    let mut patch = JsonPatch::default();
+    patch.list_upsert.push(crate::json::JsonListUpsert {
+        parent: KeyPath::from("models"),
+        match_field: "id".into(),
+        match_value: id.to_string(),
+        entry: serde_json::json!({
+            "id": id,
+            "name": model,
+            "vendor": id,
+            "url": base_url,
+            "apiKey": api_key,
+            "api": "openai-completions",
+        }),
+    });
+    patch
+}
+
+/// WorkBuddy：`models.json` 的 `models[]` 按 `id` upsert（归属标记 `ccSwitchProviderId`）。
+pub fn workbuddy_patch(id: &str, settings_config: &Value) -> JsonPatch {
+    let (base_url, api_key, model) = json_tool_fields(settings_config);
+    let mut patch = JsonPatch::default();
+    patch.list_upsert.push(crate::json::JsonListUpsert {
+        parent: KeyPath::from("models"),
+        match_field: "id".into(),
+        match_value: id.to_string(),
+        entry: serde_json::json!({
+            "id": id,
+            "name": model,
+            "vendor": id,
+            "url": base_url,
+            "apiKey": api_key,
+            "api": "openai-completions",
+            "ccSwitchProviderId": id,
+        }),
+    });
+    patch
+}
+
+/// GitHub Copilot CLI（BYOK）：`providers.json` 的 `providers[]` + `models[]`。
+///
+/// 对照 cc-switch `copilot_config.rs`：provider 条目 `{name=卡片 id, type, wireApi,
+/// baseUrl, apiKey}`；模型条目 `{id, provider=卡片 id, wireModel}`。
+pub fn copilot_patch(id: &str, settings_config: &Value) -> JsonPatch {
+    let (base_url, api_key, model) = json_tool_fields(settings_config);
+    let mut patch = JsonPatch::default();
+    patch.list_upsert.push(crate::json::JsonListUpsert {
+        parent: KeyPath::from("providers"),
+        match_field: "name".into(),
+        match_value: id.to_string(),
+        entry: serde_json::json!({
+            "name": id,
+            "type": "openai",
+            "wireApi": "completions",
+            "baseUrl": base_url,
+            "apiKey": api_key,
+        }),
+    });
+    patch.list_upsert.push(crate::json::JsonListUpsert {
+        parent: KeyPath::from("models"),
+        match_field: "provider".into(),
+        match_value: id.to_string(),
+        entry: serde_json::json!({
+            "id": model,
+            "provider": id,
+            "wireModel": model,
+        }),
+    });
+    patch
+}
+
 /// Hermes：`custom_providers` 列表按 `name` upsert（`base_url`/`api_key`/`model`）。
 pub fn hermes_patch(id: &str, settings_config: &Value) -> YamlPatch {
     let (base_url, api_key, model) = json_tool_fields(settings_config);

@@ -15,7 +15,7 @@ pub use yaml::{YamlClearScope, YamlListRemove, YamlListUpsert, YamlPatch};
 pub use desktop::*;
 pub use dotenv::EnvPatch;
 pub use floor::*;
-pub use json::{ClearScope, JsonPatch, JsonStyle};
+pub use json::{ClearScope, JsonListUpsert, JsonPatch, JsonStyle};
 pub use patch::{KeyPath, LivePatch, LiveWriteError, decode_utf8, read_json_document};
 pub use project::*;
 pub use switcher::*;

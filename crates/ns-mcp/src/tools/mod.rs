@@ -20,6 +20,7 @@ pub(crate) mod hermes;
 pub(crate) mod pi;
 pub(crate) mod minimax;
 pub(crate) mod omp;
+pub(crate) mod copilot;
 
 
 // 适配器以模块函数暴露（claude::/codex::/gemini:: 的 read/apply）。
@@ -149,6 +150,30 @@ impl McpPaths {
         dir.join("mcp.json")
     }
 
+    /// CodeBuddy MCP 配置（`~/.codebuddy/.mcp.json` 的 `mcpServers` 对象）。
+    pub fn codebuddy_mcp(&self) -> PathBuf {
+        let dir = std::env::var_os("CODEBUDDY_CONFIG_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.home.join(".codebuddy"));
+        dir.join(".mcp.json")
+    }
+
+    /// WorkBuddy MCP 配置（`~/.workbuddy/mcp.json` 的 `mcpServers` 对象）。
+    pub fn workbuddy_mcp(&self) -> PathBuf {
+        let dir = std::env::var_os("WORKBUDDY_CONFIG_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.home.join(".workbuddy"));
+        dir.join("mcp.json")
+    }
+
+    /// Copilot MCP 配置（`~/.copilot/mcp-config.json`）。
+    pub fn copilot_mcp(&self) -> PathBuf {
+        let dir = std::env::var_os("COPILOT_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.home.join(".copilot"));
+        dir.join("mcp-config.json")
+    }
+
     /// Step Code MCP 配置（`~/.stepcode/config.toml` 的 `[mcp_servers]` 表）。
     pub fn stepcode_config(&self) -> PathBuf {
         let dir = std::env::var_os("STEPCODE_CONFIG_DIR")
@@ -173,6 +198,9 @@ impl McpPaths {
             Tool::Omp => Some(self.omp_mcp()),
             Tool::Agy => Some(self.agy_mcp()),
             Tool::Stepcode => Some(self.stepcode_config()),
+            Tool::Codebuddy => Some(self.codebuddy_mcp()),
+            Tool::Workbuddy => Some(self.workbuddy_mcp()),
+            Tool::Copilot => Some(self.copilot_mcp()),
         }
     }
 }

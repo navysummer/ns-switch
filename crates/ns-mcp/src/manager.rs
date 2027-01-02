@@ -10,7 +10,7 @@ use ns_presets::Tool;
 use serde_json::Value;
 
 use crate::model::McpServer;
-use crate::tools::{agy, claude, codex, gemini, grok, hermes, kimi, minimax, omp, opencode, openclaw, pi, McpPaths};
+use crate::tools::{agy, claude, codex, copilot, gemini, grok, hermes, kimi, minimax, omp, opencode, openclaw, pi, McpPaths};
 
 /// 一次读某工具 MCP 服务器（用户作用域）。未知工具返回空。
 pub fn read_tool(tool: Tool, paths: &McpPaths) -> Result<Vec<McpServer>, String> {
@@ -31,6 +31,9 @@ pub fn read_tool(tool: Tool, paths: &McpPaths) -> Result<Vec<McpServer>, String>
         Tool::Omp => omp::load(&paths.omp_mcp()),
         Tool::Agy => agy::load(&paths.agy_mcp()),
         Tool::Stepcode => codex::load(&paths.stepcode_config()),
+        Tool::Codebuddy => claude::load(&paths.codebuddy_mcp(), None),
+        Tool::Workbuddy => claude::load(&paths.workbuddy_mcp(), None),
+        Tool::Copilot => copilot::load(&paths.copilot_mcp()),
     }
 }
 
@@ -301,6 +304,33 @@ pub fn write_tool(
             let changed = codex::apply_servers(&mut doc, remove, upserts);
             if changed {
                 write_toml(&path, &doc)?;
+            }
+            Ok(changed)
+        }
+        Tool::Codebuddy => {
+            let path = paths.codebuddy_mcp();
+            let mut doc = read_json_or_empty(&path)?;
+            let changed = claude::apply_servers(&mut doc, None, remove, upserts);
+            if changed {
+                write_json(&path, &doc)?;
+            }
+            Ok(changed)
+        }
+        Tool::Workbuddy => {
+            let path = paths.workbuddy_mcp();
+            let mut doc = read_json_or_empty(&path)?;
+            let changed = claude::apply_servers(&mut doc, None, remove, upserts);
+            if changed {
+                write_json(&path, &doc)?;
+            }
+            Ok(changed)
+        }
+        Tool::Copilot => {
+            let path = paths.copilot_mcp();
+            let mut doc = read_json_or_empty(&path)?;
+            let changed = copilot::apply_servers(&mut doc, remove, upserts);
+            if changed {
+                write_json(&path, &doc)?;
             }
             Ok(changed)
         }

@@ -29,6 +29,17 @@ pub struct JsonPatch {
     pub seed: Vec<(KeyPath, Value)>,
     /// 当前值等于其中之一才删除（独有字段切走、残留清理）。`set` 里有同一路径时跳过。
     pub remove_if: Vec<(KeyPath, Vec<Value>)>,
+    /// 数组内按字段 upsert（共存/叠加式工具：`models[]`、`providers[]` 等）。
+    pub list_upsert: Vec<JsonListUpsert>,
+}
+
+/// 数组元素 upsert 规则：父路径指向数组，按 `match_field == match_value` 定位。
+#[derive(Clone)]
+pub struct JsonListUpsert {
+    pub parent: KeyPath,
+    pub match_field: String,
+    pub match_value: String,
+    pub entry: Value,
 }
 
 impl JsonPatch {
@@ -75,6 +86,19 @@ impl JsonPatch {
             let map = ensure_object_mut(doc, parent, key_path)?;
             if !map.contains_key(key) {
                 map.insert(key.to_string(), value.clone());
+            }
+        }
+
+        for rule in &self.list_upsert {
+            let arr = ensure_array_mut(doc, &rule.parent.0, &rule.parent)?;
+            let existing = arr.iter_mut().find(|item| {
+                item.get(&rule.match_field)
+                    .and_then(Value::as_str)
+                    .is_some_and(|v| v == rule.match_value)
+            });
+            match existing {
+                Some(slot) => *slot = rule.entry.clone(),
+                None => arr.push(rule.entry.clone()),
             }
         }
 
@@ -213,6 +237,34 @@ fn object_at_mut<'a>(
         current = current.get_mut(segment)?;
     }
     current.as_object_mut()
+}
+
+/// 确保 `parent` 指向的路径是数组（缺失时创建；存在但不是数组时报错，不猜不改）。
+fn ensure_array_mut<'a>(
+    doc: &'a mut Value,
+    parent: &[String],
+    key_path: &KeyPath,
+) -> Result<&'a mut Vec<Value>, LiveWriteError> {
+    let (last, prefix) = match parent.split_last() {
+        Some((l, p)) => (l, p),
+        None => {
+            if !doc.is_array() {
+                *doc = Value::Array(Vec::new());
+            }
+            return Ok(doc.as_array_mut().expect("just made array"));
+        }
+    };
+    let map = ensure_object_mut(doc, prefix, key_path)?;
+    let slot = map
+        .entry(last.clone())
+        .or_insert_with(|| Value::Array(Vec::new()));
+    if !slot.is_array() {
+        return Err(LiveWriteError::NotObject {
+            path: PathBuf::new(),
+            key_path: key_path.clone(),
+        });
+    }
+    Ok(slot.as_array_mut().expect("checked array"))
 }
 
 fn ensure_object_mut<'a>(

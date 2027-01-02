@@ -24,6 +24,8 @@ pub const ICONS: &[(&str, &str, char)] = &[
     ("claw", "OpenClaw", '✪'),
     ("omp", "Oh My Pi", '◉'),
     ("stepcode", "Step Code", '✧'),
+    ("workbuddy", "WorkBuddy", '◭'),
+    ("codebuddy", "CodeBuddy", '◫'),
 ];
 
 /// 图标配色预设：`(十六进制, 名称)`。
