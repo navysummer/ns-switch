@@ -10,6 +10,7 @@ use ns_presets::Tool;
 use ns_store::Store;
 use crate::dialog;
 use crate::tray;
+use crate::ui;
 use ns_ui::{theme, widgets};
 use ns_mcp::model::McpTransport;
 
@@ -1530,124 +1531,133 @@ impl SwitchApp {
     /// 渲染出口 IP 诊断卡片（设置 → 网络）。
     fn render_ip_diag_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let report = self.ip_diag_report.clone();
-        div()
-            .flex_col()
-            .gap(px(8.))
-            .pt(px(8.))
-            .child(widgets::section_label("出口 IP 诊断"))
-            .child(
+        ui::settings_block(
+            "出口 IP 诊断",
+            ui::settings_card().child(ui::settings_row_stack(
+                "出口 IP",
+                Some("采样 icanhazip.com 与 ipify.org 的出口 IP，并用 ipwho.is 解析归属地。".into()),
                 div()
                     .flex()
-                    .items_center()
-                    .gap(px(8.))
+                    .flex_col()
+                    .gap(px(10.))
                     .child(
-                        widgets::ghost_button(
-                            "ip-diag-saved",
-                            if self.ip_diag_use_custom { "已保存代理" } else { "已保存代理 ✓" },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.ip_diag_use_custom = false;
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        widgets::ghost_button(
-                            "ip-diag-custom",
-                            if self.ip_diag_use_custom { "自定义代理 ✓" } else { "自定义代理" },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.ip_diag_use_custom = true;
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        widgets::primary_button("ip-diag-run", "诊断").on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.run_ip_diag(cx);
-                            },
-                        )),
-                    ),
-            )
-            .when(self.ip_diag_use_custom, |el| {
-                el.child(
-                    div()
-                        .when_some(self.ip_diag_custom.clone(), |d, e| d.child(e)),
-                )
-            })
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(theme::text_faint())
-                    .child("采样 icanhazip.com 与 ipify.org 的出口 IP，并用 ipwho.is 解析归属地。"),
-            )
-            .when(!self.ip_diag_status.is_empty(), |el| {
-                el.child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(match self.status_tone {
-                            StatusTone::Success => theme::jade(),
-                            StatusTone::Error => theme::danger(),
-                            StatusTone::Neutral => theme::text_dim(),
-                        })
-                        .child(self.ip_diag_status.clone()),
-                )
-            })
-            .when_some(report, |el, r| {
-                let mut col = el.child(
-                    div()
-                        .flex_col()
-                        .gap(px(4.))
-                        .children(r.samples.iter().map(|s| {
-                            let text = match &s.ip {
-                                Some(ip) => format!("{}: {ip}（{}ms）", s.source, s.latency_ms),
-                                None => format!(
-                                    "{}: 失败（{}）",
-                                    s.source,
-                                    s.error.as_deref().unwrap_or("unknown")
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                widgets::ghost_button(
+                                    "ip-diag-saved",
+                                    if self.ip_diag_use_custom {
+                                        "已保存代理"
+                                    } else {
+                                        "已保存代理 ✓"
+                                    },
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.ip_diag_use_custom = false;
+                                    cx.notify();
+                                })),
+                            )
+                            .child(
+                                widgets::ghost_button(
+                                    "ip-diag-custom",
+                                    if self.ip_diag_use_custom {
+                                        "自定义代理 ✓"
+                                    } else {
+                                        "自定义代理"
+                                    },
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.ip_diag_use_custom = true;
+                                    cx.notify();
+                                })),
+                            )
+                            .child(
+                                widgets::primary_button("ip-diag-run", "诊断").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.run_ip_diag(cx);
+                                    }),
                                 ),
-                            };
+                            ),
+                    )
+                    .when(self.ip_diag_use_custom, |el| {
+                        el.child(
+                            div().w_full().when_some(self.ip_diag_custom.clone(), |d, e| d.child(e)),
+                        )
+                    })
+                    .when(!self.ip_diag_status.is_empty(), |el| {
+                        el.child(
                             div()
-                                .text_size(px(11.5))
-                                .text_color(theme::text_dim())
-                                .child(text)
-                        })),
-                );
-                if let Some(loc) = r.location {
-                    let mut parts = Vec::new();
-                    if let Some(c) = loc.country {
-                        parts.push(c);
-                    }
-                    if let Some(reg) = loc.region {
-                        parts.push(reg);
-                    }
-                    if let Some(city) = loc.city {
-                        parts.push(city);
-                    }
-                    let geo = parts.join(" · ");
-                    let isp = loc.isp.or(loc.org).unwrap_or_default();
-                    let mut line = format!("归属地：{}（{}）", loc.ip, geo);
-                    if !isp.is_empty() {
-                        line.push_str(&format!(" · {isp}"));
-                    }
-                    if let Some(asn) = loc.asn {
-                        line.push_str(&format!(" · AS{asn}"));
-                    }
-                    col = col.child(
-                        div()
-                            .text_size(px(11.5))
-                            .text_color(theme::text_dim())
-                            .child(line),
-                    );
-                } else if let Some(e) = r.location_error {
-                    col = col.child(
-                        div()
-                            .text_size(px(11.5))
-                            .text_color(theme::text_faint())
-                            .child(format!("归属地解析失败：{e}")),
-                    );
-                }
-                col
-            })
+                                .text_size(px(12.))
+                                .text_color(match self.status_tone {
+                                    StatusTone::Success => theme::jade(),
+                                    StatusTone::Error => theme::danger(),
+                                    StatusTone::Neutral => theme::text_dim(),
+                                })
+                                .child(self.ip_diag_status.clone()),
+                        )
+                    })
+                    .when_some(report, |el, r| {
+                        let mut col = el.child(
+                            div().flex().flex_col().gap(px(4.)).children(r.samples.iter().map(
+                                |s| {
+                                    let text = match &s.ip {
+                                        Some(ip) => {
+                                            format!("{}: {ip}（{}ms）", s.source, s.latency_ms)
+                                        }
+                                        None => format!(
+                                            "{}: 失败（{}）",
+                                            s.source,
+                                            s.error.as_deref().unwrap_or("unknown")
+                                        ),
+                                    };
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(theme::text_dim())
+                                        .child(text)
+                                },
+                            )),
+                        );
+                        if let Some(loc) = r.location {
+                            let mut parts = Vec::new();
+                            if let Some(c) = loc.country {
+                                parts.push(c);
+                            }
+                            if let Some(reg) = loc.region {
+                                parts.push(reg);
+                            }
+                            if let Some(city) = loc.city {
+                                parts.push(city);
+                            }
+                            let geo = parts.join(" · ");
+                            let isp = loc.isp.or(loc.org).unwrap_or_default();
+                            let mut line = format!("归属地：{}（{}）", loc.ip, geo);
+                            if !isp.is_empty() {
+                                line.push_str(&format!(" · {isp}"));
+                            }
+                            if let Some(asn) = loc.asn {
+                                line.push_str(&format!(" · AS{asn}"));
+                            }
+                            col = col.child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::text_dim())
+                                    .child(line),
+                            );
+                        } else if let Some(e) = r.location_error {
+                            col = col.child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::text_faint())
+                                    .child(format!("归属地解析失败：{e}")),
+                            );
+                        }
+                        col
+                    }),
+            )),
+        )
     }
 
     /// 扫描本地常见代理端口。
@@ -11492,13 +11502,602 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 .unwrap_or_else(|_| "zh-cn".into()),
         );
         let status = self.update_status.clone();
-        let backups = self.store.read().map(|s| s.list_backups()).unwrap_or_default();
+        let body = match self.settings_section {
+            SettingsSection::General => self.render_settings_general(cx).into_any_element(),
+            SettingsSection::AppConfig => self.render_settings_appconfig(cx).into_any_element(),
+            SettingsSection::Routing => self.render_settings_routing(cx).into_any_element(),
+            SettingsSection::Network => self.render_settings_network(cx).into_any_element(),
+            SettingsSection::Data => self.render_settings_data(cx).into_any_element(),
+            SettingsSection::About => self.render_settings_about(cx).into_any_element(),
+        };
+        div()
+            .flex_1()
+            .h_full()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .child(ui::page_header(
+                crate::i18n::t(lang, "settings.title"),
+                None,
+                None,
+            ))
+            .child(
+                div()
+                    .id("settings-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .mx_auto()
+                            .w_full()
+                            .max_w(px(760.))
+                            .px(px(24.))
+                            .pt(px(24.))
+                            .pb(px(40.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(28.))
+                            .child(body)
+                            .when_some(status, |el, res| {
+                                let (color, text) = match res {
+                                    Ok(t) => (theme::ACCENT, t),
+                                    Err(e) => (theme::DANGER, e),
+                                };
+                                el.child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(rgb(color))
+                                        .child(text),
+                                )
+                            }),
+                    ),
+            )
+    }
+
+    /// 设置 → 通用：外观、启动、终端、界面开关、功能开关、小工具、侧栏工具。
+    fn render_settings_general(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let lang = crate::i18n::Lang::parse(
+            &self
+                .store
+                .read()
+                .map(|s| s.config().settings.language.clone())
+                .unwrap_or_else(|_| "zh-cn".into()),
+        );
+        let cur_theme = self
+            .store
+            .read()
+            .map(|s| s.config().settings.theme.clone())
+            .unwrap_or_else(|_| "dark".into());
+        let theme_row = ui::settings_row(
+            crate::i18n::t(lang, "settings.theme"),
+            None,
+            div().flex().gap(px(8.)).children(
+                ["dark", "light", "system"].into_iter().map(|mode| {
+                    let label = match mode {
+                        "light" => crate::i18n::t(lang, "theme.light"),
+                        "system" => crate::i18n::t(lang, "theme.system"),
+                        _ => crate::i18n::t(lang, "theme.dark"),
+                    };
+                    widgets::ghost_button(
+                        gpui::ElementId::from(gpui::SharedString::from(format!("theme-{mode}"))),
+                        label,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let _ = {
+                            let mut s = this.store.write().expect("store lock");
+                            s.set_theme(mode)
+                        };
+                        ns_ui::theme::set_active_mode(ns_ui::theme::ThemeMode::parse(mode));
+                        this.status = format!("主题已切换为 {label}");
+                        cx.notify();
+                    }))
+                    .map(|b| {
+                        if cur_theme == mode {
+                            b.bg(theme::accent_a(0.18))
+                                .border_1()
+                                .border_color(theme::alpha(theme::ACCENT, 0.5))
+                        } else {
+                            b
+                        }
+                    })
+                }),
+            ),
+        );
+        let cur_lang = self
+            .store
+            .read()
+            .map(|s| s.config().settings.language.clone())
+            .unwrap_or_else(|_| "zh-cn".into());
+        let lang_row = ui::settings_row(
+            crate::i18n::t(lang, "settings.language"),
+            None,
+            div().flex().flex_wrap().gap(px(8.)).children(
+                ["zh-cn", "zh-tw", "en", "ja"].into_iter().map(|code| {
+                    let l = crate::i18n::Lang::parse(code);
+                    let label = l.label();
+                    widgets::ghost_button(
+                        gpui::ElementId::from(gpui::SharedString::from(format!("lang-{code}"))),
+                        label,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let _ = {
+                            let mut s = this.store.write().expect("store lock");
+                            s.set_language(code)
+                        };
+                        this.status = format!("语言已切换为 {label}");
+                        cx.notify();
+                    }))
+                    .map(|b| {
+                        if cur_lang == code {
+                            b.bg(theme::accent_a(0.18))
+                                .border_1()
+                                .border_color(theme::alpha(theme::ACCENT, 0.5))
+                        } else {
+                            b
+                        }
+                    })
+                }),
+            ),
+        );
+        let autostart_on = crate::autostart::is_enabled();
+        let autostart_row = ui::settings_row(
+            crate::i18n::t(
+                lang,
+                if autostart_on {
+                    "settings.autostart.on"
+                } else {
+                    "settings.autostart.off"
+                },
+            ),
+            None,
+            widgets::ghost_button(
+                "autostart-toggle",
+                crate::i18n::t(
+                    lang,
+                    if autostart_on {
+                        "settings.autostart.disable"
+                    } else {
+                        "settings.autostart.enable"
+                    },
+                ),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                let result = if crate::autostart::is_enabled() {
+                    crate::autostart::disable()
+                } else {
+                    crate::autostart::enable()
+                };
+                this.status = match result {
+                    Ok(()) => {
+                        if crate::autostart::is_enabled() {
+                            "已开启开机自启".into()
+                        } else {
+                            "已关闭开机自启".into()
+                        }
+                    }
+                    Err(e) => format!("自启失败: {e}"),
+                };
+                cx.notify();
+            })),
+        );
+        let current_terminal = crate::terminal::resolve(
+            &self
+                .store
+                .read()
+                .map(|s| s.config().settings.terminal().to_string())
+                .unwrap_or_default(),
+        )
+        .to_string();
+        let terminal_row = ui::settings_row_stack(
+            "首选终端",
+            Some("「打开配置目录」「在终端恢复会话」使用该终端".into()),
+            div().flex().flex_wrap().gap(px(8.)).children(
+                crate::terminal::options()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (value, label))| {
+                        let value = *value;
+                        let selected = value == current_terminal;
+                        widgets::pill(
+                            *label,
+                            if selected {
+                                theme::accent()
+                            } else {
+                                theme::text_faint()
+                            },
+                        )
+                        .id(("terminal-option", i))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let r = this
+                                .store
+                                .write()
+                                .expect("store lock")
+                                .set_terminal(value);
+                            this.status = match r {
+                                Ok(()) => format!("首选终端：{value}"),
+                                Err(e) => format!("写入失败: {e}"),
+                            };
+                            cx.notify();
+                        }))
+                    }),
+            ),
+        );
+
+        let search_on = self
+            .store
+            .read()
+            .map(|s| s.config().settings.show_provider_search)
+            .unwrap_or(true);
+        let search_row = ui::settings_row(
+            "供应商页搜索按钮",
+            Some("在供应商页页头与列表显示搜索入口".into()),
+            widgets::ghost_button(
+                "gadget-provider-search",
+                if search_on { "开启" } else { "关闭" },
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                let next = !this
+                    .store
+                    .read()
+                    .map(|s| s.config().settings.show_provider_search)
+                    .unwrap_or(true);
+                let r = this
+                    .store
+                    .write()
+                    .expect("store lock")
+                    .set_show_provider_search(next);
+                this.status = match r {
+                    Ok(()) => format!(
+                        "供应商页搜索按钮：{}",
+                        if next { "开启" } else { "关闭" }
+                    ),
+                    Err(e) => format!("写入失败: {e}"),
+                };
+                cx.notify();
+            })),
+        );
+        let failover_on = self
+            .store
+            .read()
+            .map(|s| s.config().settings.enable_failover_toggle)
+            .unwrap_or(false);
+        let failover_row = ui::settings_row(
+            "主页面单独显示故障转移开关",
+            Some("开启后供应商页页头显示故障转移开关按钮".into()),
+            widgets::ghost_button(
+                "gadget-failover-toggle",
+                if failover_on { "开启" } else { "关闭" },
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                let next = !this
+                    .store
+                    .read()
+                    .map(|s| s.config().settings.enable_failover_toggle)
+                    .unwrap_or(false);
+                let r = this
+                    .store
+                    .write()
+                    .expect("store lock")
+                    .set_enable_failover_toggle(next);
+                this.status = match r {
+                    Ok(()) => format!(
+                        "主页面故障转移开关：{}",
+                        if next { "开启" } else { "关闭" }
+                    ),
+                    Err(e) => format!("写入失败: {e}"),
+                };
+                cx.notify();
+            })),
+        );
+        let project_on = self
+            .store
+            .read()
+            .map(|s| s.config().settings.project_switcher)
+            .unwrap_or(false);
+        let project_row = ui::settings_row(
+            "顶部项目切换器",
+            Some("在供应商页页头显示项目切换下拉".into()),
+            widgets::ghost_button(
+                "gadget-project-switcher",
+                if project_on { "开启" } else { "关闭" },
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                let next = !this
+                    .store
+                    .read()
+                    .map(|s| s.config().settings.project_switcher)
+                    .unwrap_or(false);
+                let r = {
+                    let mut s = this.store.write().expect("store lock");
+                    s.set_project_switcher(next)
+                };
+                this.status = match r {
+                    Ok(()) => format!(
+                        "顶部项目切换器：{}",
+                        if next { "开启" } else { "关闭" }
+                    ),
+                    Err(e) => format!("写入失败: {e}"),
+                };
+                cx.notify();
+            })),
+        );
+
+        let skip_on = crate::gadgets::skip_verify_enabled();
+        let skip_row = ui::settings_row(
+            "跳过初次确认",
+            Some("写入 CLAUDE_CODE_SKIP_VERIFY_AUTH".into()),
+            widgets::ghost_button("gadget-skip", if skip_on { "开启" } else { "关闭" })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let next = !crate::gadgets::skip_verify_enabled();
+                    this.status = match crate::gadgets::set_skip_verify(next) {
+                        Ok(()) => format!(
+                            "跳过初次确认：{}",
+                            if next { "开启" } else { "关闭" }
+                        ),
+                        Err(e) => format!("写入失败: {e}"),
+                    };
+                    cx.notify();
+                })),
+        );
+        let sig_on = crate::gadgets::hide_signature_enabled();
+        let sig_row = ui::settings_row(
+            "隐藏署名",
+            Some("写入 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC".into()),
+            widgets::ghost_button("gadget-signature", if sig_on { "开启" } else { "关闭" })
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let next = !crate::gadgets::hide_signature_enabled();
+                    this.status = match crate::gadgets::set_hide_signature(next) {
+                        Ok(()) => format!(
+                            "隐藏署名：{}",
+                            if next { "开启" } else { "关闭" }
+                        ),
+                        Err(e) => format!("写入失败: {e}"),
+                    };
+                    cx.notify();
+                })),
+        );
+        let vscode_ok = crate::gadgets::vscode_available();
+        let vscode_row = ui::settings_row(
+            "VS Code 联动",
+            Some("code CLI 可用时可从编辑器打开".into()),
+            widgets::pill(
+                if vscode_ok { "可用" } else { "未安装" },
+                if vscode_ok {
+                    theme::jade()
+                } else {
+                    theme::text_faint()
+                },
+            ),
+        );
+
+        let shared_on = self
+            .store
+            .read()
+            .map(|s| s.config().settings.shared_skills)
+            .unwrap_or(false);
+        let shared_row = ui::settings_row(
+            "共享 Skills 目录",
+            Some("所有工具共用 ~/.agents/skills".into()),
+            widgets::ghost_button(
+                "gadget-shared-skills",
+                if shared_on { "开启" } else { "关闭" },
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
+                let next = !this
+                    .store
+                    .read()
+                    .map(|s| s.config().settings.shared_skills)
+                    .unwrap_or(false);
+                let r = {
+                    let mut s = this.store.write().expect("store lock");
+                    s.set_shared_skills(next)
+                };
+                this.status = match r {
+                    Ok(()) => format!(
+                        "共享 Skills 目录：{}",
+                        if next { "开启" } else { "关闭" }
+                    ),
+                    Err(e) => format!("写入失败: {e}"),
+                };
+                cx.notify();
+            })),
+        );
+
+        let sidebar_items: Vec<(Tool, bool)> = {
+            let store = self.store.read().expect("store lock");
+            store
+                .tool_order()
+                .into_iter()
+                .map(|t| (t, store.tool_visible(t)))
+                .collect()
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(28.))
+            .child(ui::settings_block(
+                "通用",
+                ui::settings_card()
+                    .child(theme_row)
+                    .child(ui::row_divider(lang_row, false))
+                    .child(ui::row_divider(autostart_row, false))
+                    .child(ui::row_divider(terminal_row, false)),
+            ))
+            .child(ui::settings_block(
+                "界面",
+                ui::settings_card()
+                    .child(search_row)
+                    .child(ui::row_divider(failover_row, false))
+                    .child(ui::row_divider(project_row, false)),
+            ))
+            .child(ui::settings_block(
+                "功能",
+                ui::settings_card().children(FEATURE_TOGGLES.iter().enumerate().map(
+                    |(i, (key, label))| {
+                        let key_s = key.to_string();
+                        let enabled = self
+                            .store
+                            .read()
+                            .map(|s| s.feature_enabled(key))
+                            .unwrap_or(true);
+                        ui::row_divider(
+                            ui::settings_row(
+                                *label,
+                                Some("关闭后从侧栏与页面移除".into()),
+                                widgets::ghost_button(
+                                    ("feature-toggle", i),
+                                    if enabled { "已启用" } else { "已关闭" },
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let next = !this
+                                        .store
+                                        .read()
+                                        .map(|s| s.feature_enabled(&key_s))
+                                        .unwrap_or(true);
+                                    let r = {
+                                        let mut s = this.store.write().expect("store lock");
+                                        s.set_feature_enabled(&key_s, next)
+                                    };
+                                    match r {
+                                        Ok(()) => {
+                                            this.status = format!(
+                                                "{label}：{}",
+                                                if next { "已启用" } else { "已关闭" }
+                                            );
+                                            this.status_tone = StatusTone::Success;
+                                        }
+                                        Err(e) => {
+                                            this.status = format!("写入失败: {e}");
+                                            this.status_tone = StatusTone::Error;
+                                        }
+                                    }
+                                    cx.notify();
+                                })),
+                            ),
+                            i == 0,
+                        )
+                    },
+                )),
+            ))
+            .child(ui::settings_block(
+                "小工具",
+                ui::settings_card()
+                    .child(skip_row)
+                    .child(ui::row_divider(sig_row, false))
+                    .child(ui::row_divider(vscode_row, false)),
+            ))
+            .child(ui::settings_block(
+                "Skills",
+                ui::settings_card().child(shared_row),
+            ))
+            .child(ui::settings_block(
+                "侧栏工具",
+                ui::settings_card().children(sidebar_items.into_iter().enumerate().map(
+                    |(i, (tool, visible))| {
+                        ui::row_divider(
+                            ui::settings_row(
+                                format!("{} {}", tool.glyph(), tool.label()),
+                                None,
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        widgets::ghost_button(
+                                            ("app-vis-toggle", tool as usize),
+                                            if visible { "隐藏" } else { "显示" },
+                                        )
+                                        .on_click({
+                                            let t = tool;
+                                            cx.listener(move |this, _, _, cx| {
+                                                let cur = this
+                                                    .store
+                                                    .read()
+                                                    .map(|s| s.tool_visible(t))
+                                                    .unwrap_or(true);
+                                                let r = {
+                                                    let mut s =
+                                                        this.store.write().expect("store lock");
+                                                    s.set_tool_visible(t, !cur)
+                                                };
+                                                this.status = match r {
+                                                    Ok(()) => format!(
+                                                        "{} 已{}",
+                                                        t.label(),
+                                                        if !cur { "显示" } else { "隐藏" }
+                                                    ),
+                                                    Err(e) => format!("写入失败: {e}"),
+                                                };
+                                                cx.notify();
+                                            })
+                                        }),
+                                    )
+                                    .child(
+                                        widgets::ghost_button(("app-vis-up", tool as usize), "↑")
+                                            .on_click({
+                                                let t = tool;
+                                                cx.listener(move |this, _, _, cx| {
+                                                    let r = {
+                                                        let mut s = this
+                                                            .store
+                                                            .write()
+                                                            .expect("store lock");
+                                                        s.move_tool(t, i as isize - 1)
+                                                    };
+                                                    this.status = match r {
+                                                        Ok(()) => "顺序已更新".into(),
+                                                        Err(e) => format!("写入失败: {e}"),
+                                                    };
+                                                    cx.notify();
+                                                })
+                                            }),
+                                    )
+                                    .child(
+                                        widgets::ghost_button(
+                                            ("app-vis-down", tool as usize),
+                                            "↓",
+                                        )
+                                        .on_click({
+                                            let t = tool;
+                                            cx.listener(move |this, _, _, cx| {
+                                                let r = {
+                                                    let mut s = this
+                                                        .store
+                                                        .write()
+                                                        .expect("store lock");
+                                                    s.move_tool(t, i as isize + 2)
+                                                };
+                                                this.status = match r {
+                                                    Ok(()) => "顺序已更新".into(),
+                                                    Err(e) => format!("写入失败: {e}"),
+                                                };
+                                                cx.notify();
+                                            })
+                                        }),
+                                    ),
+                            ),
+                            i == 0,
+                        )
+                    },
+                )),
+            ))
+    }
+
+    /// 设置 → 数据：备份与环境、导入导出、环境变量冲突、云同步、自定义定价、深链。
+    fn render_settings_data(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let backups = self
+            .store
+            .read()
+            .map(|s| s.list_backups())
+            .unwrap_or_default();
         let manual_backups = self
             .store
             .read()
             .map(|s| s.list_manual_backups())
             .unwrap_or_default();
-        // 环境冲突告警：路由模式下多工具共用同一监听端口。
         let conflicts: Vec<String> = {
             let s = self.store.read().expect("store lock");
             let tools = [
@@ -11521,1177 +12120,352 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 .map(|(port, ts)| format!("端口 {port} 被 {} 共用", ts.join("、")))
                 .collect()
         };
-        div()
-            .flex_1()
-            .h_full()
-            .flex()
-            .flex_col()
-            .min_h_0()
-            // 页头（cc-switch AppPageHeader page 变体：高 52、pl 24 pr 16、标题 18/600）
-            .child(
-                div()
-                    .min_h(px(52.))
-                    .flex_shrink_0()
-                    .py(px(8.))
-                    .pl(px(24.))
-                    .pr(px(16.))
-                    .flex()
-                    .items_center()
-                    .gap(px(20.))
-                    .border_b_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .text_size(px(18.))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme::text())
-                            .child(crate::i18n::t(lang, "settings.title")),
-                    ),
-            )
-            .child(
-                div()
-                    .id("settings-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    // 正文（cc-switch SettingsBody：最大宽 760 居中、px 24 pt 24 pb 40、分节间距 28）
-                    .child(
-                        div()
-                            .mx_auto()
-                            .w_full()
-                            .max_w(px(760.))
-                            .px(px(24.))
-                            .pt(px(24.))
-                            .pb(px(40.))
-                            .flex()
-                            .flex_col()
-                            .gap(px(28.))
-            .when(
-                self.settings_section == SettingsSection::AppConfig,
-                |el| el.child(self.render_settings_appconfig(cx)),
-            )
-            .when(self.settings_section == SettingsSection::About, |el| {
-                el.child(self.render_log_config_card(cx))
-            })
-            .when(
-                self.settings_section == SettingsSection::Routing,
-                |el| el.child(self.render_settings_routing(cx)),
-            )
-            .when(
-                self.settings_section == SettingsSection::Network,
-                |el| el.child(self.render_settings_network(cx)),
-            )
-            // 功能开关（cc-switch 设置 → 通用 → 功能：关闭的功能从侧栏与页面移除）
-            .when(self.settings_section == SettingsSection::General, |el| {
-                el.child(
+        let env_conflicts = self.env_conflicts.clone();
+        let env_conflicts_count = env_conflicts.len();
+        let buckets = self
+            .store
+            .read()
+            .expect("store lock")
+            .backup_storage_buckets();
+        let total: u64 = buckets.iter().map(|b| b.bytes).sum();
+        let group_count = buckets.len();
+        let fmt_bytes = |bytes: u64| -> String {
+            if bytes >= 1024 * 1024 {
+                format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+            } else if bytes >= 1024 {
+                format!("{:.1} KB", bytes as f64 / 1024.0)
+            } else {
+                format!("{bytes} B")
+            }
+        };
+
+        let backups_len = backups.len();
+        let first_write_body: gpui::AnyElement = if backups.is_empty() {
+            div()
+                
+                .py(px(12.))
+                .child(ui::settings_hint("无首写备份（首次切换供应商时自动生成）"))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .children(backups.into_iter().enumerate().map(|(i, b)| {
+                    let bp = b.path.clone();
+                    let label = b.name.clone();
                     div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(theme::text_dim())
-                                .child("供应商页搜索按钮"),
-                        )
-                        .child(
-                            widgets::ghost_button(
-                                "gadget-provider-search",
-                                if self
-                                    .store
-                                    .read()
-                                    .map(|s| s.config().settings.show_provider_search)
-                                    .unwrap_or(true)
-                                {
-                                    "开启"
-                                } else {
-                                    "关闭"
-                                },
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let next = !this
-                                    .store
-                                    .read()
-                                    .map(|s| s.config().settings.show_provider_search)
-                                    .unwrap_or(true);
-                                let r = this
-                                    .store
-                                    .write()
-                                    .expect("store lock")
-                                    .set_show_provider_search(next);
-                                this.status = match r {
-                                    Ok(()) => format!(
-                                        "供应商页搜索按钮：{}",
-                                        if next { "开启" } else { "关闭" }
-                                    ),
-                                    Err(e) => format!("写入失败: {e}"),
-                                };
-                                cx.notify();
-                            })),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(theme::text_dim())
-                                .child("主页面单独显示故障转移开关"),
-                        )
-                        .child(
-                            widgets::ghost_button(
-                                "gadget-failover-toggle",
-                                if self
-                                    .store
-                                    .read()
-                                    .map(|s| s.config().settings.enable_failover_toggle)
-                                    .unwrap_or(false)
-                                {
-                                    "开启"
-                                } else {
-                                    "关闭"
-                                },
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let next = !this
-                                    .store
-                                    .read()
-                                    .map(|s| s.config().settings.enable_failover_toggle)
-                                    .unwrap_or(false);
-                                let r = this
-                                    .store
-                                    .write()
-                                    .expect("store lock")
-                                    .set_enable_failover_toggle(next);
-                                this.status = match r {
-                                    Ok(()) => format!(
-                                        "主页面故障转移开关：{}",
-                                        if next { "开启" } else { "关闭" }
-                                    ),
-                                    Err(e) => format!("写入失败: {e}"),
-                                };
-                                cx.notify();
-                            })),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex_col()
-                        .rounded(px(10.))
-                        .bg(theme::surface())
-                        .border_1()
+                        
+                        .py(px(10.))
+                        .border_t_1()
                         .border_color(theme::stroke())
-                        .overflow_hidden()
-                        .children(FEATURE_TOGGLES.iter().enumerate().map(|(i, (key, label))| {
-                            let key_s = key.to_string();
-                            let enabled = self
-                                .store
-                                .read()
-                                .map(|s| s.feature_enabled(key))
-                                .unwrap_or(true);
-                            div()
-                                .px(px(16.))
-                                .py(px(12.))
-                                .min_h(px(28.))
-                                .flex()
-                                .items_center()
-                                .gap(px(16.))
-                                .when(i > 0, |row| {
-                                    row.border_t_1().border_color(theme::stroke())
-                                })
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_size(px(13.))
-                                        .font_weight(gpui::FontWeight::MEDIUM)
-                                        .text_color(theme::text())
-                                        .child(label.to_string()),
-                                )
-                                .child(
-                                    widgets::ghost_button(
-                                        ("feature-toggle", i),
-                                        if enabled { "已启用" } else { "已关闭" },
-                                    )
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let next = !this
-                                            .store
-                                            .read()
-                                            .map(|s| s.feature_enabled(&key_s))
-                                            .unwrap_or(true);
-                                        let r = {
-                                            let mut s =
-                                                this.store.write().expect("store lock");
-                                            s.set_feature_enabled(&key_s, next)
-                                        };
-                                        match r {
-                                            Ok(()) => {
-                                                this.status = format!(
-                                                    "{label}：{}",
-                                                    if next { "已启用" } else { "已关闭" }
-                                                );
-                                                this.status_tone = StatusTone::Success;
-                                            }
-                                            Err(e) => {
-                                                this.status = format!("写入失败: {e}");
-                                                this.status_tone = StatusTone::Error;
-                                            }
-                                        }
-                                        cx.notify();
-                                    })),
-                                )
-                        })),
-                )
-            })
-            .when(self.settings_section == SettingsSection::General, |el| {
-                el.child(
-                div()
-                    .flex_col()
-                    .gap(px(12.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(theme::text())
-                            .child(crate::i18n::t(lang, "settings.theme")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(8.))
-                            .children(
-                                ["dark", "light", "system"].into_iter().map(|mode| {
-                                    let cur = self
-                                        .store
-                                        .read()
-                                        .map(|s| s.config().settings.theme.clone())
-                                        .unwrap_or_else(|_| "dark".into());
-                                    let label = match mode {
-                                        "light" => crate::i18n::t(lang, "theme.light"),
-                                        "system" => crate::i18n::t(lang, "theme.system"),
-                                        _ => crate::i18n::t(lang, "theme.dark"),
-                                    };
-                                    widgets::ghost_button(
-                                        gpui::ElementId::from(gpui::SharedString::from(
-                                            format!("theme-{mode}"),
-                                        )),
-                                        label,
-                                    )
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let _ = {
-                                            let mut s =
-                                                this.store.write().expect("store lock");
-                                            s.set_theme(mode)
-                                        };
-                                        ns_ui::theme::set_active_mode(
-                                            ns_ui::theme::ThemeMode::parse(mode),
-                                        );
-                                        this.status =
-                                            format!("主题已切换为 {label}");
-                                        cx.notify();
-                                    }))
-                                    .map(|b| {
-                                        if cur == mode {
-                                            b.bg(theme::accent_a(0.18))
-                                                .border_1()
-                                                .border_color(theme::accent_a(0.5))
-                                        } else {
-                                            b
-                                        }
-                                    })
+                        .child(ui::settings_list_item(
+                            format!("{} · {} B · {}", b.name, b.size, b.source),
+                            widgets::ghost_button(("backup-restore", i), "恢复").on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.backup_restore_pending = Some((
+                                        BackupRestoreKind::Live,
+                                        bp.clone(),
+                                        label.clone(),
+                                    ));
+                                    cx.notify();
                                 }),
                             ),
-                    ),
-                )
-            })
-            .when(self.settings_section == SettingsSection::General, |el| {
-                el.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(16.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .min_h(px(28.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(theme::text())
-                            .child(if crate::autostart::is_enabled() {
-                                crate::i18n::t(lang, "settings.autostart.on")
-                            } else {
-                                crate::i18n::t(lang, "settings.autostart.off")
-                            }),
-                    )
-                    .child(
-                        widgets::ghost_button(
-                            "autostart-toggle",
-                            if crate::autostart::is_enabled() {
-                                crate::i18n::t(lang, "settings.autostart.disable")
-                            } else {
-                                crate::i18n::t(lang, "settings.autostart.enable")
-                            },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let result = if crate::autostart::is_enabled() {
-                                crate::autostart::disable()
-                            } else {
-                                crate::autostart::enable()
-                            };
-                            this.status = match result {
-                                Ok(()) => {
-                                    if crate::autostart::is_enabled() {
-                                        "已开启开机自启".into()
-                                    } else {
-                                        "已关闭开机自启".into()
-                                    }
-                                }
-                                Err(e) => format!("自启失败: {e}"),
-                            };
-                            cx.notify();
-                        })),
-                    ),
-                )
-            })
-            .when(self.settings_section == SettingsSection::General, |el| {
-                el.child(
-                div()
-                    .flex_col()
-                    .gap(px(12.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(theme::text())
-                            .child(crate::i18n::t(lang, "settings.language")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(8.))
-                            .children(
-                                ["zh-cn", "zh-tw", "en", "ja"]
-                                    .into_iter()
-                                    .map(|code| {
-                                        let cur = self
-                                            .store
-                                            .read()
-                                            .map(|s| s.config().settings.language.clone())
-                                            .unwrap_or_else(|_| "zh-cn".into());
-                                        let lang = crate::i18n::Lang::parse(code);
-                                        let label = lang.label();
-                                        widgets::ghost_button(
-                                            gpui::ElementId::from(gpui::SharedString::from(
-                                                format!("lang-{code}"),
-                                            )),
-                                            label,
-                                        )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            let _ = {
-                                                let mut s = this
-                                                    .store
-                                                    .write()
-                                                    .expect("store lock");
-                                                s.set_language(code)
-                                            };
-                                            this.status =
-                                                format!("语言已切换为 {label}");
-                                            cx.notify();
-                                        }))
-                                        .map(|b| {
-                                            if cur == code {
-                                                b.bg(theme::accent_a(0.18))
-                                                    .border_1()
-                                                    .border_color(theme::alpha(
-                                                        theme::ACCENT,
-                                                        0.5,
-                                                    ))
-                                            } else {
-                                                b
-                                            }
-                                        })
-                                    }),
-                            ),
-                    ),
-                )
-            })
-            .when(self.settings_section == SettingsSection::General, |el| {
-                el.child(
-                div()
-                    .flex_col()
-                    .gap(px(12.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(theme::text())
-                            .child("小工具"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(theme::text_dim())
-                                    .child("跳过初次确认（CLAUDE_CODE_SKIP_VERIFY_AUTH）"),
-                            )
-                            .child(
-                                widgets::ghost_button(
-                                    "gadget-skip",
-                                    if crate::gadgets::skip_verify_enabled() {
-                                        "开启"
-                                    } else {
-                                        "关闭"
-                                    },
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let next = !crate::gadgets::skip_verify_enabled();
-                                    this.status = match crate::gadgets::set_skip_verify(next) {
-                                        Ok(()) => format!("跳过初次确认：{}", if next { "开启" } else { "关闭" }),
-                                        Err(e) => format!("写入失败: {e}"),
-                                    };
-                                    cx.notify();
-                                })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(theme::text_dim())
-                                    .child("隐藏署名（CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC）"),
-                            )
-                            .child(
-                                widgets::ghost_button(
-                                    "gadget-signature",
-                                    if crate::gadgets::hide_signature_enabled() {
-                                        "开启"
-                                    } else {
-                                        "关闭"
-                                    },
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let next = !crate::gadgets::hide_signature_enabled();
-                                    this.status = match crate::gadgets::set_hide_signature(next) {
-                                        Ok(()) => format!("隐藏署名：{}", if next { "开启" } else { "关闭" }),
-                                        Err(e) => format!("写入失败: {e}"),
-                                    };
-                                    cx.notify();
-                                })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(theme::text_dim())
-                                    .child("VS Code 联动（code CLI）"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(rgb(if crate::gadgets::vscode_available() {
-                                        theme::JADE
-                                    } else {
-                                        theme::TEXT_FAINT
-                                    }))
-                                    .child(if crate::gadgets::vscode_available() {
-                                        "可用"
-                                    } else {
-                                        "未安装"
-                                    }),
-                            ),
-                    ),
-                )
-            })
-            .when(self.settings_section == SettingsSection::General, |el| {
-                el.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(theme::text_dim())
-                            .child("顶部项目切换器"),
-                    )
-                    .child(
-                        widgets::ghost_button(
-                            "gadget-project-switcher",
-                            if self
-                                .store
-                                .read()
-                                .map(|s| s.config().settings.project_switcher)
-                                .unwrap_or(false)
-                            {
-                                "开启"
-                            } else {
-                                "关闭"
-                            },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let next = !this
-                                .store
-                                .read()
-                                .map(|s| s.config().settings.project_switcher)
-                                .unwrap_or(false);
-                            let r = {
-                                let mut s = this.store.write().expect("store lock");
-                                s.set_project_switcher(next)
-                            };
-                            this.status = match r {
-                                Ok(()) => format!(
-                                    "顶部项目切换器：{}",
-                                    if next { "开启" } else { "关闭" }
-                                ),
-                                Err(e) => format!("写入失败: {e}"),
-                            };
-                            cx.notify();
-                        })),
-                    ),
-                )
-            })
-            .when(self.settings_section == SettingsSection::General, |el| {
-                el.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(theme::text_dim())
-                                    .child("共享 Skills 目录"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.))
-                                    .text_color(theme::text_faint())
-                                    .child("所有工具共用 ~/.agents/skills"),
-                            ),
-                    )
-                    .child(
-                        widgets::ghost_button(
-                            "gadget-shared-skills",
-                            if self
-                                .store
-                                .read()
-                                .map(|s| s.config().settings.shared_skills)
-                                .unwrap_or(false)
-                            {
-                                "开启"
-                            } else {
-                                "关闭"
-                            },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let next = !this
-                                .store
-                                .read()
-                                .map(|s| s.config().settings.shared_skills)
-                                .unwrap_or(false);
-                            let r = {
-                                let mut s = this.store.write().expect("store lock");
-                                s.set_shared_skills(next)
-                            };
-                            this.status = match r {
-                                Ok(()) => format!(
-                                    "共享 Skills 目录：{}",
-                                    if next { "开启" } else { "关闭" }
-                                ),
-                                Err(e) => format!("写入失败: {e}"),
-                            };
-                            this.skills.shared = next;
-                            cx.notify();
-                        })),
-                    ),
-                )
-            })
-            .when(self.settings_section == SettingsSection::General, |el| {
-                let current = crate::terminal::resolve(
-                    &self
-                        .store
-                        .read()
-                        .map(|s| s.config().settings.terminal().to_string())
-                        .unwrap_or_default(),
-                )
-                .to_string();
-                el.child(
+                        ))
+                }))
+                .into_any_element()
+        };
+        let manual_len = manual_backups.len();
+        let manual_body: gpui::AnyElement = if manual_backups.is_empty() {
+            div()
+                
+                .py(px(12.))
+                .child(ui::settings_hint("暂无手动备份（点「立即备份」保存当前配置）"))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .children(manual_backups.into_iter().enumerate().map(|(i, b)| {
+                    let bp = b.path.clone();
+                    let label = b.name.clone();
                     div()
-                        .flex_col()
-                        .gap(px(6.))
-                        .child(
-                            div()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .text_size(px(12.))
-                                        .text_color(theme::text_dim())
-                                        .child("首选终端"),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(10.))
-                                        .text_color(theme::text_faint())
-                                        .child("「打开配置目录」「在终端恢复会话」使用该终端"),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .gap(px(6.))
-                                .children(
-                                    crate::terminal::options()
-                                        .iter()
-                                        .enumerate()
-                                        .map(|(i, (value, label))| {
-                                            let value = *value;
-                                            let selected = value == current;
-                                            widgets::pill(
-                                                *label,
-                                                if selected {
-                                                    theme::accent()
-                                                } else {
-                                                    theme::text_faint()
-                                                },
-                                            )
-                                            .id(("terminal-option", i))
-                                            .cursor_pointer()
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                let r = this
-                                                    .store
-                                                    .write()
-                                                    .expect("store lock")
-                                                    .set_terminal(value);
-                                                this.status = match r {
-                                                    Ok(()) => {
-                                                        format!("首选终端：{value}")
-                                                    }
-                                                    Err(e) => format!("写入失败: {e}"),
-                                                };
-                                                cx.notify();
-                                            }))
-                                        }),
-                                ),
-                        ),
-                )
-            })
-            .when(self.settings_section == SettingsSection::General, |el| {
-                el.child(
-                div()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(widgets::section_label("侧栏工具"))
-                    .children({
-                        let store = self.store.read().expect("store lock");
-                        let items: Vec<(Tool, bool)> = store
-                            .tool_order()
-                            .into_iter()
-                            .map(|t| (t, store.tool_visible(t)))
-                            .collect();
-                        items.into_iter().enumerate().map(|(i, (tool, visible))| {
-                            div()
-                                .id(("app-vis-row", tool as usize))
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .p(px(8.))
-                                .rounded(px(6.))
-                                .bg(theme::panel_a(0.4))
-                                .child(
-                                    div()
-                                        .w(px(18.))
-                                        .text_size(px(12.))
-                                        .text_color(theme::text_faint())
-                                        .child(tool.glyph()),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .text_size(px(12.))
-                                        .text_color(theme::text())
-                                        .child(tool.label()),
-                                )
-                                .child(
-                                    widgets::ghost_button(
-                                        ("app-vis-toggle", tool as usize),
-                                        if visible { "隐藏" } else { "显示" },
-                                    )
-                                    .on_click({
-                                        let t = tool;
-                                        cx.listener(move |this, _, _, cx| {
-                                            let cur = this
-                                                .store
-                                                .read()
-                                                .map(|s| s.tool_visible(t))
-                                                .unwrap_or(true);
-                                            let r = {
-                                                let mut s =
-                                                    this.store.write().expect("store lock");
-                                                s.set_tool_visible(t, !cur)
-                                            };
-                                            this.status = match r {
-                                                Ok(()) => format!(
-                                                    "{} 已{}",
-                                                    t.label(),
-                                                    if !cur { "显示" } else { "隐藏" }
-                                                ),
-                                                Err(e) => format!("写入失败: {e}"),
-                                            };
-                                            cx.notify();
-                                        })
-                                    }),
-                                )
-                                .child(
-                                    widgets::ghost_button(
-                                        ("app-vis-up", tool as usize),
-                                        "↑",
-                                    )
-                                    .on_click({
-                                        let t = tool;
-                                        cx.listener(move |this, _, _, cx| {
-                                            let r = {
-                                                let mut s =
-                                                    this.store.write().expect("store lock");
-                                                s.move_tool(t, i as isize - 1)
-                                            };
-                                            this.status = match r {
-                                                Ok(()) => "顺序已更新".into(),
-                                                Err(e) => format!("写入失败: {e}"),
-                                            };
-                                            cx.notify();
-                                        })
-                                    }),
-                                )
-                                .child(
-                                    widgets::ghost_button(
-                                        ("app-vis-down", tool as usize),
-                                        "↓",
-                                    )
-                                    .on_click({
-                                        let t = tool;
-                                        cx.listener(move |this, _, _, cx| {
-                                            let r = {
-                                                let mut s =
-                                                    this.store.write().expect("store lock");
-                                                s.move_tool(t, i as isize + 2)
-                                            };
-                                            this.status = match r {
-                                                Ok(()) => "顺序已更新".into(),
-                                                Err(e) => format!("写入失败: {e}"),
-                                            };
-                                            cx.notify();
-                                        })
-                                    }),
-                                )
-                        })
-                    }),
-                )
-            })
-            .when(self.settings_section == SettingsSection::About, |el| {
-                el.child(
-                 div()
-                     .flex()
-                    .items_center()
-                    .gap(px(16.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .min_h(px(28.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(theme::text())
-                            .child(format!(
-                                "版本 {}",
-                                crate::update::CURRENT_VERSION
-                            )),
-                    )
-                    .child(
-                        widgets::ghost_button("update-check", "检查更新").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.update_status = Some(Ok("检查中…".into()));
-                                cx.notify();
-                                cx.spawn(async move |this, cx| {
-                                    let result = crate::update::check_update();
-                                    this.update(cx, |this, cx| {
-                                        this.update_status = Some(match result {
-                                            Some(v) => Ok(format!("发现新版本 {v}")),
-                                            None => Ok("已是最新".into()),
-                                        });
-                                        cx.notify();
-                                    })
-                                    .ok();
-                                })
-                                .detach();
-                            }),
-                        ),
-                    )
-                    .child(
-                        widgets::ghost_button("update-download", "下载并安装").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                let tag = this
-                                    .update_status
-                                    .as_ref()
-                                    .and_then(|r| r.as_ref().ok())
-                                    .and_then(|s| {
-                                        s.strip_prefix("发现新版本 ")
-                                            .map(|v| v.to_string())
-                                    });
-                                let Some(tag) = tag else {
-                                    this.update_status = Some(Err("请先检查更新".into()));
+                        
+                        .py(px(10.))
+                        .border_t_1()
+                        .border_color(theme::stroke())
+                        .child(ui::settings_list_item(
+                            format!("{} · {} B", b.name, b.size),
+                            widgets::ghost_button(("manual-backup-restore", i), "恢复").on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.backup_restore_pending = Some((
+                                        BackupRestoreKind::Manual,
+                                        bp.clone(),
+                                        label.clone(),
+                                    ));
                                     cx.notify();
-                                    return;
-                                };
-                                this.update_status =
-                                    Some(Ok(format!("正在下载 {tag} …")));
-                                cx.notify();
-                                cx.spawn(async move |this, cx| {
-                                    let r = crate::update::download_and_install(&tag);
-                                    this.update(cx, |this, cx| {
-                                        this.update_status = Some(match r {
-                                            Ok(m) => Ok(m),
-                                            Err(e) => Err(e),
-                                        });
-                                        cx.notify();
-                                    })
-                                    .ok();
-                                })
-                                .detach();
-                            }),
-                        ),
-                    )
-                )
-            })
-            .when(self.settings_section == SettingsSection::Data, |el| {
-                el.child(
-                div()
-                    .flex_col()
-                    .gap(px(12.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme::text())
-                            .child("深链导入"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(theme::text_dim())
-                            .child(
-                                "nsswitch://import-provider?preset=claude-88api&endpoint=...&key=...&model=...",
+                                }),
                             ),
-                    ),
-                )
-            })
-            .when(self.settings_section == SettingsSection::Data, |el| {
-                el.child(
-                div()
-                    .flex_col()
-                    .gap(px(12.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
+                        ))
+                }))
+                .into_any_element()
+        };
+        let bucket_rows: Vec<gpui::AnyElement> = if buckets.is_empty() {
+            vec![ui::settings_hint("暂无备份目录").into_any_element()]
+        } else {
+            buckets
+                .into_iter()
+                .map(|b| {
+                    ui::settings_hint(format!(
+                        "{} · {} 个文件 · {}",
+                        b.name,
+                        b.files,
+                        fmt_bytes(b.bytes)
+                    ))
+                    .into_any_element()
+                })
+                .collect()
+        };
+
+        let env_list: gpui::AnyElement = if env_conflicts.is_empty() {
+            div()
+                
+                .py(px(12.))
+                .child(ui::settings_hint(
+                    "未发现环境变量冲突（已扫描 ~/.zshrc、~/.zprofile、~/.bashrc、~/.profile 等）",
+                ))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .children(env_conflicts.into_iter().take(20).enumerate().map(
+                    |(i, (tool, c))| {
+                        let open_path = c.source_path.clone();
+                        let pending = (tool, c.clone());
+                        div()
+                            
+                            .py(px(10.))
+                            .border_t_1()
+                            .border_color(theme::stroke())
+                            .child(ui::settings_list_item(
+                                format!(
+                                    "{} · {}={} · {}:{}",
+                                    tool.label(),
+                                    c.var_name,
+                                    c.var_value,
+                                    c.source_path,
+                                    c.line_no
+                                ),
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        widgets::ghost_button(("env-open", i), "打开文件").on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.open_env_conflict_file(&open_path, cx)
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        widgets::ghost_button(("env-remove", i), "删除").on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.env_remove_pending = Some(pending.clone());
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    ),
+                            ))
+                    },
+                ))
+                .into_any_element()
+        };
+
+        let pricing = self
+            .store
+            .read()
+            .map(|s| s.config().settings.custom_pricing.clone())
+            .unwrap_or_default();
+        let pricing_list: gpui::AnyElement = if pricing.is_empty() {
+            div()
+                
+                .py(px(12.))
+                .child(ui::settings_hint("无自定义定价"))
+                .into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .children(pricing.into_iter().enumerate().map(|(i, (k, v))| {
+                    let key = k.clone();
+                    let desc = format!(
+                        "{}：in {} / out {} / cache {}",
+                        k,
+                        v.get("input_per_mtok")
+                            .and_then(|x| x.as_f64())
+                            .map(|x| format!("{x}"))
+                            .unwrap_or_else(|| "?".into()),
+                        v.get("output_per_mtok")
+                            .and_then(|x| x.as_f64())
+                            .map(|x| format!("{x}"))
+                            .unwrap_or_else(|| "?".into()),
+                        v.get("cache_read_per_mtok")
+                            .and_then(|x| x.as_f64())
+                            .map(|x| format!("{x}"))
+                            .unwrap_or_else(|| "—".into()),
+                    );
+                    div()
+                        
+                        .py(px(10.))
+                        .border_t_1()
+                        .border_color(theme::stroke())
+                        .child(ui::settings_list_item(
+                            desc,
+                            widgets::ghost_button(("price-del", i), "删除").on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    let ok = {
+                                        let mut s = this.store.write().expect("store lock");
+                                        s.remove_custom_price(&key).is_ok()
+                                    };
+                                    this.pricing_status = if ok {
+                                        "已删除自定义定价".into()
+                                    } else {
+                                        "删除失败".into()
+                                    };
+                                    cx.notify();
+                                }),
+                            ),
+                        ))
+                }))
+                .into_any_element()
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(28.))
+            .child(ui::settings_block(
+                "备份与环境",
+                ui::settings_card()
+                    .child(ui::settings_row_stack(
+                        "备份",
+                        Some("首次切换供应商前自动备份 live 配置；也可手动备份当前 config.json".into()),
                         div()
                             .flex()
-                            .items_center()
+                            .flex_wrap()
                             .gap(px(8.))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .text_size(px(13.))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(theme::text())
-                                    .child("备份与环境"),
-                            )
                             .child(
                                 widgets::ghost_button("backup-now", "立即备份").on_click(
                                     cx.listener(|this, _, _, cx| this.create_manual_backup(cx)),
                                 ),
                             )
                             .child(
-                                widgets::ghost_button("backup-open-dir", "打开备份目录").on_click(
-                                    cx.listener(|this, _, _, cx| this.open_backups_folder(cx)),
-                                ),
-                            ),
-                    )
-                    .child(if conflicts.is_empty() {
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme::text_faint())
-                            .child("无环境冲突")
-                    } else {
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme::danger())
-                            .child(conflicts.join("；"))
-                    })
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme::text_faint())
-                            .child(format!("首写备份（{}）", backups.len())),
-                    )
-                    .child(if backups.is_empty() {
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme::text_faint())
-                            .child("无首写备份（首次切换供应商时自动生成）")
-                    } else {
-                        div()
-                            .flex_col()
-                            .gap(px(4.))
-                            .children(backups.into_iter().enumerate().map(|(i, b)| {
-                                let bp = b.path.clone();
-                                let label = b.name.clone();
-                                div()
-                                    .id(("backup-row", i))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .text_size(px(11.))
-                                            .text_color(theme::text_dim())
-                                            .child(format!("{} · {} B · {}", b.name, b.size, b.source)),
-                                    )
-                                    .child(
-                                        widgets::ghost_button(("backup-restore", i), "恢复").on_click(
-                                            cx.listener(move |this, _, _, cx| {
-                                                this.backup_restore_pending = Some((
-                                                    BackupRestoreKind::Live,
-                                                    bp.clone(),
-                                                    label.clone(),
-                                                ));
-                                                cx.notify();
-                                            }),
-                                        ),
-                                    )
-                            }))
-                    })
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme::text_faint())
-                            .child(format!("手动备份（{}）", manual_backups.len())),
-                    )
-                    .child(if manual_backups.is_empty() {
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme::text_faint())
-                            .child("暂无手动备份（点「立即备份」保存当前配置）")
-                    } else {
-                        div()
-                            .flex_col()
-                            .gap(px(4.))
-                            .children(manual_backups.into_iter().enumerate().map(|(i, b)| {
-                                let bp = b.path.clone();
-                                let label = b.name.clone();
-                                div()
-                                    .id(("manual-backup-row", i))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .text_size(px(11.))
-                                            .text_color(theme::text_dim())
-                                            .child(format!("{} · {} B", b.name, b.size)),
-                                    )
-                                    .child(
-                                        widgets::ghost_button(("manual-backup-restore", i), "恢复").on_click(
-                                            cx.listener(move |this, _, _, cx| {
-                                                this.backup_restore_pending = Some((
-                                                    BackupRestoreKind::Manual,
-                                                    bp.clone(),
-                                                    label.clone(),
-                                                ));
-                                                cx.notify();
-                                            }),
-                                        ),
-                                    )
-                            }))
-                    })
-                    .child({
-                        let buckets = self
-                            .store
-                            .read()
-                            .expect("store lock")
-                            .backup_storage_buckets();
-                        let total: u64 = buckets.iter().map(|b| b.bytes).sum();
-                        let group_count = buckets.len();
-                        let fmt = |bytes: u64| -> String {
-                            if bytes >= 1024 * 1024 {
-                                format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
-                            } else if bytes >= 1024 {
-                                format!("{:.1} KB", bytes as f64 / 1024.0)
-                            } else {
-                                format!("{bytes} B")
-                            }
-                        };
-                        let rows: Vec<gpui::AnyElement> = if buckets.is_empty() {
-                            vec![div()
-                                .text_size(px(11.))
-                                .text_color(theme::text_faint())
-                                .child("暂无备份目录")
-                                .into_any_element()]
-                        } else {
-                            buckets
-                                .into_iter()
-                                .map(|b| {
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(theme::text_dim())
-                                        .child(format!(
-                                            "{} · {} 个文件 · {}",
-                                            b.name,
-                                            b.files,
-                                            fmt(b.bytes)
-                                        ))
-                                        .into_any_element()
-                                })
-                                .collect()
-                        };
-                        div()
-                            .flex_col()
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .text_size(px(11.))
-                                            .text_color(theme::text_faint())
-                                            .child(format!(
-                                                "备份存储占用（{} 组，合计 {}）",
-                                                group_count,
-                                                fmt(total)
-                                            )),
-                                    )
-                                    .child(
-                                        widgets::ghost_button("backup-prune", "清理 30 天前备份")
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                let r = this
-                                                    .store
-                                                    .read()
-                                                    .expect("store lock")
-                                                    .prune_backups(30);
-                                                match r {
-                                                    Ok(n) => {
-                                                        this.backup_status = format!(
-                                                            "已清理 {n} 个 30 天前的备份文件"
-                                                        );
-                                                        this.status = this.backup_status.clone();
-                                                    }
-                                                    Err(e) => {
-                                                        this.backup_status =
-                                                            format!("清理失败: {e}");
-                                                    }
-                                                }
-                                                cx.notify();
-                                            })),
-                                    ),
+                                widgets::ghost_button("backup-open-dir", "打开备份目录")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_backups_folder(cx)
+                                    })),
                             )
-                            .children(rows)
-                    })
-                    .when(!self.backup_status.is_empty(), |el| {
-                        el.child(
+                            .child(
+                                widgets::ghost_button("backup-prune", "清理 30 天前备份")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let r = this
+                                            .store
+                                            .read()
+                                            .expect("store lock")
+                                            .prune_backups(30);
+                                        match r {
+                                            Ok(n) => {
+                                                this.backup_status = format!(
+                                                    "已清理 {n} 个 30 天前的备份文件"
+                                                );
+                                                this.status = this.backup_status.clone();
+                                            }
+                                            Err(e) => {
+                                                this.backup_status =
+                                                    format!("清理失败: {e}");
+                                            }
+                                        }
+                                        cx.notify();
+                                    })),
+                            ),
+                    ))
+                    .child(ui::row_divider(
+                        ui::settings_row_stack(
+                            "路由端口冲突",
+                            Some("多个路由工具共用同一监听端口时会冲突".into()),
                             div()
-                                .text_size(px(11.))
-                                .text_color(theme::accent())
-                                .child(self.backup_status.clone()),
-                        )
-                    })
-                )
-            })
-            .when(self.settings_section == SettingsSection::Data, |el| {
-                el.child(
-                    div()
-                        .flex_col()
-                        .gap(px(12.))
-                        .px(px(16.))
-                        .py(px(12.))
-                        .rounded(px(10.))
-                        .bg(theme::surface())
-                        .border_1()
-                        .border_color(theme::stroke())
-                        .child(
+                                .text_size(px(12.))
+                                .text_color(if conflicts.is_empty() {
+                                    theme::jade()
+                                } else {
+                                    theme::danger()
+                                })
+                                .child(if conflicts.is_empty() {
+                                    "无端口冲突".to_string()
+                                } else {
+                                    conflicts.join("；")
+                                }),
+                        ),
+                        false,
+                    ))
+                    .child(ui::row_divider(
+                        ui::settings_list_row(
                             div()
                                 .text_size(px(13.))
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .font_weight(gpui::FontWeight::MEDIUM)
                                 .text_color(theme::text())
-                                .child("导入 / 导出配置"),
-                        )
-                        .child(
+                                .child(format!("首写备份（{backups_len}）")),
+                            first_write_body,
+                        ),
+                        false,
+                    ))
+                    .child(ui::row_divider(
+                        ui::settings_list_row(
                             div()
-                                .text_size(px(11.))
-                                .text_color(theme::text_faint())
-                                .child("导出完整 config.json（供应商/设置/路由/项目/账号）；导入前自动备份当前配置到 backups/pre-import/"),
-                        )
+                                .text_size(px(13.))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(theme::text())
+                                .child(format!("手动备份（{manual_len}）")),
+                            manual_body,
+                        ),
+                        false,
+                    ))
+                    .child(ui::row_divider(
+                        ui::settings_list_row(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(theme::text())
+                                .child(format!(
+                                    "备份存储占用（{} 组，合计 {}）",
+                                    group_count,
+                                    fmt_bytes(total)
+                                )),
+                            div().flex().flex_col().gap(px(6.)).children(bucket_rows),
+                        ),
+                        false,
+                    ))
+                    .when(!self.backup_status.is_empty(), |el| {
+                        el.child(ui::row_divider(
+                            div()
+                                .px(px(16.))
+                                .py(px(12.))
+                                .text_size(px(12.))
+                                .text_color(theme::accent())
+                                .child(self.backup_status.clone()),
+                            false,
+                        ))
+                    }),
+            ))
+            .child(ui::settings_block(
+                "导入 / 导出配置",
+                ui::settings_card().child(ui::settings_row_stack(
+                    "配置文件",
+                    Some("导出完整 config.json（供应商/设置/路由/项目/账号）；导入前自动备份当前配置到 backups/pre-import/".into()),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
                         .child(div().w_full().child(self.config_io_path.clone()))
                         .child(
                             div()
@@ -12716,399 +12490,403 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     ),
                                 )
                                 .child(
-                                    widgets::primary_button("config-export", "导出配置").on_click(
-                                        cx.listener(|this, _, _, cx| this.export_config_file(cx)),
-                                    ),
+                                    widgets::primary_button("config-export", "导出配置")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.export_config_file(cx)
+                                        })),
                                 ),
                         )
                         .when(!self.config_io_status.is_empty(), |el| {
-                            el.child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(theme::accent())
-                                    .child(self.config_io_status.clone()),
-                            )
+                            el.child(ui::settings_hint(self.config_io_status.clone()))
                         }),
-                )
-            })
-            .when(self.settings_section == SettingsSection::Data, |el| {
-                let conflicts = self.env_conflicts.clone();
-                el.child(
-                    div()
-                        .flex_col()
-                        .gap(px(12.))
-                        .px(px(16.))
-                        .py(px(12.))
-                        .rounded(px(10.))
-                        .bg(theme::surface())
-                        .border_1()
-                        .border_color(theme::stroke())
-                        .child(
+                )),
+            ))
+            .child(ui::settings_block(
+                format!("环境变量冲突（{env_conflicts_count}）"),
+                ui::settings_card()
+                    .child(ui::settings_row(
+                        "重新扫描",
+                        Some("shell 配置里 export 的 ANTHROPIC_/OPENAI_/GEMINI_/XAI_ 变量会覆盖工具配置，导致切换不生效".into()),
+                        widgets::ghost_button("env-rescan", "重新扫描").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.scan_env_conflicts();
+                                this.env_conflict_status = format!(
+                                    "已扫描：{} 条冲突",
+                                    this.env_conflicts.len()
+                                );
+                                cx.notify();
+                            }),
+                        ),
+                    ))
+                    .child(env_list)
+                    .when(!self.env_conflict_status.is_empty(), |el| {
+                        el.child(ui::row_divider(
                             div()
-                                .flex()
-                                .items_center()
-                                .gap(px(8.))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .text_size(px(13.))
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .text_color(theme::text())
-                                        .child(format!("环境变量冲突（{}）", conflicts.len())),
-                                )
-                                .child(
-                                    widgets::ghost_button("env-rescan", "重新扫描").on_click(
-                                        cx.listener(|this, _, _, cx| {
-                                            this.scan_env_conflicts();
-                                            this.env_conflict_status = format!(
-                                                "已扫描：{} 条冲突",
-                                                this.env_conflicts.len()
-                                            );
-                                            cx.notify();
-                                        }),
-                                    ),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(theme::text_faint())
-                                .child("shell 配置里 export 的 ANTHROPIC_/OPENAI_/GEMINI_/XAI_ 变量会覆盖工具配置，导致切换不生效"),
-                        )
-                        .child(if conflicts.is_empty() {
-                            div()
-                                .text_size(px(11.))
-                                .text_color(theme::text_faint())
-                                .child("未发现环境变量冲突（已扫描 ~/.zshrc、~/.zprofile、~/.bashrc、~/.profile 等）")
-                        } else {
-                            div()
-                                .flex_col()
-                                .gap(px(4.))
-                                .children(conflicts.into_iter().take(20).enumerate().map(
-                                    |(i, (tool, c))| {
-                                        let open_path = c.source_path.clone();
-                                        let pending = (tool, c.clone());
-                                        div()
-                                            .id(("env-conflict-row", i))
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(8.))
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .text_size(px(11.))
-                                                    .text_color(theme::text_dim())
-                                                    .child(format!(
-                                                        "{} · {}={} · {}:{}",
-                                                        tool.label(),
-                                                        c.var_name,
-                                                        c.var_value,
-                                                        c.source_path,
-                                                        c.line_no
-                                                    )),
-                                            )
-                                            .child(
-                                                widgets::ghost_button(
-                                                    ("env-open", i),
-                                                    "打开文件",
-                                                )
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.open_env_conflict_file(&open_path, cx)
-                                                })),
-                                            )
-                                            .child(
-                                                widgets::ghost_button(
-                                                    ("env-remove", i),
-                                                    "删除",
-                                                )
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.env_remove_pending =
-                                                        Some(pending.clone());
-                                                    cx.notify();
-                                                })),
-                                            )
-                                    },
-                                ))
-                        })
-                        .when(!self.env_conflict_status.is_empty(), |el| {
-                            el.child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(theme::accent())
-                                    .child(self.env_conflict_status.clone()),
-                            )
-                        }),
-                )
-            })
-            .when(self.settings_section == SettingsSection::Data, |el| {
-                el.child(
-                div()
-                    .flex_col()
-                    .gap(px(12.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme::text())
-                            .child("云同步（WebDAV / S3）"),
-                    )
-                    .child(
+                                .px(px(16.))
+                                .py(px(12.))
+                                .text_size(px(12.))
+                                .text_color(theme::accent())
+                                .child(self.env_conflict_status.clone()),
+                            false,
+                        ))
+                    }),
+            ))
+            .child(ui::settings_block(
+                "云同步",
+                ui::settings_card()
+                    .child(ui::settings_row(
+                        "云同步（WebDAV / S3）",
+                        Some("手动或定时推送/拉取 config.json".into()),
                         div()
                             .flex()
                             .gap(px(8.))
                             .child(
                                 widgets::pill(
                                     "WebDAV",
-                                    if self.sync_provider != "s3" { theme::jade() } else { theme::text_faint() },
-                                ).id("sync-provider-webdav").cursor_pointer().on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.sync_provider = "webdav".into();
-                                        cx.notify();
-                                    }),
-                                ),
+                                    if self.sync_provider != "s3" {
+                                        theme::jade()
+                                    } else {
+                                        theme::text_faint()
+                                    },
+                                )
+                                .id("sync-provider-webdav")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.sync_provider = "webdav".into();
+                                    cx.notify();
+                                })),
                             )
                             .child(
                                 widgets::pill(
                                     "S3",
-                                    if self.sync_provider == "s3" { theme::jade() } else { theme::text_faint() },
-                                ).id("sync-provider-s3").cursor_pointer().on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.sync_provider = "s3".into();
-                                        cx.notify();
-                                    }),
-                                ),
+                                    if self.sync_provider == "s3" {
+                                        theme::jade()
+                                    } else {
+                                        theme::text_faint()
+                                    },
+                                )
+                                .id("sync-provider-s3")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.sync_provider = "s3".into();
+                                    cx.notify();
+                                })),
                             ),
-                    )
-                    .child(div().w_full().child(self.sync_url.clone()))
-                    .child(div().w_full().child(self.sync_user.clone()))
-                    .child(div().w_full().child(self.sync_pass.clone()))
+                    ))
+                    .child(ui::row_divider(
+                        ui::settings_row_stack(
+                            "地址",
+                            None,
+                            div().w_full().child(self.sync_url.clone()),
+                        ),
+                        false,
+                    ))
+                    .child(ui::row_divider(
+                        ui::settings_row_stack(
+                            "用户名",
+                            None,
+                            div().w_full().child(self.sync_user.clone()),
+                        ),
+                        false,
+                    ))
+                    .child(ui::row_divider(
+                        ui::settings_row_stack(
+                            "密码 / 令牌",
+                            None,
+                            div().w_full().child(self.sync_pass.clone()),
+                        ),
+                        false,
+                    ))
                     .when(self.sync_provider == "s3", |el| {
-                        el.child(div().w_full().child(self.sync_bucket.clone()))
+                        el.child(ui::row_divider(
+                            ui::settings_row_stack(
+                                "Bucket",
+                                None,
+                                div().w_full().child(self.sync_bucket.clone()),
+                            ),
+                            false,
+                        ))
                     })
-                    .child(div().w_full().child(self.sync_interval.clone()))
-                    .child(div().w_full().child(self.sync_enc_password.clone()))
-                    .child(
+                    .child(ui::row_divider(
+                        ui::settings_row_stack(
+                            "自动同步间隔（分钟，0=关）",
+                            None,
+                            div().w_full().child(self.sync_interval.clone()),
+                        ),
+                        false,
+                    ))
+                    .child(ui::row_divider(
+                        ui::settings_row_stack(
+                            "加密口令",
+                            Some("非空时上传 config.json.enc（AES-256-GCM），拉取自动解密".into()),
+                            div().w_full().child(self.sync_enc_password.clone()),
+                        ),
+                        false,
+                    ))
+                    .child(ui::row_divider(
+                        ui::settings_row_stack(
+                            "操作",
+                            None,
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(10.))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .gap(px(8.))
+                                        .child(
+                                            widgets::ghost_button("sync-save", "保存配置")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let url = this.sync_url.read(cx).text();
+                                                    let user = this.sync_user.read(cx).text();
+                                                    let pass = this.sync_pass.read(cx).text();
+                                                    let bucket = this.sync_bucket.read(cx).text();
+                                                    let interval = this
+                                                        .sync_interval
+                                                        .read(cx)
+                                                        .text()
+                                                        .trim()
+                                                        .parse::<u32>()
+                                                        .unwrap_or(0);
+                                                    let enabled = !url.is_empty();
+                                                    let provider = this.sync_provider.clone();
+                                                    let enc_pw = this
+                                                        .sync_enc_password
+                                                        .read(cx)
+                                                        .text()
+                                                        .trim()
+                                                        .to_string();
+                                                    let ok = {
+                                                        let mut s = this
+                                                            .store
+                                                            .write()
+                                                            .expect("store lock");
+                                                        s.set_sync_config(ns_store::SyncConfig {
+                                                            provider,
+                                                            url,
+                                                            username: user,
+                                                            password: pass,
+                                                            bucket,
+                                                            enabled,
+                                                            auto_sync_minutes: interval,
+                                                            encryption_password: enc_pw,
+                                                        })
+                                                        .is_ok()
+                                                    };
+                                                    this.sync_status = if ok {
+                                                        "已保存云同步配置".into()
+                                                    } else {
+                                                        "保存失败".into()
+                                                    };
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .child(
+                                            widgets::ghost_button("sync-push", "推送")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let r = {
+                                                        let s = this
+                                                            .store
+                                                            .read()
+                                                            .expect("store lock");
+                                                        s.sync_push()
+                                                    };
+                                                    this.sync_status = match r {
+                                                        Ok(()) => "已推送 config.json".into(),
+                                                        Err(e) => format!("推送失败: {e}"),
+                                                    };
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .child(
+                                            widgets::ghost_button("sync-pull", "拉取")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    let r = {
+                                                        let mut s = this
+                                                            .store
+                                                            .write()
+                                                            .expect("store lock");
+                                                        s.sync_pull()
+                                                    };
+                                                    this.sync_status = match r {
+                                                        Ok(()) => "已拉取并应用 config.json".into(),
+                                                        Err(e) => format!("拉取失败: {e}"),
+                                                    };
+                                                    cx.notify();
+                                                })),
+                                        ),
+                                )
+                                .child(ui::settings_hint(self.sync_status.clone())),
+                        ),
+                        false,
+                    )),
+            ))
+            .child(ui::settings_block(
+                "自定义定价",
+                ui::settings_card()
+                    .child(ui::settings_row_stack(
+                        "添加模型定价",
+                        Some("覆盖内置价格表（USD/1M tokens）。用量页按此计算花费。".into()),
                         div()
                             .flex()
-                            .gap(px(8.))
-                            .child(
-                                widgets::ghost_button("sync-save", "保存配置").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        let url = this.sync_url.read(cx).text();
-                                        let user = this.sync_user.read(cx).text();
-                                        let pass = this.sync_pass.read(cx).text();
-                                        let bucket = this.sync_bucket.read(cx).text();
-                                        let interval = this
-                                            .sync_interval
-                                            .read(cx)
-                                            .text()
-                                            .trim()
-                                            .parse::<u32>()
-                                            .unwrap_or(0);
-                                        let enabled = !url.is_empty();
-                                        let provider = this.sync_provider.clone();
-                                        let enc_pw = this.sync_enc_password.read(cx).text().trim().to_string();
-                                        let ok = {
-                                            let mut s = this.store.write().expect("store lock");
-                                            s.set_sync_config(ns_store::SyncConfig {
-                                                provider,
-                                                url,
-                                                username: user,
-                                                password: pass,
-                                                bucket,
-                                                enabled,
-                                                auto_sync_minutes: interval,
-                                                encryption_password: enc_pw,
-                                            })
-                                            .is_ok()
-                                        };
-                                        this.sync_status = if ok {
-                                            "已保存云同步配置".into()
-                                        } else {
-                                            "保存失败".into()
-                                        };
-                                        cx.notify();
-                                    }),
-                                ),
-                            )
-                            .child(
-                                widgets::ghost_button("sync-push", "推送").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        let r = {
-                                            let s = this.store.read().expect("store lock");
-                                            s.sync_push()
-                                        };
-                                        this.sync_status = match r {
-                                            Ok(()) => "已推送 config.json".into(),
-                                            Err(e) => format!("推送失败: {e}"),
-                                        };
-                                        cx.notify();
-                                    }),
-                                ),
-                            )
-                            .child(
-                                widgets::ghost_button("sync-pull", "拉取").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        let r = {
-                                            let mut s = this.store.write().expect("store lock");
-                                            s.sync_pull()
-                                        };
-                                        this.sync_status = match r {
-                                            Ok(()) => "已拉取并应用 config.json".into(),
-                                            Err(e) => format!("拉取失败: {e}"),
-                                        };
-                                        cx.notify();
-                                    }),
-                                ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme::text_dim())
-                            .child(self.sync_status.clone()),
-                    ),
-                )
-            })
-            .when(self.settings_section == SettingsSection::Data, |el| {
-                let pricing = self
-                    .store
-                    .read()
-                    .map(|s| s.config().settings.custom_pricing.clone())
-                    .unwrap_or_default();
-                el.child(
-                div()
-                    .flex_col()
-                    .gap(px(12.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme::text())
-                            .child("自定义定价"),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme::text_faint())
-                            .child("覆盖内置价格表（USD/1M tokens）。用量页按此计算花费。"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(6.))
-                            .child(div().flex_1().child(self.price_model.clone()))
-                            .child(div().w(px(110.)).child(self.price_input.clone()))
-                            .child(div().w(px(110.)).child(self.price_output.clone()))
-                            .child(div().w(px(130.)).child(self.price_cache.clone()))
-                            .child(
-                                widgets::primary_button("price-add", "添加").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.add_custom_price(cx);
-                                    }),
-                                ),
-                            )
-                            .child(
-                                widgets::ghost_button("price-import-models", "导入 models.dev")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.import_models_dev_pricing(cx);
-                                    })),
-                            )
-                            .child(
-                                widgets::ghost_button("price-pick-models", "选择模型导入")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.open_modelsdev_picker(cx);
-                                    })),
-                            ),
-                    )
-                    .child(if pricing.is_empty() {
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme::text_faint())
-                            .child("无自定义定价")
-                    } else {
-                        div()
                             .flex_col()
-                            .gap(px(4.))
-                            .children(pricing.into_iter().enumerate().map(|(i, (k, v))| {
-                                let key = k.clone();
-                                let desc = format!(
-                                    "{}：in {} / out {} / cache {}",
-                                    k,
-                                    v.get("input_per_mtok").and_then(|x| x.as_f64()).map(|x| format!("{x}")).unwrap_or_else(|| "?".into()),
-                                    v.get("output_per_mtok").and_then(|x| x.as_f64()).map(|x| format!("{x}")).unwrap_or_else(|| "?".into()),
-                                    v.get("cache_read_per_mtok").and_then(|x| x.as_f64()).map(|x| format!("{x}")).unwrap_or_else(|| "—".into()),
-                                );
+                            .gap(px(10.))
+                            .child(
                                 div()
-                                    .id(("price-row", i))
                                     .flex()
-                                    .items_center()
+                                    .flex_wrap()
                                     .gap(px(8.))
+                                    .child(div().w(px(180.)).child(self.price_model.clone()))
+                                    .child(div().w(px(110.)).child(self.price_input.clone()))
+                                    .child(div().w(px(110.)).child(self.price_output.clone()))
+                                    .child(div().w(px(130.)).child(self.price_cache.clone()))
                                     .child(
-                                        div()
-                                            .flex_1()
-                                            .text_size(px(11.))
-                                            .text_color(theme::text_dim())
-                                            .child(desc),
-                                    )
-                                    .child(
-                                        widgets::ghost_button(("price-del", i), "删除").on_click(
-                                            cx.listener(move |this, _, _, cx| {
-                                                let ok = {
-                                                    let mut s = this.store.write().expect("store lock");
-                                                    s.remove_custom_price(&key).is_ok()
-                                                };
-                                                this.pricing_status = if ok {
-                                                    "已删除自定义定价".into()
-                                                } else {
-                                                    "删除失败".into()
-                                                };
-                                                cx.notify();
+                                        widgets::primary_button("price-add", "添加").on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                this.add_custom_price(cx);
                                             }),
                                         ),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(8.))
+                                    .child(
+                                        widgets::ghost_button("price-import-models", "导入 models.dev")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.import_models_dev_pricing(cx);
+                                            })),
                                     )
-                            }))
-                    })
-                    .child(if !self.pricing_status.is_empty() {
-                        div()
-                            .text_size(px(11.))
-                            .text_color(theme::text_dim())
-                            .child(self.pricing_status.clone())
-                    } else {
-                        div()
-                    })
-                )
-            })
-            .child(if let Some(res) = status {
-                let (color, text) = match res {
-                    Ok(t) => (theme::ACCENT, t),
-                    Err(e) => (theme::DANGER, e),
-                };
-                div()
-                    .text_size(px(12.))
-                    .text_color(rgb(color))
-                    .child(text)
-            } else {
-                div()
-            })
+                                    .child(
+                                        widgets::ghost_button("price-pick-models", "选择模型导入")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.open_modelsdev_picker(cx);
+                                            })),
+                                    ),
+                            ),
+                    ))
+                    .child(pricing_list)
+                    .when(!self.pricing_status.is_empty(), |el| {
+                        el.child(ui::row_divider(
+                            div()
+                                .px(px(16.))
+                                .py(px(12.))
+                                .text_size(px(12.))
+                                .text_color(theme::text_dim())
+                                .child(self.pricing_status.clone()),
+                            false,
+                        ))
+                    }),
+            ))
+            .child(ui::settings_block(
+                "深链导入",
+                ui::settings_card().child(ui::settings_row_stack(
+                    "nsswitch://",
+                    Some("nsswitch://import-provider?preset=claude-88api&endpoint=...&key=...&model=...".into()),
+                    ui::settings_hint(
+                        "系统注册 nsswitch:// 后，点击深链会弹出确认框再导入（供应商 / MCP / Skill / Prompt）",
                     ),
-            )
+                )),
+            ))
     }
 
-    /// 应用配置分区：每个工具的配置目录与关键能力概览。
-    /// 渲染诊断日志配置卡片（设置 → 关于）。
+    /// 设置 → 关于：版本与更新、诊断日志。
+    fn render_settings_about(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let update_row = ui::settings_row(
+            format!("版本 {}", crate::update::CURRENT_VERSION),
+            Some("检查 GitHub 发布页的最新版本并下载安装".into()),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(
+                    widgets::ghost_button("update-check", "检查更新").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.update_status = Some(Ok("检查中…".into()));
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                let result = crate::update::check_update();
+                                this.update(cx, |this, cx| {
+                                    this.update_status = Some(match result {
+                                        Some(v) => Ok(format!("发现新版本 {v}")),
+                                        None => Ok("已是最新".into()),
+                                    });
+                                    cx.notify();
+                                })
+                                .ok();
+                            })
+                            .detach();
+                        },
+                    )),
+                )
+                .child(
+                    widgets::ghost_button("update-download", "下载并安装").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            let tag = this
+                                .update_status
+                                .as_ref()
+                                .and_then(|r| r.as_ref().ok())
+                                .and_then(|s| {
+                                    s.strip_prefix("发现新版本 ").map(|v| v.to_string())
+                                });
+                            let Some(tag) = tag else {
+                                this.update_status = Some(Err("请先检查更新".into()));
+                                cx.notify();
+                                return;
+                            };
+                            this.update_status = Some(Ok(format!("正在下载 {tag} …")));
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                let r = crate::update::download_and_install(&tag);
+                                this.update(cx, |this, cx| {
+                                    this.update_status = Some(match r {
+                                        Ok(m) => Ok(m),
+                                        Err(e) => Err(e),
+                                    });
+                                    cx.notify();
+                                })
+                                .ok();
+                            })
+                            .detach();
+                        },
+                    )),
+                ),
+        );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(28.))
+            .child(ui::settings_block(
+                "关于",
+                ui::settings_card()
+                    .child(update_row)
+                    .when_some(self.update_status.clone(), |el, res| {
+                        let (ok, text) = match res {
+                            Ok(t) => (true, t),
+                            Err(e) => (false, e),
+                        };
+                        el.child(ui::row_divider(
+                            div()
+                                .px(px(16.))
+                                .py(px(12.))
+                                .text_size(px(12.))
+                                .text_color(if ok {
+                                    theme::jade()
+                                } else {
+                                    theme::danger()
+                                })
+                                .child(text),
+                            false,
+                        ))
+                    }),
+            ))
+            .child(self.render_log_config_card(cx))
+    }
+
     fn render_log_config_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (enabled, level) = self
             .store
@@ -13121,50 +12899,19 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             })
             .unwrap_or((true, "info".into()));
         let levels = ["error", "warn", "info", "debug", "trace"];
-        div()
-            .flex_col()
-            .gap(px(8.))
-            .pt(px(8.))
-            .child(widgets::section_label("诊断日志"))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(16.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .min_h(px(28.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(theme::text())
-                                    .child("启用诊断日志"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(theme::text_faint())
-                                    .child("写入 ~/.ns-switch/logs/ns-switch.log（单文件 1 MiB 轮转）"),
-                            ),
+        ui::settings_block(
+            "诊断日志",
+            ui::settings_card()
+                .child(ui::settings_row(
+                    "启用诊断日志",
+                    Some("写入 ~/.ns-switch/logs/ns-switch.log（单文件 1 MiB 轮转）".into()),
+                    widgets::ghost_button(
+                        "log-enabled-toggle",
+                        if enabled { "开启" } else { "关闭" },
                     )
-                    .child(
-                        widgets::ghost_button(
-                            "log-enabled-toggle",
-                            if enabled { "开启" } else { "关闭" },
-                        )
-                        .on_click(cx.listener({
-                            let level_for_toggle = level.clone();
-                            move |this, _, _, cx| {
+                    .on_click(cx.listener({
+                        let level_for_toggle = level.clone();
+                        move |this, _, _, cx| {
                             let r = {
                                 let mut s = this.store.write().expect("store lock");
                                 let cur = s.config().settings.log_enabled;
@@ -13177,55 +12924,56 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 Ok(()) => "诊断日志配置已保存".into(),
                                 Err(e) => format!("保存失败: {e}"),
                             };
-                            this.status_tone = if ok { StatusTone::Success } else { StatusTone::Error };
-                            cx.notify();
-                        }})),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .min_h(px(28.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(theme::text())
-                            .child("日志级别"),
-                    )
-                    .children(levels.into_iter().enumerate().map(|(i, lv)| {
-                        let selected = level == lv;
-                        let lv = lv.to_string();
-                        widgets::ghost_button(
-                            ("log-level", i),
-                            if selected { format!("{lv} ✓") } else { lv.clone() },
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let r = {
-                                let mut s = this.store.write().expect("store lock");
-                                let en = s.config().settings.log_enabled;
-                                s.set_log_config(en, &lv)
+                            this.status_tone = if ok {
+                                StatusTone::Success
+                            } else {
+                                StatusTone::Error
                             };
-                            crate::logging::configure(enabled, &lv);
-                            let ok = r.is_ok();
-                            this.status = match r {
-                                Ok(()) => format!("日志级别已设为 {lv}"),
-                                Err(e) => format!("保存失败: {e}"),
-                            };
-                            this.status_tone = if ok { StatusTone::Success } else { StatusTone::Error };
                             cx.notify();
-                        }))
+                        }
                     })),
-            )
+                ))
+                .child(ui::row_divider(
+                    ui::settings_row(
+                        "日志级别",
+                        None,
+                        div().flex().flex_wrap().gap(px(6.)).children(
+                            levels.into_iter().enumerate().map(|(i, lv)| {
+                                let selected = level == lv;
+                                let lv = lv.to_string();
+                                widgets::ghost_button(
+                                    ("log-level", i),
+                                    if selected {
+                                        format!("{lv} ✓")
+                                    } else {
+                                        lv.clone()
+                                    },
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let r = {
+                                        let mut s = this.store.write().expect("store lock");
+                                        let en = s.config().settings.log_enabled;
+                                        s.set_log_config(en, &lv)
+                                    };
+                                    crate::logging::configure(enabled, &lv);
+                                    let ok = r.is_ok();
+                                    this.status = match r {
+                                        Ok(()) => format!("日志级别已设为 {lv}"),
+                                        Err(e) => format!("保存失败: {e}"),
+                                    };
+                                    this.status_tone = if ok {
+                                        StatusTone::Success
+                                    } else {
+                                        StatusTone::Error
+                                    };
+                                    cx.notify();
+                                }))
+                            }),
+                        ),
+                    ),
+                    false,
+                )),
+        )
     }
 
     /// 打开 Pi 原生提示词资源对话框（加载 SYSTEM.md / APPEND_SYSTEM.md 与模板列表）。
@@ -13603,233 +13351,191 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     fn render_settings_appconfig(&self, cx: &mut Context<Self>) -> impl IntoElement {
-
-        div()
-            .flex_col()
-            .gap(px(8.))
-            .child(if self.config_dir_status.is_empty() {
-                div()
-                    .text_size(px(11.))
-                    .text_color(theme::text_faint())
-                    .child("配置目录可自定义（覆盖默认 ~/.<tool>；留空恢复默认）")
-                    .into_any_element()
-            } else {
-                div()
-                    .text_size(px(11.))
-                    .text_color(rgb(if self.config_dir_status.contains("失败") {
-                        theme::DANGER
-                    } else {
-                        theme::ACCENT
-                    }))
-                    .child(self.config_dir_status.clone())
-                    .into_any_element()
-            })
-            .children(Tool::ALL.iter().map(|&tool| {
-                let dir = self.tool_config_dir(tool)
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| "—".to_string());
-                let exists = self.tool_config_dir(tool)
-                    .map(|p| p.exists())
-                    .unwrap_or(false);
-                div()
-                    .id(("appcfg-row", tool as usize))
-                    .flex()
-                    .items_center()
-                    .gap(px(16.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .min_h(px(28.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .w(px(24.))
-                            .text_size(px(13.))
-                            .text_color(theme::accent())
-                            .child(tool.glyph()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex_col()
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(theme::text())
-                                    .child(tool.label()),
-                            )
-                            .child(
-                                div()
-                                    .font_family(theme::MONO_FONT)
-                                    .text_size(px(10.))
-                                    .text_color(rgb(if exists {
-                                        theme::JADE
-                                    } else {
-                                        theme::TEXT_FAINT
-                                    }))
-                                    .child(if exists {
-                                        format!("{dir} · 已初始化")
-                                    } else {
-                                        format!("{dir} · 未初始化")
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.))
-                                    .child({
-                                        // 配置目录覆盖输入（预填当前覆盖值，否则空）。
-                                        let key = tool.id_str().to_string();
-                                        let entity = self
-                                            .config_dir_inputs
-                                            .get(&key)
-                                            .cloned()
-                                            .unwrap_or_else(|| {
-                                                let cur = self
-                                                    .store
-                                                    .read()
-                                                    .ok()
-                                                    .and_then(|s| {
-                                                        s.config()
-                                                            .settings
-                                                            .config_dir_for(tool)
-                                                            .map(str::to_string)
-                                                    })
-                                                    .unwrap_or_default();
-                                                let e = cx.new(|cx| {
-                                                    crate::text_field::TextField::new(
-                                                        "自定义配置目录（留空=默认）",
-                                                        cx,
-                                                    )
-                                                });
-                                                e.update(cx, |f, _| f.set_text(&cur));
-                                                e
-                                            });
-                                        entity
-                                    })
-                                    .child({
-                                        let enabled = self
+        let dir_rows: Vec<gpui::AnyElement> = Tool::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, &tool)| {
+            let dir = self
+                .tool_config_dir(tool)
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "—".to_string());
+            let exists = self
+                .tool_config_dir(tool)
+                .map(|p| p.exists())
+                .unwrap_or(false);
+            let key = tool.id_str().to_string();
+            let entity = self
+                .config_dir_inputs
+                .get(&key)
+                .cloned()
+                .unwrap_or_else(|| {
+                    let cur = self
+                        .store
+                        .read()
+                        .ok()
+                        .and_then(|s| {
+                            s.config()
+                                .settings
+                                .config_dir_for(tool)
+                                .map(str::to_string)
+                        })
+                        .unwrap_or_default();
+                    let e = cx.new(|cx| {
+                        crate::text_field::TextField::new("自定义配置目录（留空=默认）", cx)
+                    });
+                    e.update(cx, |f, _| f.set_text(&cur));
+                    e
+                });
+            let enabled = self
+                .store
+                .read()
+                .map(|s| s.tool_enabled(tool))
+                .unwrap_or(true);
+            ui::row_divider(
+                ui::settings_row_custom(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(theme::text())
+                                        .child(tool.label()),
+                                )
+                                .child(if exists {
+                                    widgets::pill("已初始化", theme::jade())
+                                } else {
+                                    widgets::pill("未初始化", theme::text_faint())
+                                }),
+                        )
+                        .child(
+                            div()
+                                .font_family(theme::MONO_FONT)
+                                .text_size(px(12.))
+                                .text_color(theme::text_dim())
+                                .child(dir.clone()),
+                        ),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
+                        .child(div().w_full().child(entity))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(
+                                    widgets::ghost_button(
+                                        gpui::ElementId::from(("appcfg-toggle", tool as usize)),
+                                        if enabled { "已启用" } else { "已禁用" },
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let next = !this
                                             .store
                                             .read()
                                             .map(|s| s.tool_enabled(tool))
                                             .unwrap_or(true);
-                                        widgets::ghost_button(
-                                            gpui::ElementId::from(("appcfg-toggle", tool as usize)),
-                                            if enabled { "已启用" } else { "已禁用" },
-                                        )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            let next = !this
-                                                .store
-                                                .read()
-                                                .map(|s| s.tool_enabled(tool))
-                                                .unwrap_or(true);
-                                            let r = {
-                                                let mut s =
-                                                    this.store.write().expect("store lock");
-                                                s.set_tool_enabled(tool, next)
-                                            };
-                                            match r {
-                                                Ok(()) => {
-                                                    this.status = format!(
-                                                        "{}：{}",
-                                                        tool.label(),
-                                                        if next { "已启用" } else { "已禁用" }
-                                                    );
-                                                    this.status_tone = StatusTone::Success;
-                                                }
-                                                Err(e) => {
-                                                    this.status = format!("写入失败: {e}");
-                                                    this.status_tone = StatusTone::Error;
-                                                }
+                                        let r = {
+                                            let mut s =
+                                                this.store.write().expect("store lock");
+                                            s.set_tool_enabled(tool, next)
+                                        };
+                                        match r {
+                                            Ok(()) => {
+                                                this.status = format!(
+                                                    "{}：{}",
+                                                    tool.label(),
+                                                    if next { "已启用" } else { "已禁用" }
+                                                );
+                                                this.status_tone = StatusTone::Success;
                                             }
-                                            cx.notify();
-                                        }))
-                                    })
-                                    .child(
-                                        widgets::ghost_button(
-                                            gpui::ElementId::from(("appcfg-save", tool as usize)),
-                                            "保存目录",
-                                        )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.save_config_dir(tool, cx);
-                                        })),
+                                            Err(e) => {
+                                                this.status = format!("写入失败: {e}");
+                                                this.status_tone = StatusTone::Error;
+                                            }
+                                        }
+                                        cx.notify();
+                                    })),
+                                )
+                                .child(
+                                    widgets::ghost_button(
+                                        gpui::ElementId::from(("appcfg-save", tool as usize)),
+                                        "保存目录",
                                     )
-                                    .child(
-                                        widgets::ghost_button(
-                                            gpui::ElementId::from(("appcfg-open", tool as usize)),
-                                            "打开配置目录",
-                                        )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            let dir = this.tool_config_dir(tool);
-                                            if let Some(dir) = dir {
-                                                #[cfg(target_os = "macos")]
-                                                let _ = std::process::Command::new("open").arg(&dir).spawn();
-                                                #[cfg(target_os = "linux")]
-                                                let _ = std::process::Command::new("xdg-open").arg(&dir).spawn();
-                                                #[cfg(target_os = "windows")]
-                                                let _ = std::process::Command::new("cmd")
-                                                    .args(["/C", "start", "", &dir.display().to_string()])
-                                                    .spawn();
-                                                this.status = format!("已打开 {}", dir.display());
-                                                cx.notify();
-                                            }
-                                        })),
-                                    ),
-                            ),
-                    )
-            }))
-            .child({
-                let path = crate::codex_session::codex_config_path();
-                let enabled = crate::codex_session::is_enabled(&path);
-                let usage_text = self
-                    .codex_session_usage
-                    .map(crate::codex_session::format_bytes)
-                    .unwrap_or_else(|| "点「切换」刷新".into());
-                div()
-                    .flex_col()
-                    .gap(px(8.))
-                    .pt(px(8.))
-                    .child(widgets::section_label("Codex 会话"))
-                    .child(
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.save_config_dir(tool, cx);
+                                    })),
+                                )
+                                .child(
+                                    widgets::ghost_button(
+                                        gpui::ElementId::from(("appcfg-open", tool as usize)),
+                                        "打开配置目录",
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let dir = this.tool_config_dir(tool);
+                                        if let Some(dir) = dir {
+                                            #[cfg(target_os = "macos")]
+                                            let _ = std::process::Command::new("open")
+                                                .arg(&dir)
+                                                .spawn();
+                                            #[cfg(target_os = "linux")]
+                                            let _ = std::process::Command::new("xdg-open")
+                                                .arg(&dir)
+                                                .spawn();
+                                            #[cfg(target_os = "windows")]
+                                            let _ = std::process::Command::new("cmd")
+                                                .args([
+                                                    "/C",
+                                                    "start",
+                                                    "",
+                                                    &dir.display().to_string(),
+                                                ])
+                                                .spawn();
+                                            this.status = format!("已打开 {}", dir.display());
+                                            cx.notify();
+                                        }
+                                    })),
+                                ),
+                        ),
+                ),
+                i == 0,
+            )
+            .into_any_element()
+            })
+            .collect();
+        let codex_session_block = {
+            let path = crate::codex_session::codex_config_path();
+            let enabled = crate::codex_session::is_enabled(&path);
+            let usage_text = self
+                .codex_session_usage
+                .map(crate::codex_session::format_bytes)
+                .unwrap_or_else(|| "点「切换」刷新".into());
+            ui::settings_block(
+                "Codex 会话",
+                ui::settings_card()
+                    .child(ui::settings_row(
+                        "会话压缩（local_thread_store_compression）",
+                        Some(format!("开启后 Codex 后台把 7 天未动的 rollout 压成 .jsonl.zst · 会话目录占用：{usage_text}").into()),
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(16.))
-                            .px(px(16.))
-                            .py(px(12.))
-                            .rounded(px(10.))
-                            .bg(theme::surface())
-                            .border_1()
-                            .border_color(theme::stroke())
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .text_color(theme::text())
-                                            .child("会话压缩（local_thread_store_compression）"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.))
-                                            .text_color(theme::text_faint())
-                                            .child(format!(
-                                                "开启后 Codex 后台把 7 天未动的 rollout 压成 .jsonl.zst · 会话目录占用：{usage_text}"
-                                            )),
-                                    ),
-                            )
+                            .gap(px(8.))
                             .child(widgets::pill(
                                 if enabled { "已开启" } else { "关闭" },
-                                if enabled { theme::jade() } else { theme::text_dim() },
+                                if enabled {
+                                    theme::jade()
+                                } else {
+                                    theme::text_dim()
+                                },
                             ))
                             .child(
                                 widgets::ghost_button("codex-compress-toggle", "切换").on_click(
@@ -13838,220 +13544,161 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     }),
                                 ),
                             ),
-                    )
+                    ))
                     .when(!self.codex_compress_msg.is_empty(), |el| {
-                        el.child(
+                        el.child(ui::row_divider(
                             div()
-                                .text_size(px(11.))
+                                .px(px(16.))
+                                .py(px(12.))
+                                .text_size(px(12.))
                                 .text_color(theme::accent())
                                 .child(self.codex_compress_msg.clone()),
-                        )
-                    })
-            })
-            .child({
-                let cfg = self
-                    .store
-                    .read()
-                    .map(|s| s.codex_quota_protection().clone())
-                    .unwrap_or_default();
+                            false,
+                        ))
+                    }),
+            )
+        };
+        let quota_block = {
+            let cfg = self
+                .store
+                .read()
+                .map(|s| s.codex_quota_protection().clone())
+                .unwrap_or_default();
+            let stepper = |cx: &mut Context<Self>,
+                           id_m: &'static str,
+                           id_p: &'static str,
+                           value: u32,
+                           minus: bool,
+                           plus: bool| {
                 div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(
+                        widgets::ghost_button(id_m, "−").on_click(cx.listener(move |this, _, _, cx| {
+                            let r = this.update_quota_protection(|c| {
+                                if minus {
+                                    c.five_hour_threshold =
+                                        c.five_hour_threshold.saturating_sub(1).max(1);
+                                } else {
+                                    c.weekly_threshold =
+                                        c.weekly_threshold.saturating_sub(1).max(1);
+                                }
+                            });
+                            this.status = match r {
+                                Ok(()) => "已保存".into(),
+                                Err(e) => format!("保存失败: {e}"),
+                            };
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(theme::text())
+                            .child(format!("{value}%")),
+                    )
+                    .child(
+                        widgets::ghost_button(id_p, "+").on_click(cx.listener(move |this, _, _, cx| {
+                            let r = this.update_quota_protection(|c| {
+                                if plus {
+                                    c.five_hour_threshold = (c.five_hour_threshold + 1).min(99);
+                                } else {
+                                    c.weekly_threshold = (c.weekly_threshold + 1).min(99);
+                                }
+                            });
+                            this.status = match r {
+                                Ok(()) => "已保存".into(),
+                                Err(e) => format!("保存失败: {e}"),
+                            };
+                            cx.notify();
+                        })),
+                    )
+            };
+            ui::settings_block(
+                "Codex 官方额度保护",
+                ui::settings_card()
+                    .child(ui::settings_row(
+                        "启用官方额度保护",
+                        Some("依据官方响应头记录的 5h/周窗口用量，达到阈值后暂停新的官方请求（第三方模型不受影响）".into()),
+                        widgets::ghost_button(
+                            "quota-protect-toggle",
+                            if cfg.enabled { "开启" } else { "关闭" },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let r = this.update_quota_protection(|c| c.enabled = !c.enabled);
+                            let ok = r.is_ok();
+                            this.status = match r {
+                                Ok(()) => "Codex 官方额度保护已保存".into(),
+                                Err(e) => format!("保存失败: {e}"),
+                            };
+                            this.status_tone = if ok {
+                                StatusTone::Success
+                            } else {
+                                StatusTone::Error
+                            };
+                            cx.notify();
+                        })),
+                    ))
+                    .child(ui::row_divider(
+                        ui::settings_row(
+                            "5 小时窗口阈值",
+                            Some(format!("用量达到 {}% 时暂停官方请求（范围 1-99）", cfg.five_hour_threshold).into()),
+                            stepper(
+                                cx,
+                                "quota-5h-minus",
+                                "quota-5h-plus",
+                                cfg.five_hour_threshold,
+                                true,
+                                false,
+                            ),
+                        ),
+                        false,
+                    ))
+                    .child(ui::row_divider(
+                        ui::settings_row(
+                            "周窗口阈值",
+                            Some(format!("用量达到 {}% 时暂停官方请求（范围 1-99）", cfg.weekly_threshold).into()),
+                            stepper(
+                                cx,
+                                "quota-wk-minus",
+                                "quota-wk-plus",
+                                cfg.weekly_threshold,
+                                false,
+                                true,
+                            ),
+                        ),
+                        false,
+                    )),
+            )
+        };
+        let status_hint = if self.config_dir_status.is_empty() {
+            ui::settings_hint("配置目录可自定义（覆盖默认 ~/.<tool>；留空恢复默认）")
+        } else {
+            div()
+                .text_size(px(12.))
+                .text_color(if self.config_dir_status.contains("失败") {
+                    theme::danger()
+                } else {
+                    theme::accent()
+                })
+                .child(self.config_dir_status.clone())
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(28.))
+            .child(ui::settings_block(
+                "配置目录",
+                div()
+                    .flex()
                     .flex_col()
-                    .gap(px(8.))
-                    .pt(px(8.))
-                    .child(widgets::section_label("Codex 官方额度保护"))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(16.))
-                            .px(px(16.))
-                            .py(px(12.))
-                            .min_h(px(28.))
-                            .rounded(px(10.))
-                            .bg(theme::surface())
-                            .border_1()
-                            .border_color(theme::stroke())
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .text_color(theme::text())
-                                            .child("启用官方额度保护"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.))
-                                            .text_color(theme::text_faint())
-                                            .child("依据官方响应头记录的 5h/周窗口用量，达到阈值后暂停新的官方请求（第三方模型不受影响）"),
-                                    ),
-                            )
-                            .child(
-                                widgets::ghost_button(
-                                    "quota-protect-toggle",
-                                    if cfg.enabled { "开启" } else { "关闭" },
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let r = this.update_quota_protection(|c| c.enabled = !c.enabled);
-                                    let ok = r.is_ok();
-                                    this.status = match r {
-                                        Ok(()) => "Codex 官方额度保护已保存".into(),
-                                        Err(e) => format!("保存失败: {e}"),
-                                    };
-                                    this.status_tone = if ok { StatusTone::Success } else { StatusTone::Error };
-                                    cx.notify();
-                                })),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(16.))
-                            .px(px(16.))
-                            .py(px(12.))
-                            .min_h(px(28.))
-                            .rounded(px(10.))
-                            .bg(theme::surface())
-                            .border_1()
-                            .border_color(theme::stroke())
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .text_color(theme::text())
-                                            .child("5 小时窗口阈值"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.))
-                                            .text_color(theme::text_faint())
-                                            .child(format!("用量达到 {}% 时暂停官方请求（范围 1-99）", cfg.five_hour_threshold)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(
-                                        widgets::ghost_button("quota-5h-minus", "−").on_click(
-                                            cx.listener(|this, _, _, cx| {
-                                                let r = this.update_quota_protection(|c| {
-                                                    c.five_hour_threshold = c.five_hour_threshold.saturating_sub(1).max(1);
-                                                });
-                                                this.status = match r {
-                                                    Ok(()) => "已保存".into(),
-                                                    Err(e) => format!("保存失败: {e}"),
-                                                };
-                                                cx.notify();
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .text_color(theme::text())
-                                            .child(format!("{}%", cfg.five_hour_threshold)),
-                                    )
-                                    .child(
-                                        widgets::ghost_button("quota-5h-plus", "+").on_click(
-                                            cx.listener(|this, _, _, cx| {
-                                                let r = this.update_quota_protection(|c| {
-                                                    c.five_hour_threshold = (c.five_hour_threshold + 1).min(99);
-                                                });
-                                                this.status = match r {
-                                                    Ok(()) => "已保存".into(),
-                                                    Err(e) => format!("保存失败: {e}"),
-                                                };
-                                                cx.notify();
-                                            }),
-                                        ),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(16.))
-                            .px(px(16.))
-                            .py(px(12.))
-                            .min_h(px(28.))
-                            .rounded(px(10.))
-                            .bg(theme::surface())
-                            .border_1()
-                            .border_color(theme::stroke())
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .text_color(theme::text())
-                                            .child("周窗口阈值"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.))
-                                            .text_color(theme::text_faint())
-                                            .child(format!("用量达到 {}% 时暂停官方请求（范围 1-99）", cfg.weekly_threshold)),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(
-                                        widgets::ghost_button("quota-wk-minus", "−").on_click(
-                                            cx.listener(|this, _, _, cx| {
-                                                let r = this.update_quota_protection(|c| {
-                                                    c.weekly_threshold = c.weekly_threshold.saturating_sub(1).max(1);
-                                                });
-                                                this.status = match r {
-                                                    Ok(()) => "已保存".into(),
-                                                    Err(e) => format!("保存失败: {e}"),
-                                                };
-                                                cx.notify();
-                                            }),
-                                        ),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .text_color(theme::text())
-                                            .child(format!("{}%", cfg.weekly_threshold)),
-                                    )
-                                    .child(
-                                        widgets::ghost_button("quota-wk-plus", "+").on_click(
-                                            cx.listener(|this, _, _, cx| {
-                                                let r = this.update_quota_protection(|c| {
-                                                    c.weekly_threshold = (c.weekly_threshold + 1).min(99);
-                                                });
-                                                this.status = match r {
-                                                    Ok(()) => "已保存".into(),
-                                                    Err(e) => format!("保存失败: {e}"),
-                                                };
-                                                cx.notify();
-                                            }),
-                                        ),
-                                    ),
-                            ),
-                    )
-            })
+                    .gap(px(10.))
+                    .child(status_hint)
+                    .child(ui::settings_card().children(dir_rows)),
+            ))
+            .child(codex_session_block)
+            .child(quota_block)
             .child(self.render_copilot_vscode_card(cx))
             .child(self.render_codex_history_card(cx))
     }
@@ -14164,116 +13811,101 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 .collect::<Vec<_>>()
                 .join(" · ")
         };
-        div()
-            .flex_col()
-            .gap(px(8.))
-            .pt(px(8.))
-            .child(widgets::section_label("Codex 统一会话历史"))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(16.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .min_h(px(28.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(theme::text())
-                                    .child("固定 provider 桶"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(theme::text_faint())
-                                    .child("开启后 Codex 切换始终写入 ns-switch 桶，不同供应商共享同一份会话历史；需重新切换一次供应商以改写 live 配置"),
-                            ),
-                    )
-                    .child(widgets::pill(
-                        if enabled { "已开启" } else { "关闭" },
-                        if enabled { theme::jade() } else { theme::text_dim() },
-                    ))
-                    .child(
-                        widgets::ghost_button("codex-history-toggle", "切换").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                let cur = this
-                                    .store
-                                    .read()
-                                    .map(|s| s.config().settings.unify_codex_session_history)
-                                    .unwrap_or(false);
-                                let next = !cur;
-                                match this
-                                    .store
-                                    .write()
-                                    .expect("store lock")
-                                    .set_unify_codex_session_history(next)
-                                {
-                                    Ok(()) => {
-                                        this.status = format!(
-                                            "Codex 统一会话历史：{}",
-                                            if next { "开启" } else { "关闭" }
-                                        );
-                                        this.status_tone = StatusTone::Success;
+        ui::settings_block(
+            "Codex 统一会话历史",
+            ui::settings_card()
+                .child(ui::settings_row(
+                    "固定 provider 桶",
+                    Some("开启后 Codex 切换始终写入 ns-switch 桶，不同供应商共享同一份会话历史；需重新切换一次供应商以改写 live 配置".into()),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(widgets::pill(
+                            if enabled { "已开启" } else { "关闭" },
+                            if enabled {
+                                theme::jade()
+                            } else {
+                                theme::text_dim()
+                            },
+                        ))
+                        .child(
+                            widgets::ghost_button("codex-history-toggle", "切换").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    let cur = this
+                                        .store
+                                        .read()
+                                        .map(|s| s.config().settings.unify_codex_session_history)
+                                        .unwrap_or(false);
+                                    let next = !cur;
+                                    match this
+                                        .store
+                                        .write()
+                                        .expect("store lock")
+                                        .set_unify_codex_session_history(next)
+                                    {
+                                        Ok(()) => {
+                                            this.status = format!(
+                                                "Codex 统一会话历史：{}",
+                                                if next { "开启" } else { "关闭" }
+                                            );
+                                            this.status_tone = StatusTone::Success;
+                                        }
+                                        Err(e) => {
+                                            this.status = format!("写入失败: {e}");
+                                            this.status_tone = StatusTone::Error;
+                                        }
                                     }
-                                    Err(e) => {
-                                        this.status = format!("写入失败: {e}");
-                                        this.status_tone = StatusTone::Error;
-                                    }
-                                }
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(theme::text_faint())
-                    .child(format!("当前会话分桶：{buckets_text}")),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        widgets::ghost_button("codex-history-migrate", "迁移已有会话").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.migrate_codex_history_now(cx);
-                            }),
-                        ),
-                    )
-                    .child(
-                        widgets::ghost_button("codex-history-restore", "从备份还原").on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                if has_backup {
-                                    this.restore_codex_history_now(cx);
-                                } else {
-                                    this.codex_history_status = "暂无迁移备份".into();
                                     cx.notify();
-                                }
-                            }),
+                                }),
+                            ),
                         ),
-                    )
-                    .when(!self.codex_history_status.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(theme::text_dim())
-                                .child(self.codex_history_status.clone()),
-                        )
-                    }),
-            )
+                ))
+                .child(ui::row_divider(
+                    ui::settings_row_stack(
+                        "会话分桶与迁移",
+                        Some(format!("当前会话分桶：{buckets_text}").into()),
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        widgets::ghost_button(
+                                            "codex-history-migrate",
+                                            "迁移已有会话",
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.migrate_codex_history_now(cx);
+                                        })),
+                                    )
+                                    .child(
+                                        widgets::ghost_button(
+                                            "codex-history-restore",
+                                            "从备份还原",
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            if has_backup {
+                                                this.restore_codex_history_now(cx);
+                                            } else {
+                                                this.codex_history_status = "暂无迁移备份".into();
+                                                cx.notify();
+                                            }
+                                        })),
+                                    ),
+                            )
+                            .when(!self.codex_history_status.is_empty(), |el| {
+                                el.child(ui::settings_hint(self.codex_history_status.clone()))
+                            }),
+                    ),
+                    false,
+                )),
+        )
     }
 
     /// 同步 Copilot CLI 供应商注册表到所选 VS Code profile（后台）。
@@ -14326,182 +13958,178 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .map(|s| s.config().settings.copilot_vscode_targets.clone())
             .unwrap_or_default();
         let targets = crate::copilot_vscode::discover_vscode_targets();
-        div()
-            .flex_col()
-            .gap(px(8.))
-            .pt(px(8.))
-            .child(widgets::section_label("Copilot VS Code 同步"))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(16.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .min_h(px(28.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(theme::text())
-                                    .child("启用联动"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(theme::text_faint())
-                                    .child("把 Copilot CLI 的 providers.json 投影为 VS Code 自定义模型分组（单向同步，保留其他分组）"),
-                            ),
-                    )
-                    .child(widgets::pill(
-                        if enabled { "已开启" } else { "关闭" },
-                        if enabled { theme::jade() } else { theme::text_dim() },
-                    ))
-                    .child(
-                        widgets::ghost_button("copilot-vscode-toggle", "切换").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                let (cur, targets) = {
-                                    let store = this.store.read().expect("store lock");
-                                    let st = &store.config().settings;
-                                    (st.copilot_vscode_sync, st.copilot_vscode_targets.clone())
-                                };
-                                let next = !cur;
-                                let r = this
-                                    .store
-                                    .write()
-                                    .expect("store lock")
-                                    .set_copilot_vscode_sync(next, targets);
-                                match r {
-                                    Ok(()) => {
-                                        this.status = format!(
-                                            "Copilot VS Code 同步：{}",
-                                            if next { "开启" } else { "关闭" }
-                                        );
-                                        this.status_tone = StatusTone::Success;
-                                        if next {
-                                            this.sync_copilot_vscode(cx);
+        let targets_body: gpui::AnyElement = if targets.is_empty() {
+            ui::settings_hint("未发现 VS Code（Stable / Insiders）用户目录").into_any_element()
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .children(targets.iter().enumerate().map(|(i, t)| {
+                    let checked = selected.is_empty() || selected.contains(&t.id);
+                    let id_s = t.id.clone();
+                    let label = format!(
+                        "{} · {} · {}",
+                        if t.edition == "insiders" {
+                            "Insiders"
+                        } else {
+                            "Stable"
+                        },
+                        t.profile,
+                        t.path.display()
+                    );
+                    div()
+                        .id(("copilot-vscode-target", i))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .px(px(12.))
+                        .py(px(8.))
+                        .rounded(px(8.))
+                        .bg(theme::panel_a(0.35))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let (cur_selected, all) = {
+                                let store = this.store.read().expect("store lock");
+                                let st = &store.config().settings;
+                                let all = crate::copilot_vscode::discover_vscode_targets()
+                                    .into_iter()
+                                    .map(|t| t.id)
+                                    .collect::<Vec<_>>();
+                                (st.copilot_vscode_targets.clone(), all)
+                            };
+                            let mut list = if cur_selected.is_empty() {
+                                all.clone()
+                            } else {
+                                cur_selected
+                            };
+                            if let Some(pos) = list.iter().position(|x| x == &id_s) {
+                                list.remove(pos);
+                            } else {
+                                list.push(id_s.clone());
+                            }
+                            if list.len() == all.len() {
+                                list.clear();
+                            }
+                            let r = this
+                                .store
+                                .write()
+                                .expect("store lock")
+                                .set_copilot_vscode_sync(enabled, list);
+                            if let Err(e) = r {
+                                this.status = format!("写入失败: {e}");
+                            }
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(if checked {
+                                    theme::accent()
+                                } else {
+                                    theme::text_faint()
+                                })
+                                .child(if checked { "☑" } else { "☐" }),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(12.))
+                                .text_color(theme::text_dim())
+                                .child(label),
+                        )
+                }))
+                .into_any_element()
+        };
+        ui::settings_block(
+            "Copilot VS Code 同步",
+            ui::settings_card()
+                .child(ui::settings_row(
+                    "启用联动",
+                    Some("把 Copilot CLI 的 providers.json 投影为 VS Code 自定义模型分组（单向同步，保留其他分组）".into()),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(widgets::pill(
+                            if enabled { "已开启" } else { "关闭" },
+                            if enabled {
+                                theme::jade()
+                            } else {
+                                theme::text_dim()
+                            },
+                        ))
+                        .child(
+                            widgets::ghost_button("copilot-vscode-toggle", "切换").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    let (cur, targets) = {
+                                        let store = this.store.read().expect("store lock");
+                                        let st = &store.config().settings;
+                                        (
+                                            st.copilot_vscode_sync,
+                                            st.copilot_vscode_targets.clone(),
+                                        )
+                                    };
+                                    let next = !cur;
+                                    let r = this
+                                        .store
+                                        .write()
+                                        .expect("store lock")
+                                        .set_copilot_vscode_sync(next, targets);
+                                    match r {
+                                        Ok(()) => {
+                                            this.status = format!(
+                                                "Copilot VS Code 同步：{}",
+                                                if next { "开启" } else { "关闭" }
+                                            );
+                                            this.status_tone = StatusTone::Success;
+                                            if next {
+                                                this.sync_copilot_vscode(cx);
+                                            }
+                                        }
+                                        Err(e) => {
+                                            this.status = format!("写入失败: {e}");
+                                            this.status_tone = StatusTone::Error;
                                         }
                                     }
-                                    Err(e) => {
-                                        this.status = format!("写入失败: {e}");
-                                        this.status_tone = StatusTone::Error;
-                                    }
-                                }
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(if targets.is_empty() {
-                div()
-                    .text_size(px(11.))
-                    .text_color(theme::text_faint())
-                    .child("未发现 VS Code（Stable / Insiders）用户目录")
-            } else {
-                div()
-                    .flex_col()
-                    .gap(px(4.))
-                    .children(targets.iter().enumerate().map(|(i, t)| {
-                        let checked = selected.is_empty() || selected.contains(&t.id);
-                        let id_s = t.id.clone();
-                        let label = format!(
-                            "{} · {} · {}",
-                            if t.edition == "insiders" { "Insiders" } else { "Stable" },
-                            t.profile,
-                            t.path.display()
-                        );
-                        div()
-                            .id(("copilot-vscode-target", i))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .px(px(12.))
-                            .py(px(6.))
-                            .rounded(px(8.))
-                            .bg(theme::panel_a(0.35))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let (cur_selected, all) = {
-                                    let store = this.store.read().expect("store lock");
-                                    let st = &store.config().settings;
-                                    let all = crate::copilot_vscode::discover_vscode_targets()
-                                        .into_iter()
-                                        .map(|t| t.id)
-                                        .collect::<Vec<_>>();
-                                    (st.copilot_vscode_targets.clone(), all)
-                                };
-                                let mut list = if cur_selected.is_empty() {
-                                    all.clone()
-                                } else {
-                                    cur_selected
-                                };
-                                if let Some(pos) = list.iter().position(|x| x == &id_s) {
-                                    list.remove(pos);
-                                } else {
-                                    list.push(id_s.clone());
-                                }
-                                if list.len() == all.len() {
-                                    list.clear();
-                                }
-                                let r = this
-                                    .store
-                                    .write()
-                                    .expect("store lock")
-                                    .set_copilot_vscode_sync(enabled, list);
-                                if let Err(e) = r {
-                                    this.status = format!("写入失败: {e}");
-                                }
-                                cx.notify();
-                            }))
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(if checked {
-                                        theme::accent()
-                                    } else {
-                                        theme::text_faint()
-                                    })
-                                    .child(if checked { "☑" } else { "☐" }),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(11.5))
-                                    .text_color(theme::text_dim())
-                                    .child(label),
-                            )
-                    }))
-            })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        widgets::ghost_button("copilot-vscode-sync", "立即同步").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.sync_copilot_vscode(cx);
-                            }),
+                                    cx.notify();
+                                }),
+                            ),
                         ),
-                    )
-                    .when(!self.copilot_vscode_status.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .text_size(px(11.))
-                                .text_color(theme::text_dim())
-                                .child(self.copilot_vscode_status.clone()),
-                        )
-                    }),
-            )
+                ))
+                .child(ui::row_divider(
+                    ui::settings_row_stack("同步目标", None, targets_body),
+                    false,
+                ))
+                .child(ui::row_divider(
+                    ui::settings_row_stack(
+                        "操作",
+                        None,
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        widgets::ghost_button("copilot-vscode-sync", "立即同步")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.sync_copilot_vscode(cx);
+                                            })),
+                                    ),
+                            )
+                            .when(!self.copilot_vscode_status.is_empty(), |el| {
+                                el.child(ui::settings_hint(self.copilot_vscode_status.clone()))
+                            }),
+                    ),
+                    false,
+                )),
+        )
     }
 
     /// 更新某工具的路由配置（整流器/故障转移等）并保存。
@@ -14535,30 +14163,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         let routable = [Tool::Claude, Tool::Codex, Tool::Gemini, Tool::GrokBuild];
         let config = self.store.read().expect("store lock").config().clone();
         let optimizer = config.settings.optimizer.clone();
-        div()
-            .flex_col()
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(theme::text_dim())
-                            .child("路由页提供每工具开关、熔断状态与请求日志"),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        widgets::ghost_button("settings-open-routing-page", "打开路由页")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.page = Page::Routing;
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .children(routable.into_iter().enumerate().map(|(i, tool)| {
+        let tool_card = ui::settings_card().children(routable.into_iter().enumerate().map(
+            |(i, tool)| {
                 let rc = config.settings.routing_for(tool);
                 let running = self.routing.is_running(tool);
                 let tool_for_ctrl = tool;
@@ -14567,80 +14173,61 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     2 => "文本占位",
                     _ => "保留",
                 };
-                div()
-                    .id(("settings-route-row", i))
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(12.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .min_h(px(28.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(220.))
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(theme::text())
-                                    .child(tool.label()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(rgb(if running {
-                                        theme::JADE
-                                    } else {
-                                        theme::TEXT_FAINT
-                                    }))
-                                    .child(if running {
-                                        format!(
-                                            "运行中 · {}:{} · 故障转移 {}",
-                                            rc.listen_addr,
-                                            rc.port,
-                                            if rc.failover { "开启" } else { "关闭" }
-                                        )
-                                    } else {
-                                        format!(
-                                            "未运行 · 监听 {}:{}",
-                                            rc.listen_addr, rc.port
-                                        )
-                                    }),
-                            ),
+                let desc = if running {
+                    format!(
+                        "运行中 · {}:{} · 故障转移 {}",
+                        rc.listen_addr,
+                        rc.port,
+                        if rc.failover { "开启" } else { "关闭" }
                     )
-                    .child(
+                } else {
+                    format!("未运行 · 监听 {}:{}", rc.listen_addr, rc.port)
+                };
+                ui::row_divider(
+                    ui::settings_row_stack(
+                        tool.label(),
+                        Some(desc.into()),
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
-                            .gap(px(6.))
+                            .gap(px(8.))
                             .child(
                                 widgets::ghost_button(
                                     ("route-rectify", i),
-                                    if rc.rectify_enabled { "整流器 开" } else { "整流器 关" },
+                                    if rc.rectify_enabled {
+                                        "整流器 开"
+                                    } else {
+                                        "整流器 关"
+                                    },
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.update_routing(tool_for_ctrl, |c| {
-                                        c.rectify_enabled = !c.rectify_enabled;
-                                    }, cx);
+                                    this.update_routing(
+                                        tool_for_ctrl,
+                                        |c| {
+                                            c.rectify_enabled = !c.rectify_enabled;
+                                        },
+                                        cx,
+                                    );
                                 })),
                             )
                             .child(
                                 widgets::ghost_button(
                                     ("route-thinking", i),
-                                    if rc.rectify_thinking { "Thinking 支持" } else { "剥离 Thinking" },
+                                    if rc.rectify_thinking {
+                                        "Thinking 支持"
+                                    } else {
+                                        "剥离 Thinking"
+                                    },
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.update_routing(tool_for_ctrl, |c| {
-                                        c.rectify_thinking = !c.rectify_thinking;
-                                    }, cx);
+                                    this.update_routing(
+                                        tool_for_ctrl,
+                                        |c| {
+                                            c.rectify_thinking = !c.rectify_thinking;
+                                        },
+                                        cx,
+                                    );
                                 })),
                             )
                             .child(
@@ -14649,95 +14236,100 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     format!("图像：{img_label}"),
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.update_routing(tool_for_ctrl, |c| {
-                                        c.rectify_image = (c.rectify_image + 1) % 3;
-                                    }, cx);
+                                    this.update_routing(
+                                        tool_for_ctrl,
+                                        |c| {
+                                            c.rectify_image = (c.rectify_image + 1) % 3;
+                                        },
+                                        cx,
+                                    );
                                 })),
-                            ),
+                            )
+                            .child(widgets::pill(
+                                if rc.enabled { "路由中" } else { "直连" },
+                                if rc.enabled {
+                                    theme::jade()
+                                } else {
+                                    theme::text_dim()
+                                },
+                            )),
+                    ),
+                    i == 0,
+                )
+            },
+        ));
+        let rows: [(&str, &str, bool, usize); 3] = [
+            (
+                "优化器总开关",
+                "按模型优化 Thinking 参数并自动注入 Cache 断点",
+                optimizer.enabled,
+                0,
+            ),
+            (
+                "Thinking 优化",
+                "haiku 跳过 / adaptive 模型 / legacy 注入 budget_tokens",
+                optimizer.thinking_optimizer,
+                1,
+            ),
+            (
+                "Cache 断点注入",
+                "tools/system/消息注入 cache_control（上限 4）",
+                optimizer.cache_injection,
+                2,
+            ),
+        ];
+        let opt_card = ui::settings_card().children(rows.into_iter().map(|(title, desc, on, idx)| {
+            ui::row_divider(
+                ui::settings_row(
+                    title,
+                    Some(desc.into()),
+                    widgets::ghost_button(
+                        ("settings-optimizer-toggle", idx),
+                        if on { "开启" } else { "关闭" },
                     )
-                    .child(widgets::pill(
-                        if rc.enabled { "路由中" } else { "直连" },
-                        if rc.enabled {
-                            theme::jade()
-                        } else {
-                            theme::text_dim()
-                        },
-                    ))
-            }))
-            .child({
-                let rows: [(&str, &str, bool, usize); 3] = [
-                    ("优化器总开关", "按模型优化 Thinking 参数并自动注入 Cache 断点", optimizer.enabled, 0),
-                    ("Thinking 优化", "haiku 跳过 / adaptive 模型 / legacy 注入 budget_tokens", optimizer.thinking_optimizer, 1),
-                    ("Cache 断点注入", "tools/system/消息注入 cache_control（上限 4）", optimizer.cache_injection, 2),
-                ];
-                div()
-                    .flex_col()
-                    .gap(px(8.))
-                    .pt(px(8.))
-                    .child(widgets::section_label("请求优化器（Anthropic 上游）"))
-                    .children(rows.into_iter().map(|(title, desc, on, idx)| {
-                        div()
-                            .id(("settings-optimizer-row", idx))
-                            .flex()
-                            .items_center()
-                            .gap(px(16.))
-                            .px(px(16.))
-                            .py(px(12.))
-                            .min_h(px(28.))
-                            .rounded(px(10.))
-                            .bg(theme::surface())
-                            .border_1()
-                            .border_color(theme::stroke())
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .text_color(theme::text())
-                                            .child(title),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.))
-                                            .text_color(theme::text_faint())
-                                            .child(desc),
-                                    ),
-                            )
-                            .child(
-                                widgets::ghost_button(
-                                    ("settings-optimizer-toggle", idx),
-                                    if on { "开启" } else { "关闭" },
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let r = {
-                                        let mut s = this.store.write().expect("store lock");
-                                        let mut cfg = s.optimizer().clone();
-                                        match idx {
-                                            0 => cfg.enabled = !cfg.enabled,
-                                            1 => cfg.thinking_optimizer = !cfg.thinking_optimizer,
-                                            _ => cfg.cache_injection = !cfg.cache_injection,
-                                        }
-                                        s.set_optimizer(cfg)
-                                    };
-                                    match r {
-                                        Ok(()) => {
-                                            this.status = "优化器配置已保存（已运行的路由代理需重启后生效）".into();
-                                            this.status_tone = StatusTone::Success;
-                                        }
-                                        Err(e) => {
-                                            this.status = format!("保存失败: {e}");
-                                            this.status_tone = StatusTone::Error;
-                                        }
-                                    }
-                                    cx.notify();
-                                })),
-                            )
-                    }))
-            })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let r = {
+                            let mut s = this.store.write().expect("store lock");
+                            let mut cfg = s.optimizer().clone();
+                            match idx {
+                                0 => cfg.enabled = !cfg.enabled,
+                                1 => cfg.thinking_optimizer = !cfg.thinking_optimizer,
+                                _ => cfg.cache_injection = !cfg.cache_injection,
+                            }
+                            s.set_optimizer(cfg)
+                        };
+                        match r {
+                            Ok(()) => {
+                                this.status =
+                                    "优化器配置已保存（已运行的路由代理需重启后生效）".into();
+                                this.status_tone = StatusTone::Success;
+                            }
+                            Err(e) => {
+                                this.status = format!("保存失败: {e}");
+                                this.status_tone = StatusTone::Error;
+                            }
+                        }
+                        cx.notify();
+                    })),
+                ),
+                idx == 0,
+            )
+        }));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(28.))
+            .child(ui::settings_block_action(
+                "本地路由",
+                widgets::ghost_button("settings-open-routing-page", "打开路由页").on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.page = Page::Routing;
+                        cx.notify();
+                    }),
+                ),
+                tool_card,
+            ))
+            .child(ui::settings_block("请求优化器（Anthropic 上游）", opt_card))
     }
 
     /// 网络分区：连接状态概览 + 全局代理占位。
@@ -14815,261 +14407,191 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .read()
             .map(|s| s.privacy_filter().clone())
             .unwrap_or_default();
-        div()
-            .mt(px(12.))
-            .pt(px(12.))
-            .border_t_1()
-            .border_color(theme::stroke())
-            .flex_col()
-            .gap(px(10.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(theme::text())
-                            .child("隐私过滤"),
-                    )
-                    .child(if cfg.enabled {
-                        widgets::pill("已启用", theme::jade())
-                    } else {
-                        widgets::pill("已关闭", theme::text_dim())
-                    }),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(theme::text_dim())
-                    .child("本地路由转发请求前，对用户输入与系统提示中的邮箱/手机号/身份证/银行卡/IP/密钥脱敏为占位符（模型只能看到占位符）。"),
-            )
-            // 总开关
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.))
-                    .min_h(px(28.))
-                    .child(
-                        div()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(theme::text())
-                                    .child("启用隐私过滤"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(theme::text_dim())
-                                    .child("默认关闭；关闭时请求原样转发"),
-                            ),
-                    )
-                    .child(
-                        widgets::ghost_button(
+        ui::settings_block(
+            "隐私过滤",
+            ui::settings_card()
+                .child(ui::settings_row(
+                    "启用隐私过滤",
+                    Some("本地路由转发请求前，对用户输入与系统提示中的邮箱/手机号/身份证/银行卡/IP/密钥脱敏为占位符（模型只能看到占位符）；默认关闭，关闭时请求原样转发".into()),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(widgets::ghost_button(
                             ("privacy-toggle-enabled", 0usize),
                             if cfg.enabled { "已启用" } else { "已关闭" },
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.update_privacy(|c| c.enabled = !c.enabled, cx);
-                        })),
-                    ),
-            )
-            // 工具结果开关
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(16.))
-                    .min_h(px(28.))
-                    .child(
-                        div()
-                            .flex_col()
-                            .gap(px(2.))
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(theme::text())
-                                    .child("同时过滤工具结果"),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(theme::text_dim())
-                                    .child("模型拿不到工具结果原文，改文件可能失败或写回占位符"),
-                            ),
-                    )
-                    .child(
+                        })))
+                        .child(if cfg.enabled {
+                            widgets::pill("已启用", theme::jade())
+                        } else {
+                            widgets::pill("已关闭", theme::text_dim())
+                        }),
+                ))
+                .child(ui::row_divider(
+                    ui::settings_row(
+                        "同时过滤工具结果",
+                        Some("模型拿不到工具结果原文，改文件可能失败或写回占位符".into()),
                         widgets::ghost_button(
                             ("privacy-toggle-tool-results", 0usize),
-                            if cfg.filter_tool_results { "已启用" } else { "已关闭" },
+                            if cfg.filter_tool_results {
+                                "已启用"
+                            } else {
+                                "已关闭"
+                            },
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.update_privacy(|c| c.filter_tool_results = !c.filter_tool_results, cx);
+                            this.update_privacy(
+                                |c| c.filter_tool_results = !c.filter_tool_results,
+                                cx,
+                            );
                         })),
                     ),
-            )
-            // 内置规则（逐类启停）
-            .child(
-                div()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(theme::text())
-                            .child("内置规则（点选启停）"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap(px(6.))
-                            .children(ns_store::BUILTIN_RULES.iter().enumerate().map(
-                                |(i, (id, label))| {
-                                    let enabled = cfg.builtin_enabled(id);
-                                    let id_s = id.to_string();
-                                    widgets::ghost_button(
-                                        ("privacy-builtin", i),
-                                        format!("{} · {}", label, if enabled { "开" } else { "关" }),
-                                    )
-                                    .when(!enabled, |el| el.opacity(0.55))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        let id_s = id_s.clone();
-                                        this.update_privacy(
-                                            move |c| {
-                                                let next = !c.builtin_enabled(&id_s);
-                                                c.set_builtin_enabled(&id_s, next);
-                                            },
-                                            cx,
-                                        );
-                                    }))
-                                },
-                            )),
-                    ),
-            )
-            // 自定义规则
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .font_weight(gpui::FontWeight::MEDIUM)
-                    .text_color(theme::text())
-                    .child("自定义规则"),
-            )
-            .when(cfg.custom_rules.is_empty(), |el| {
-                el.child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(theme::text_faint())
-                        .child("暂无自定义规则（内置规则始终生效：邮箱/手机号/身份证/银行卡/IP/密钥）"),
-                )
-            })
-            .children(cfg.custom_rules.iter().enumerate().map(|(i, rule)| {
-                div()
-                    .id(("privacy-rule-row", i))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .min_h(px(28.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(13.))
-                            .text_color(theme::text())
-                            .child(format!(
-                                "{} → {}",
-                                rule.pattern,
-                                if rule.placeholder.is_empty() {
-                                    "[REDACTED]"
-                                } else {
-                                    rule.placeholder.as_str()
-                                }
-                            )),
-                    )
-                    .child(widgets::pill(
-                        if rule.is_regex { "正则" } else { "关键词" },
-                        theme::text_dim(),
-                    ))
-                    .child(
-                        widgets::ghost_button(("privacy-rule-del", i), "删除").on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.update_privacy(
-                                    |c| {
-                                        if i < c.custom_rules.len() {
-                                            c.custom_rules.remove(i);
-                                        }
-                                    },
-                                    cx,
-                                );
-                                cx.notify();
+                    false,
+                ))
+                .child(ui::row_divider(
+                    ui::settings_row_stack(
+                        "内置规则（点选启停）",
+                        None,
+                        div().flex().flex_wrap().gap(px(6.)).children(
+                            ns_store::BUILTIN_RULES.iter().enumerate().map(|(i, (id, label))| {
+                                let enabled = cfg.builtin_enabled(id);
+                                let id_s = id.to_string();
+                                widgets::ghost_button(
+                                    ("privacy-builtin", i),
+                                    format!("{} · {}", label, if enabled { "开" } else { "关" }),
+                                )
+                                .when(!enabled, |el| el.opacity(0.55))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let id_s = id_s.clone();
+                                    this.update_privacy(
+                                        move |c| {
+                                            let next = !c.builtin_enabled(&id_s);
+                                            c.set_builtin_enabled(&id_s, next);
+                                        },
+                                        cx,
+                                    );
+                                }))
                             }),
                         ),
-                    )
-            }))
-            // 添加规则表单
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().flex_1().child(self.privacy_pattern.clone()))
-                    .child(div().flex_1().child(self.privacy_placeholder.clone()))
-                    .child(
-                        widgets::ghost_button(
-                            ("privacy-rule-regex", 0usize),
-                            if self.privacy_is_regex { "正则" } else { "关键词" },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.privacy_is_regex = !this.privacy_is_regex;
-                            cx.notify();
-                        })),
-                    )
-                    .child(
-                        widgets::ghost_button(("privacy-rule-add", 0usize), "添加规则").on_click(
-                            cx.listener(|this, _, _, cx| this.add_privacy_rule(cx)),
-                        ),
                     ),
-            )
-            // 预览
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(div().flex_1().child(self.privacy_preview_input.clone()))
-                    .child(
-                        widgets::ghost_button(("privacy-preview", 0usize), "预览").on_click(
-                            cx.listener(|this, _, _, cx| this.preview_privacy(cx)),
-                        ),
+                    false,
+                ))
+                .child(ui::row_divider(
+                    ui::settings_row_stack(
+                        "自定义规则",
+                        None,
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(10.))
+                            .when(cfg.custom_rules.is_empty(), |el| {
+                                el.child(ui::settings_hint(
+                                    "暂无自定义规则（内置规则始终生效：邮箱/手机号/身份证/银行卡/IP/密钥）",
+                                ))
+                            })
+                            .children(cfg.custom_rules.iter().enumerate().map(|(i, rule)| {
+                                div()
+                                    .id(("privacy-rule-row", i))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(10.))
+                                    .min_h(px(28.))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text())
+                                            .child(format!(
+                                                "{} → {}",
+                                                rule.pattern,
+                                                if rule.placeholder.is_empty() {
+                                                    "[REDACTED]"
+                                                } else {
+                                                    rule.placeholder.as_str()
+                                                }
+                                            )),
+                                    )
+                                    .child(widgets::pill(
+                                        if rule.is_regex { "正则" } else { "关键词" },
+                                        theme::text_dim(),
+                                    ))
+                                    .child(
+                                        widgets::ghost_button(("privacy-rule-del", i), "删除")
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.update_privacy(
+                                                    |c| {
+                                                        if i < c.custom_rules.len() {
+                                                            c.custom_rules.remove(i);
+                                                        }
+                                                    },
+                                                    cx,
+                                                );
+                                                cx.notify();
+                                            })),
+                                    )
+                            }))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(div().flex_1().min_w(px(140.)).child(self.privacy_pattern.clone()))
+                                    .child(div().flex_1().min_w(px(140.)).child(self.privacy_placeholder.clone()))
+                                    .child(
+                                        widgets::ghost_button(
+                                            ("privacy-rule-regex", 0usize),
+                                            if self.privacy_is_regex { "正则" } else { "关键词" },
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.privacy_is_regex = !this.privacy_is_regex;
+                                            cx.notify();
+                                        })),
+                                    )
+                                    .child(
+                                        widgets::primary_button("privacy-rule-add", "添加规则")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.add_privacy_rule(cx)
+                                            })),
+                                    ),
+                            ),
                     ),
-            )
-            .when(!self.privacy_preview_output.is_empty(), |el| {
-                el.child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(theme::text_dim())
-                        .child(self.privacy_preview_output.clone()),
-                )
-            })
-            .when(!self.privacy_status.is_empty(), |el| {
-                el.child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(theme::text_dim())
-                        .child(self.privacy_status.clone()),
-                )
-            })
+                    false,
+                ))
+                .child(ui::row_divider(
+                    ui::settings_row_stack(
+                        "预览",
+                        Some("对输入文本应用当前规则，查看脱敏结果".into()),
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(div().flex_1().child(self.privacy_preview_input.clone()))
+                                    .child(
+                                        widgets::ghost_button("privacy-preview", "预览").on_click(
+                                            cx.listener(|this, _, _, cx| this.preview_privacy(cx)),
+                                        ),
+                                    ),
+                            )
+                            .when(!self.privacy_preview_output.is_empty(), |el| {
+                                el.child(ui::settings_hint(self.privacy_preview_output.clone()))
+                            })
+                            .when(!self.privacy_status.is_empty(), |el| {
+                                el.child(ui::settings_hint(self.privacy_status.clone()))
+                            }),
+                    ),
+                    false,
+                )),
+        )
     }
 
     /// 加载插件页数据（已装/市场目录/市场列表；CLI 驱动，后台线程）。
@@ -15624,172 +15146,151 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     fn render_settings_network(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        // 每工具路由连接状态（监听地址/端口/运行）。
         let tools: Vec<Tool> = Tool::ALL
             .iter()
             .copied()
             .filter(|t| t.supports_aggregation())
             .collect();
-        div()
-            .flex_col()
-            .gap(px(8.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(16.))
-                    .px(px(16.))
-                    .py(px(12.))
-                    .min_h(px(28.))
-                    .rounded(px(10.))
-                    .bg(theme::surface())
-                    .border_1()
-                    .border_color(theme::stroke())
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(theme::text())
-                            .child("全局出站代理"),
-                    )
-                    .child(match self.store.read().ok().and_then(|s| s.config().settings.global_proxy().map(|p| p.to_string())) {
-                        Some(_) => widgets::pill("已配置", theme::jade()),
-                        None => widgets::pill("未配置", theme::text_dim()),
-                    }),
-            )
-            .child(div().w_full().child(self.global_proxy_url.clone()))
-            .child(
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .child(
-                        widgets::ghost_button("proxy-save", "保存").on_click(
-                            cx.listener(|this, _, _, cx| this.save_global_proxy(cx)),
-                        ),
-                    )
-                    .child(
-                        widgets::ghost_button("proxy-test", "测试连接").on_click(
-                            cx.listener(|this, _, _, cx| this.test_global_proxy(cx)),
-                        ),
-                    )
-                    .child(
-                        widgets::ghost_button("proxy-scan", "扫描本地").on_click(
-                            cx.listener(|this, _, _, cx| this.scan_proxies(cx)),
-                        ),
-                    ),
-            )
-            .when(!self.proxy_scan.is_empty(), |el| {
-                el.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(6.))
-                        .children(self.proxy_scan.iter().cloned().enumerate().map(|(i, (url, _proto, _port))| {
-                            div()
-                                .id(("proxy-scan-item", i))
-                                .cursor_pointer()
-                                .px(px(8.))
-                                .py(px(4.))
-                                .rounded(px(6.))
-                                .bg(theme::surface_a(0.35))
-                                .border_1()
-                                .border_color(theme::stroke_a(0.12))
-                                .text_size(px(11.))
-                                .text_color(theme::text_dim())
-                                .hover(|s| s.bg(theme::stroke_a(0.08)))
-                                .child(url.clone())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.global_proxy_url.update(cx, |f, _cx| f.set_text(&url));
-                                    cx.notify();
-                                }))
-                        }))
-                )
-            })
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(theme::text_faint())
-                    .child("ns-switch 自身出站请求（用量/GitHub/models.dev/更新检查）经此代理；本地路由代理（127.0.0.1）不受影响。"),
-            )
-            .when(!self.proxy_status.is_empty(), |el| {
-                el.child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(match self.status_tone {
-                            StatusTone::Success => theme::jade(),
-                            StatusTone::Error => theme::danger(),
-                            StatusTone::Neutral => theme::text_dim(),
-                        })
-                        .child(self.proxy_status.clone()),
-                )
-            })
-            .when(
-                self.proxy_test.is_some(),
-                |el| el.child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(theme::text_dim())
-                        .child(match &self.proxy_test {
-                            Some((true, ms, _)) => format!("✓ 经代理可达（{ms}ms）"),
-                            Some((false, _, Some(e))) => format!("✗ 不可达：{e}"),
-                            _ => String::new(),
-                        }),
-                ),
-            )
-            .child(self.render_ip_diag_card(cx))
-            .child(self.render_privacy_filter_card(cx))
-            .child(
-                div()
-                    .mt(px(6.))
-                    .text_size(px(13.))
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(theme::text())
-                    .child("连接状态"),
-            )
-            .children(tools.into_iter().enumerate().map(|(i, tool)| {
-                let rc = self
+        let proxy_test_text = match &self.proxy_test {
+            Some((true, ms, _)) => format!("✓ 经代理可达（{ms}ms）"),
+            Some((false, _, Some(e))) => format!("✗ 不可达：{e}"),
+            _ => String::new(),
+        };
+        let proxy_card = ui::settings_card()
+            .child(ui::settings_row(
+                "全局出站代理",
+                Some("ns-switch 自身出站请求（用量/GitHub/models.dev/更新检查）经此代理；本地路由代理（127.0.0.1）不受影响。".into()),
+                match self
                     .store
                     .read()
-                    .map(|s| s.config().settings.routing_for(tool))
-                    .unwrap_or_default();
-                let running = self.routing.is_running(tool);
-                let port_text = if running {
-                    self.routing
-                        .port_of(tool)
-                        .map(|p| p.to_string())
-                        .unwrap_or_else(|| rc.port.to_string())
-                } else {
-                    rc.port.to_string()
-                };
-                div()
-                    .id(("settings-net-row", i))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .p(px(10.))
-                    .rounded(px(8.))
-                    .bg(theme::panel_a(0.35))
-                    .border_1()
-                    .border_color(theme::stroke_a(0.08))
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_size(px(12.5))
-                            .text_color(theme::text())
-                            .child(format!(
-                                "{} · 监听 {}:{}",
-                                tool.label(),
-                                rc.listen_addr,
-                                port_text
-                            )),
-                    )
-                    .child(if running {
+                    .ok()
+                    .and_then(|s| s.config().settings.global_proxy().map(|p| p.to_string()))
+                {
+                    Some(_) => widgets::pill("已配置", theme::jade()),
+                    None => widgets::pill("未配置", theme::text_dim()),
+                },
+            ))
+            .child(ui::row_divider(
+                ui::settings_row_stack(
+                    "代理地址",
+                    None,
+                    div().w_full().child(self.global_proxy_url.clone()),
+                ),
+                false,
+            ))
+            .child(ui::row_divider(
+                ui::settings_row_stack(
+                    "操作",
+                    None,
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(8.))
+                                .child(
+                                    widgets::ghost_button("proxy-save", "保存").on_click(
+                                        cx.listener(|this, _, _, cx| this.save_global_proxy(cx)),
+                                    ),
+                                )
+                                .child(
+                                    widgets::ghost_button("proxy-test", "测试连接").on_click(
+                                        cx.listener(|this, _, _, cx| this.test_global_proxy(cx)),
+                                    ),
+                                )
+                                .child(
+                                    widgets::ghost_button("proxy-scan", "扫描本地").on_click(
+                                        cx.listener(|this, _, _, cx| this.scan_proxies(cx)),
+                                    ),
+                                ),
+                        )
+                        .when(!self.proxy_scan.is_empty(), |el| {
+                            el.child(
+                                div().flex().flex_wrap().gap(px(6.)).children(
+                                    self.proxy_scan
+                                        .iter()
+                                        .cloned()
+                                        .enumerate()
+                                        .map(|(i, (url, _proto, _port))| {
+                                            div()
+                                                .id(("proxy-scan-item", i))
+                                                .cursor_pointer()
+                                                .px(px(8.))
+                                                .py(px(4.))
+                                                .rounded(px(6.))
+                                                .bg(theme::surface_a(0.35))
+                                                .border_1()
+                                                .border_color(theme::stroke_a(0.12))
+                                                .text_size(px(11.))
+                                                .text_color(theme::text_dim())
+                                                .hover(|s| s.bg(theme::stroke_a(0.08)))
+                                                .child(url.clone())
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.global_proxy_url
+                                                        .update(cx, |f, _cx| f.set_text(&url));
+                                                    cx.notify();
+                                                }))
+                                        },
+                                ),
+                            )
+                        )})
+                        .when(!self.proxy_status.is_empty(), |el| {
+                            el.child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(match self.status_tone {
+                                        StatusTone::Success => theme::jade(),
+                                        StatusTone::Error => theme::danger(),
+                                        StatusTone::Neutral => theme::text_dim(),
+                                    })
+                                    .child(self.proxy_status.clone()),
+                            )
+                        })
+                        .when(!proxy_test_text.is_empty(), |el| {
+                            el.child(ui::settings_hint(proxy_test_text.clone()))
+                        }),
+                ),
+                false,
+            ));
+        let conn_card = ui::settings_card().children(tools.into_iter().enumerate().map(|(i, tool)| {
+            let rc = self
+                .store
+                .read()
+                .map(|s| s.config().settings.routing_for(tool))
+                .unwrap_or_default();
+            let running = self.routing.is_running(tool);
+            let port_text = if running {
+                self.routing
+                    .port_of(tool)
+                    .map(|p| p.to_string())
+                    .unwrap_or_else(|| rc.port.to_string())
+            } else {
+                rc.port.to_string()
+            };
+            ui::row_divider(
+                ui::settings_row(
+                    tool.label(),
+                    Some(format!("监听 {}:{}", rc.listen_addr, port_text).into()),
+                    if running {
                         widgets::pill("运行中", theme::jade())
                     } else {
                         widgets::pill("未运行", theme::text_dim())
-                    })
-            }))
+                    },
+                ),
+                i == 0,
+            )
+        }));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(28.))
+            .child(ui::settings_block("全局出站代理", proxy_card))
+            .child(self.render_ip_diag_card(cx))
+            .child(self.render_privacy_filter_card(cx))
+            .child(ui::settings_block("连接状态", conn_card))
     }
 
     /// 渲染 M10 会话页：列表 / 搜索 / 分组 / 批量删除。

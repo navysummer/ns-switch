@@ -1126,3 +1126,15 @@
   - **按 skill 规则逐页审查修复**：`classical_backdrop` 光晕改为低填充 + 大半径柔化（消除浅色主题硬边大圆）；页头容器 `.h(52)` → `.min_h(52).py(8)` 且操作区 `flex_1 min_w_0 flex_wrap justify_end`（MCP/Skills/用量/插件/会话等按钮溢出修复）；MCP/Skills/插件/会话/提示词/聚合工具页签行加 `flex_wrap`；空状态图标改品牌/线性 SVG（会话按工具品牌、MCP `ui-server`、Skills `ui-sparkle`、提示词 `ui-book`、应用页头 `ui-grid`，新增 `svg_or_glyph` 辅助）；托管账号行去掉内部 id 后缀（`GitHub Copilot (copilot)` → `GitHub Copilot`）；用量页会话日志空态文案补全工具列表。
   - **工具探测 PATH 稳健性**：`tool_probe::find_bin` 依次尝试 `sh -c`、`sh -lc`、`zsh -lic`（macOS），从精简 PATH（Finder / 非交互 shell）启动时也能找到 nvm/volta 安装的 CLI。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **478 通过/0 失败**；浅色主题截图核对（欢迎页/供应商/用量/会话/MCP/插件/提示词/授权中心/应用/设置）；本机 TCC 辅助功能权限后续被撤销（`CGPreflightPostEventAccess=false`），点击交互验证受限，代码与布局经截图/编译核对。
+
+- 2026-12-31（续150）：**设置页全部 6 个分区版式重构（解决拥挤、统一设计规范）**。
+  - 新增 `crates/ns-switch/src/ui.rs`（版式工具，对齐 cc-switch v7 令牌）：`page_header`（高 52、pl 24/pr 16、图标 20 + 标题 18/600 + 副标题 13 fg-3）、`svg_icon`、`settings_section`（15/600、min-h 28）、`settings_block`（标题 + 卡片 gap 12）、`settings_block_action`（标题 + 右侧操作 + 卡片）、`settings_card`（圆角 10、surface 底、描边、overflow_hidden）、`row_divider`（第 2 行起加顶部分隔线）、`settings_row`（px 16/py 12、min-h 28、gap 16、标签 13/500 + 说明 12 fg-2 + 右侧控件 gap 8）、`settings_row_stack`、`settings_row_custom`、`settings_list_row`、`settings_hint`、`settings_list_item`；`main.rs` 注册 `mod ui;`。
+  - **根因修复**：GPUI `Style::default().display = Block`，`div().flex_col()` 不带 `.flex()` 时 `gap()`/对齐全部失效——原设置页分节间 `gap(28)`、卡片内 `gap` 实际未生效，导致内容拥挤。`ui.rs` 与设置页各容器统一 `.flex().flex_col()`。
+  - `render_settings_page` 改为按 `SettingsSection` 分发到 6 个独立渲染函数，统一页头 + `max_w 760` 居中 + `px 24 / pt 24 / pb 40 / gap 28`。
+  - **通用**（`render_settings_general`）：通用（主题/语言/开机自启/首选终端）→ 界面（供应商页搜索/故障转移开关/项目切换器）→ 功能（8 项开关）→ 小工具（跳过初次确认/隐藏署名/VS Code 联动）→ Skills（共享目录）→ 侧栏工具（显示/隐藏 + 排序），全部改为「一卡片 + 分隔线行」。
+  - **应用配置**（`render_settings_appconfig`）：配置目录 13 工具行（标签 + 已初始化徽章 + 等宽路径 + 目录覆盖输入 + 已启用/保存目录/打开目录）+ Codex 会话（压缩开关 + 占用）+ Codex 官方额度保护（总开关 + 5h/周阈值步进）+ Copilot VS Code 同步 + Codex 统一会话历史，各自成块。
+  - **路由**（`render_settings_routing`）：本地路由卡片（4 工具行：状态说明 + 整流器/Thinking/图像策略按钮 + 路由中/直连徽章）+ 请求优化器卡片（3 行开关）。
+  - **网络**（`render_settings_network`）：全局出站代理卡片（状态徽章 + 地址 + 保存/测试/扫描 + 扫描结果 + 状态）+ 出口 IP 诊断 + 隐私过滤（总开关/工具结果/内置规则/自定义规则/预览）+ 连接状态卡片（每工具监听地址 + 运行徽章）。
+  - **数据**（`render_settings_data`）：备份与环境（操作 + 端口冲突 + 首写备份 + 手动备份 + 占用 + 清理）+ 导入/导出配置 + 环境变量冲突 + 云同步（WebDAV/S3 + 加密口令）+ 自定义定价 + 深链导入。
+  - **关于**（`render_settings_about`）：版本与更新 + 诊断日志（开关 + 级别）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **478 通过/0 失败**；实机截图核对 6 个分区（`/tmp/v_gen.png`、`v_app.png`、`v_route.png`、`v_net.png`、`v_data.png`、`v_about.png`）：分节 28 间距、卡片内分隔线行、行高一致、无拥挤。

@@ -3,6 +3,7 @@
 //! 入口：GPUI 应用、主窗口、顶栏/侧栏/供应商页。
 
 mod app;
+mod ui;
 mod dialog;
 mod text_field;
 mod text_area;
