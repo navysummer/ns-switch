@@ -570,6 +570,9 @@ pub struct SwitchApp {
     pub(crate) modelsdev_selected: std::collections::BTreeSet<String>,
     pub(crate) modelsdev_status: String,
     pub(crate) modelsdev_loading: bool,
+    /// Codex 会话压缩状态提示与会话目录占用（字节）。
+    pub(crate) codex_compress_msg: String,
+    pub(crate) codex_session_usage: Option<u64>,
     pub(crate) price_input: gpui::Entity<crate::text_field::TextField>,
     pub(crate) price_output: gpui::Entity<crate::text_field::TextField>,
     pub(crate) price_cache: gpui::Entity<crate::text_field::TextField>,
@@ -834,6 +837,8 @@ impl SwitchApp {
             modelsdev_selected: std::collections::BTreeSet::new(),
             modelsdev_status: String::new(),
             modelsdev_loading: false,
+            codex_compress_msg: String::new(),
+            codex_session_usage: None,
             price_input: cx.new(|cx| crate::text_field::TextField::new("输入 $/1M", cx)),
             price_output: cx.new(|cx| crate::text_field::TextField::new("输出 $/1M", cx)),
             price_cache: cx.new(|cx| crate::text_field::TextField::new("缓存读 $/1M（可选）", cx)),
@@ -1465,6 +1470,13 @@ impl SwitchApp {
             }
         }
         self.page = page;
+        // 进入设置页刷新 Codex 会话目录占用。
+        if page == Page::Settings {
+            let path = crate::codex_session::codex_config_path();
+            self.codex_session_usage = Some(crate::codex_session::sessions_disk_usage(
+                &path.parent().map(|p| p.to_path_buf()).unwrap_or_default(),
+            ));
+        }
         // 进入插件页即自动加载（CLI 驱动，后台线程执行）。
         if page == Page::Plugins && !self.plugins.loaded {
             self.load_plugins(cx);
@@ -10470,6 +10482,28 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             )
     }
 
+    /// 切换 Codex 会话压缩开关（写入 `~/.codex/config.toml` 的 `[features]`）。
+    fn toggle_codex_session_compression(&mut self, cx: &mut Context<Self>) {
+        let path = crate::codex_session::codex_config_path();
+        let current = crate::codex_session::is_enabled(&path);
+        match crate::codex_session::set_enabled(&path, !current) {
+            Ok(v) => {
+                self.codex_compress_msg = format!(
+                    "Codex 会话压缩已{}",
+                    if v { "开启（7 天未动的 rollout 会压成 .jsonl.zst）" } else { "关闭" }
+                );
+                self.status = self.codex_compress_msg.clone();
+            }
+            Err(e) => {
+                self.codex_compress_msg = format!("写入 config.toml 失败: {e}");
+            }
+        }
+        self.codex_session_usage = Some(crate::codex_session::sessions_disk_usage(
+            &path.parent().map(|p| p.to_path_buf()).unwrap_or_default(),
+        ));
+        cx.notify();
+    }
+
     /// 更新 Codex 官方额度保护配置（校验 + 保存）。
     fn update_quota_protection<F: FnOnce(&mut ns_store::CodexQuotaProtection)>(
         &mut self,
@@ -10663,6 +10697,71 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             ),
                     )
             }))
+            .child({
+                let path = crate::codex_session::codex_config_path();
+                let enabled = crate::codex_session::is_enabled(&path);
+                let usage_text = self
+                    .codex_session_usage
+                    .map(crate::codex_session::format_bytes)
+                    .unwrap_or_else(|| "点「切换」刷新".into());
+                div()
+                    .flex_col()
+                    .gap(px(8.))
+                    .pt(px(8.))
+                    .child(widgets::section_label("Codex 会话"))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(16.))
+                            .px(px(16.))
+                            .py(px(12.))
+                            .rounded(px(10.))
+                            .bg(theme::surface())
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .font_weight(gpui::FontWeight::MEDIUM)
+                                            .text_color(theme::text())
+                                            .child("会话压缩（local_thread_store_compression）"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(theme::text_faint())
+                                            .child(format!(
+                                                "开启后 Codex 后台把 7 天未动的 rollout 压成 .jsonl.zst · 会话目录占用：{usage_text}"
+                                            )),
+                                    ),
+                            )
+                            .child(widgets::pill(
+                                if enabled { "已开启" } else { "关闭" },
+                                if enabled { theme::jade() } else { theme::text_dim() },
+                            ))
+                            .child(
+                                widgets::ghost_button("codex-compress-toggle", "切换").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.toggle_codex_session_compression(cx);
+                                    }),
+                                ),
+                            ),
+                    )
+                    .when(!self.codex_compress_msg.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(theme::accent())
+                                .child(self.codex_compress_msg.clone()),
+                        )
+                    })
+            })
             .child({
                 let cfg = self
                     .store

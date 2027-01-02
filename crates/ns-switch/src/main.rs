@@ -30,6 +30,7 @@ mod custom_icons;
 mod ip_diag;
 mod logging;
 mod assets;
+mod codex_session;
 
 use gpui::{App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, px, size};
 

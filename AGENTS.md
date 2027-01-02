@@ -884,3 +884,8 @@
   - `ns-usage::pricing`：`ModelsDevModel { id, name, price }` / `ModelsDevProvider { id, name, models }`、`parse_models_dev_catalog`（纯函数：解析 `api.json` 提供商 → 模型，跳过无 cost 条目、模型 id 小写化、按提供商名排序）、`fetch_models_dev_catalog`（curl 下载）；单测 `parses_models_dev_catalog`。
   - 设置 → 数据 自定义定价卡片新增「选择模型导入」按钮 → `render_modelsdev_picker_dialog`（600 宽：搜索框 + 筛选按钮、状态行、可滚动列表最多 150 条（提供商·模型 id / 模型名 / 价格）、点击勾选、全选当前筛选 / 清空已选 / 取消 / 导入选中）；`open_modelsdev_picker`（首次打开后台拉取目录）、`import_selected_modelsdev`（勾选模型写入自定义定价表并关闭）；Esc 关闭。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **377 通过/0 失败**。
+
+- 2026-12-31（续108）：**Codex 会话压缩开关与会话占用**（对比 cc-switch `CodexAuthSettings.tsx` / `services/codex_session_compression.rs`）。
+  - 新增 `crates/ns-switch/src/codex_session.rs`：`FEATURE_KEY = local_thread_store_compression`、`codex_config_path()`、`feature_enabled`（识别 `key = true` 与 `{ enabled = true }`）、`patch_feature`（按行编辑保留注释/键序：开启在 `[features]` 内加键或追加节，关闭删行）、`is_enabled`/`set_enabled`（原子写）、`sessions_disk_usage`（`sessions/` + `archived_sessions/` 递归字节数）、`format_bytes`；3 单测。
+  - 设置 → 应用配置新增「Codex 会话」卡片：会话压缩开关 pill + 「切换」按钮（写入 `~/.codex/config.toml`）+ 会话目录占用；进入设置页刷新占用（`codex_session_usage`）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **380 通过/0 失败**。
