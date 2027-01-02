@@ -1253,3 +1253,7 @@
 - 2026-12-31（续168）：**应用页页头「?」帮助**。
   - `render_apps_page` 在 `row` 闭包借用 `cx` 之前构造 `help_apps`（`help_button("help-apps", …)`），页头标题旁接入 `?` 帮助按钮；至此 8 个全局页（MCP/Skills/插件/提示词/会话/授权中心/用量/应用）均有 `?` 帮助。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` 500 通过/0 失败。
+
+- 2026-12-31（续169）：**会话行相对时间**（对齐 cc-switch 会话列表「刚刚 / N 分钟前 / N 小时前 / N 天前」）。
+  - 新增 `relative_time_label(mtime)`，会话行「删除」按钮前显示相对时间。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` 500 通过/0 失败。

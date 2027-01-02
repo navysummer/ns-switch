@@ -16408,6 +16408,12 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             ),
                                     )
                                     .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(theme::text_faint())
+                                            .child(relative_time_label(s.mtime)),
+                                    )
+                                    .child(
                                         widgets::ghost_button(
                                             ("session-del", gi * 1000 + si),
                                             "删除",
@@ -25247,5 +25253,23 @@ mod tests {
         assert_eq!(filter_usage_details_by_days(&details, 7).len(), 1);
         assert_eq!(filter_usage_details_by_days(&details, 0).len(), 2);
         assert_eq!(filter_usage_details_by_days(&details, 30).len(), 2);
+    }
+}
+
+/// 相对时间标签（对齐 cc-switch 会话列表「刚刚 / N 分钟前 / N 小时前 / N 天前」）。
+fn relative_time_label(mtime: i64) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let age = now.saturating_sub(mtime);
+    if age < 60 {
+        "刚刚".to_string()
+    } else if age < 3600 {
+        format!("{} 分钟前", age / 60)
+    } else if age < 86_400 {
+        format!("{} 小时前", age / 3600)
+    } else {
+        format!("{} 天前", age / 86_400)
     }
 }
