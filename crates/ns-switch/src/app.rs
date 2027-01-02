@@ -270,6 +270,44 @@ impl ProviderMode {
 
 /// 侧栏导航行（对齐 cc-switch NavItem）：展开 h 28 / px 8 / gap 8 / 圆角 6 / 图标 18 / 13px；
 /// 收起 mx auto h 32 w 36 居中图标；选中 bg-selected + 500 字重；hover bg-subtle。
+/// 侧栏/页头图标：按文案映射到线性 SVG 图标（对齐 cc-switch lucide 图标）。
+fn ui_icon_for_label(label: &str) -> Option<&'static str> {
+    match label {
+        "MCP" => Some("ui-server"),
+        "Skills" => Some("ui-sparkle"),
+        "用量" | "用量统计" => Some("ui-chart"),
+        "插件" => Some("ui-puzzle"),
+        "提示词" => Some("ui-book"),
+        "会话" => Some("ui-history"),
+        "授权中心" | "账号" => Some("ui-key"),
+        "应用" => Some("ui-grid"),
+        "设置" => Some("ui-settings"),
+        "路由" | "网络" => Some("ui-route"),
+        "工具" | "工具管理" => Some("ui-wrench"),
+        "项目" | "项目快照" => Some("ui-folder"),
+        "通用供应商" | "数据" => Some("ui-layers"),
+        "工具配置" | "应用配置" => Some("ui-file"),
+        "通用" => Some("ui-settings"),
+        "关于" => Some("ui-grid"),
+        _ => None,
+    }
+}
+
+fn nav_icon_element(label: &str, glyph: &str, size: f32) -> gpui::AnyElement {
+    match ui_icon_for_label(label) {
+        Some(id) => gpui::svg()
+            .path(format!("icons/{id}.svg"))
+            .size(gpui::px(size))
+            .text_color(theme::text_dim())
+            .into_any_element(),
+        None => gpui::div()
+            .text_size(gpui::px(size * 0.82))
+            .text_color(theme::text_dim())
+            .child(glyph.to_string())
+            .into_any_element(),
+    }
+}
+
 fn sidebar_nav_row(
     collapsed: bool,
     id: (&'static str, usize),
@@ -306,15 +344,7 @@ fn sidebar_nav_row_trailing(
             .h(gpui::px(32.))
             .w(gpui::px(36.))
             .justify_center()
-            .child(
-                gpui::div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(gpui::px(16.))
-                    .text_color(theme::text_dim())
-                    .child(glyph.to_string()),
-            );
+            .child(nav_icon_element(label, glyph, 17.));
     }
     row = row
         .px(gpui::px(8.))
@@ -326,9 +356,7 @@ fn sidebar_nav_row_trailing(
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(gpui::px(14.))
-                .text_color(theme::text_dim())
-                .child(glyph.to_string()),
+                .child(nav_icon_element(label, glyph, 17.)),
         )
         .child(
             gpui::div()
@@ -571,6 +599,10 @@ pub struct SwitchApp {
     pub(crate) apps_checking: bool,
     pub(crate) apps_msg: String,
     pub(crate) apps_busy: Option<String>,
+    /// 应用页「启用 ▾」下拉当前展开的工具 id。
+    pub(crate) apps_state_menu: Option<String>,
+    /// 「全部升级」顺序队列。
+    pub(crate) apps_upgrade_queue: Vec<Tool>,
     /// Codex workspace（组织）名称查询结果与状态。
     pub(crate) codex_workspaces: Vec<(String, Option<String>)>,
     pub(crate) codex_workspaces_msg: String,
@@ -914,6 +946,8 @@ impl SwitchApp {
             apps_checking: false,
             apps_msg: String::new(),
             apps_busy: None,
+            apps_state_menu: None,
+            apps_upgrade_queue: Vec::new(),
             codex_workspaces: Vec::new(),
             codex_workspaces_msg: String::new(),
             sessions: Vec::new(),
@@ -20001,45 +20035,41 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         this.apps_msg = format!("{} 安装失败：{e}", tool.label());
                     }
                 }
-                this.apps_checking = false;
-                this.refresh_apps_probe(cx);
+                if let Some(next) = this.apps_upgrade_queue.first().copied() {
+                    this.apps_upgrade_queue.remove(0);
+                    this.run_app_install(next, cx);
+                } else {
+                    this.apps_checking = false;
+                    this.refresh_apps_probe(cx);
+                }
             })
             .ok();
         })
         .detach();
     }
 
-    /// 切换应用显示状态：启用 → 隐藏 → 禁用 → 启用（对齐 cc-switch 三态下拉）。
-    fn cycle_app_state(&mut self, tool: Tool, cx: &mut Context<Self>) {
-        let (enabled, visible) = {
-            let store = self.store.read().expect("store lock");
-            (store.tool_enabled(tool), store.tool_visible(tool))
-        };
-        let state = if !enabled {
-            "禁用"
-        } else if !visible {
-            "隐藏"
-        } else {
-            "启用"
-        };
+    /// 设置应用显示状态（启用 / 隐藏 / 禁用，对齐 cc-switch 三态下拉）。
+    fn set_app_state(&mut self, tool: Tool, state: &str, cx: &mut Context<Self>) {
         let r = {
             let mut store = self.store.write().expect("store lock");
             match state {
                 "启用" => {
-                    store.set_tool_visible(tool, false)
+                    let _ = store.set_tool_enabled(tool, true);
+                    store.set_tool_visible(tool, true)
                 }
                 "隐藏" => {
-                    let _ = store.set_tool_visible(tool, true);
-                    store.set_tool_enabled(tool, false)
+                    let _ = store.set_tool_enabled(tool, true);
+                    store.set_tool_visible(tool, false)
                 }
-                _ => store.set_tool_enabled(tool, true),
+                _ => store.set_tool_enabled(tool, false),
             }
         };
+        self.apps_state_menu = None;
         self.apps_msg = match r {
             Ok(()) => match state {
-                "启用" => format!("{} 已隐藏（侧栏不显示）", tool.label()),
-                "隐藏" => format!("{} 已禁用（不再读写其客户端配置）", tool.label()),
-                _ => format!("{} 已启用", tool.label()),
+                "启用" => format!("{} 已启用", tool.label()),
+                "隐藏" => format!("{} 已隐藏（侧栏不显示）", tool.label()),
+                _ => format!("{} 已禁用（不再读写其客户端配置）", tool.label()),
             },
             Err(e) => format!("保存失败：{e}"),
         };
@@ -20245,6 +20275,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 )
                 .child(
                     div()
+                        .relative()
                         .w(px(120.))
                         .flex_shrink_0()
                         .flex()
@@ -20255,8 +20286,61 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 format!("{state} ▾"),
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.cycle_app_state(tool, cx);
+                                let key = tool.id_str().to_string();
+                                this.apps_state_menu =
+                                    if this.apps_state_menu.as_deref() == Some(key.as_str()) {
+                                        None
+                                    } else {
+                                        Some(key)
+                                    };
+                                cx.notify();
                             })),
+                        )
+                        .when(
+                            self.apps_state_menu.as_deref() == Some(tool.id_str()),
+                            |el| {
+                                el.child(
+                                    div()
+                                        .absolute()
+                                        .top(px(34.))
+                                        .right(px(0.))
+                                        .w(px(104.))
+                                        .p(px(4.))
+                                        .rounded(px(8.))
+                                        .bg(theme::color(theme::PANEL_SOLID))
+                                        .border_1()
+                                        .border_color(theme::stroke())
+                                        .flex()
+                                        .flex_col()
+                                        .children(
+                                            ["启用", "隐藏", "禁用"].into_iter().enumerate().map(
+                                                |(i, opt)| {
+                                                    div()
+                                                        .id(("app-state-opt", idx * 10 + i))
+                                                        .h(px(28.))
+                                                        .px(px(8.))
+                                                        .rounded(px(6.))
+                                                        .flex()
+                                                        .items_center()
+                                                        .cursor_pointer()
+                                                        .text_size(px(12.))
+                                                        .text_color(if opt == state {
+                                                            theme::accent()
+                                                        } else {
+                                                            theme::text()
+                                                        })
+                                                        .hover(|s| s.bg(theme::subtle()))
+                                                        .child(opt)
+                                                        .on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                this.set_app_state(tool, opt, cx);
+                                                            },
+                                                        ))
+                                                },
+                                            ),
+                                        ),
+                                )
+                            },
                         ),
                 )
                 .into_any_element()
@@ -20342,6 +20426,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .map(|(t, _)| *t)
                                     .collect();
                                 if let Some(t) = list.first().copied() {
+                                    this.apps_upgrade_queue = list.into_iter().skip(1).collect();
                                     this.run_app_install(t, cx);
                                 }
                             })),

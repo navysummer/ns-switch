@@ -1061,3 +1061,10 @@
   - `SwitchApp` 新增 `apps_probe`/`apps_checked_at`/`apps_checking`/`apps_msg`/`apps_busy`；方法 `refresh_apps_probe`（后台探测）、`run_app_install`（后台 `sh -lc` 执行安装/升级命令后刷新探测）、`cycle_app_state`（启用 → 隐藏 → 禁用 三态循环，写 `visible_apps`/`disabled_apps`）；进入应用页自动探测。
   - `render_apps_page` 重写为 cc-switch 结构：页头（▦ 图标 + 应用 18/600 + ? 提示 + 右侧「上次检查 HH:MM」/「全部升级（N）」/「检查更新」/ ⋯ 菜单含 工具管理/项目快照/工具配置/通用供应商/安装命令）；正文「已安装（N）」「未安装 · N」分组卡片，行高 64（品牌图标 32×32 + 名称 15/600 + › + runtime 胶囊 + 路径/工具 id 副标题 + 版本列 120 + 安装/升级按钮 + 启用▾ 三态按钮）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **454 通过/0 失败**；实机启动截图核对（`/tmp/ns_apps3.png`：已安装（12）分组、版本 2.1.358/0.180.0/0.74.1/1.0.122/2.7.0/2026.12.25/1.1.2/1.12.0、升级与启用▾ 按钮）。
+
+- 2026-12-31（续139）：**应用页细节与侧栏图标对齐 cc-switch**。
+  - **侧栏线性图标**：新增 16 个线性 SVG 图标资源（`assets/icons/ui-{server,puzzle,book,history,key,chart,grid,settings,route,wrench,folder,layers,file,search,plus,sparkle}.svg`，注册进 `assets::ICON_ASSETS`）；`ui_icon_for_label` + `nav_icon_element` 按导航文案映射图标，`sidebar_nav_row_trailing`（展开/收起态）改用 SVG 图标（缺失回退字形），侧栏全局项与设置目录均显示线性图标（对齐 cc-switch lucide 图标）。
+  - **应用页「启用 ▾」真实下拉菜单**：新增 `apps_state_menu`，按钮展开三项菜单（启用 / 隐藏 / 禁用，当前项强调色），`set_app_state` 写 `visible_apps`/`disabled_apps`（替换原点击循环）。
+  - **「全部升级」顺序队列**：新增 `apps_upgrade_queue`，点击后把可升级工具列表入队并逐个安装，当前工具完成后自动弹出下一个，队列清空后刷新探测。
+  - **探测稳健性**：版本探测超时由 2.5s 提升到 4s（避免 gemini 等慢 CLI 显示「已检测到」）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **454 通过/0 失败**；实机截图 `/tmp/ns_apps8.png` 核对侧栏线性图标、应用页分组、版本号、启用下拉菜单。

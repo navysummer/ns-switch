@@ -27,6 +27,22 @@ const ICON_ASSETS: &[(&str, &[u8])] = &[
     ("icons/hermes.svg", include_bytes!("../assets/icons/hermes.svg")),
     ("icons/claw.svg", include_bytes!("../assets/icons/claw.svg")),
     ("icons/omp.svg", include_bytes!("../assets/icons/omp.svg")),
+    ("icons/ui-server.svg", include_bytes!("../assets/icons/ui-server.svg")),
+    ("icons/ui-puzzle.svg", include_bytes!("../assets/icons/ui-puzzle.svg")),
+    ("icons/ui-book.svg", include_bytes!("../assets/icons/ui-book.svg")),
+    ("icons/ui-history.svg", include_bytes!("../assets/icons/ui-history.svg")),
+    ("icons/ui-key.svg", include_bytes!("../assets/icons/ui-key.svg")),
+    ("icons/ui-chart.svg", include_bytes!("../assets/icons/ui-chart.svg")),
+    ("icons/ui-grid.svg", include_bytes!("../assets/icons/ui-grid.svg")),
+    ("icons/ui-settings.svg", include_bytes!("../assets/icons/ui-settings.svg")),
+    ("icons/ui-route.svg", include_bytes!("../assets/icons/ui-route.svg")),
+    ("icons/ui-wrench.svg", include_bytes!("../assets/icons/ui-wrench.svg")),
+    ("icons/ui-folder.svg", include_bytes!("../assets/icons/ui-folder.svg")),
+    ("icons/ui-layers.svg", include_bytes!("../assets/icons/ui-layers.svg")),
+    ("icons/ui-file.svg", include_bytes!("../assets/icons/ui-file.svg")),
+    ("icons/ui-search.svg", include_bytes!("../assets/icons/ui-search.svg")),
+    ("icons/ui-plus.svg", include_bytes!("../assets/icons/ui-plus.svg")),
+    ("icons/ui-sparkle.svg", include_bytes!("../assets/icons/ui-sparkle.svg")),
 ];
 
 /// 品牌图标资源（`AssetSource` 实现）。

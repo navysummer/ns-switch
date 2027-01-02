@@ -164,7 +164,7 @@ pub fn probe_tool(tool: Tool) -> Option<ToolProbe> {
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .filter(|s| !s.is_empty())?;
-    let version = run_version_with_timeout(&path, std::time::Duration::from_millis(2500))
+    let version = run_version_with_timeout(&path, std::time::Duration::from_millis(4000))
         .and_then(|out| parse_version_line(&out));
     Some(ToolProbe { path, version })
 }
