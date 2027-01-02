@@ -4248,6 +4248,33 @@ impl SwitchApp {
                             ),
                     )
                     .child(
+                        widgets::ghost_button(
+                            ("usage-quota-display", 0usize),
+                            if self
+                                .store
+                                .read()
+                                .map(|s| s.config().settings.quota_display_used())
+                                .unwrap_or(false)
+                            {
+                                "口径：已用"
+                            } else {
+                                "口径：剩余"
+                            },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let r = {
+                                let mut s = this.store.write().expect("store lock");
+                                let cur = s.config().settings.quota_display_used();
+                                s.set_quota_display_used(!cur)
+                            };
+                            this.status = match r {
+                                Ok(()) => "额度显示口径已切换".into(),
+                                Err(e) => format!("保存失败: {e}"),
+                            };
+                            cx.notify();
+                        })),
+                    )
+                    .child(
                         widgets::ghost_button(("usage-annual-open", 0usize), "年度报告").on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.annual_open = true;
@@ -4352,6 +4379,11 @@ impl SwitchApp {
                             .text_color(theme::text_dim())
                             .child("查询中…"),
                         (Some(u), false) => {
+                            let used_mode = self
+                                .store
+                                .read()
+                                .map(|s| s.config().settings.quota_display_used())
+                                .unwrap_or(false);
                             let mut line = String::new();
                             let unit = if u.unit.is_empty() {
                                 String::new()
@@ -4361,13 +4393,24 @@ impl SwitchApp {
                             let currency = u.currency.as_deref().unwrap_or("");
                             if let Some(total) = u.total {
                                 line.push_str(&format!("总量 {total}{unit}{currency}"));
-                                if let Some(used) = u.used {
-                                    line.push_str(&format!(" · 已用 {used}{unit}{currency}"));
-                                }
-                                if let Some(remaining) = u.remaining {
-                                    line.push_str(&format!(
-                                        " · 剩余 {remaining}{unit}{currency}"
-                                    ));
+                                if used_mode {
+                                    if let Some(used) = u.used {
+                                        line.push_str(&format!(" · 已用 {used}{unit}{currency}"));
+                                    }
+                                    if let Some(remaining) = u.remaining {
+                                        line.push_str(&format!(
+                                            " · 剩余 {remaining}{unit}{currency}"
+                                        ));
+                                    }
+                                } else {
+                                    if let Some(remaining) = u.remaining {
+                                        line.push_str(&format!(
+                                            " · 剩余 {remaining}{unit}{currency}"
+                                        ));
+                                    }
+                                    if let Some(used) = u.used {
+                                        line.push_str(&format!(" · 已用 {used}{unit}{currency}"));
+                                    }
                                 }
                             } else if let Some(remaining) = u.remaining {
                                 line.push_str(&format!("剩余 {remaining}{unit}{currency}"));
@@ -17570,6 +17613,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 };
                 match usage {
                     Some(u) if u.remaining.is_some() || u.total.is_some() => {
+                        let used_mode = self
+                            .store
+                            .read()
+                            .map(|s| s.config().settings.quota_display_used())
+                            .unwrap_or(false);
                         let mut line = String::new();
                         let unit = if u.unit.is_empty() {
                             String::new()
@@ -17579,7 +17627,13 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         let currency = u.currency.as_deref().unwrap_or("");
                         if let Some(total) = u.total {
                             line.push_str(&format!("{total}{unit}{currency}"));
-                            if let Some(remaining) = u.remaining {
+                            if used_mode {
+                                if let Some(used) = u.used {
+                                    line.push_str(&format!(" · 已用 {used}{unit}{currency}"));
+                                } else if let Some(remaining) = u.remaining {
+                                    line.push_str(&format!(" · 剩 {remaining}{unit}{currency}"));
+                                }
+                            } else if let Some(remaining) = u.remaining {
                                 line.push_str(&format!(" · 剩 {remaining}{unit}{currency}"));
                             }
                         } else if let Some(remaining) = u.remaining {
@@ -19679,6 +19733,7 @@ fn tray_entries(
     usage: &std::collections::BTreeMap<String, ns_usage::Usage>,
 ) -> Vec<tray::ToolMenuEntry> {
     let cfg = store.read().expect("store lock").config().clone();
+    let quota_used_mode = cfg.settings.quota_display_used();
     let mut entries = Vec::new();
     for tool in Tool::ALL {
         let providers = cfg.providers_for(tool);
@@ -19707,7 +19762,15 @@ fn tray_entries(
             };
             let currency = u.currency.as_deref().unwrap_or("");
             let mut parts = Vec::new();
-            if let Some(remaining) = u.remaining {
+            if quota_used_mode {
+                if let (Some(total), Some(used)) = (u.total, u.used) {
+                    parts.push(format!("已用 {used}/{total}{unit}{currency}"));
+                } else if let Some(remaining) = u.remaining {
+                    parts.push(format!("剩 {remaining}{unit}{currency}"));
+                } else if let Some(total) = u.total {
+                    parts.push(format!("总量 {total}{unit}{currency}"));
+                }
+            } else if let Some(remaining) = u.remaining {
                 parts.push(format!("剩 {remaining}{unit}{currency}"));
             } else if let Some(total) = u.total {
                 parts.push(format!("总量 {total}{unit}{currency}"));

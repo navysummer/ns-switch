@@ -899,3 +899,8 @@
   - `ns-usage::annual`：`AnnualReport`（总请求/输入/输出 Token、活跃天数、最长连续、模型数/工具数、峰值日、最常用模型/工具、夜间（0–5 点）/清晨（5–9 点）/周末请求、缓存读 Token、12 个月分布、徽章）、`AnnualBadge { id, label, desc }`、`build_annual_report(year, details, cache_read_tokens)`（按年份过滤、最长连续活跃天数、9 类徽章：Token 巨鲸/常驻用户/连击达人/模型品鉴家/模型尝鲜者/多工具玩家/夜猫子/早起鸟/缓存大师/峰值之日）、`available_years`、`current_year`；`session.rs` 的 `date_str`/`days_from_civil`/`civil_from_days` 改 `pub(crate)`；单测 `builds_annual_report_with_badges`。
   - 用量页头新增「年度报告」按钮 → `render_annual_report_dialog`（700 宽可滚动：年份 pill 切换、统计卡片网格、12 月 Token 柱状分布、徽章列表、关闭）；Esc 关闭。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **383 通过/0 失败**。
+
+- 2026-12-31（续111）：**额度显示口径切换**（对比 cc-switch `useQuotaDisplay` / `UsageDisplaySection`）。
+  - `ns-store::Settings` 新增 `quota_display`（`left`=剩余优先 / `used`=已用优先，`#[serde(default)]`）+ `quota_display_used()` + `Store::set_quota_display_used(used)`；单测 `quota_display_mode_roundtrip`。
+  - 应用三处：供应商卡片额度列（已用模式显示 `total · 已用 X`，否则 `total · 剩 Y`）、用量页卡片（已用模式顺序为 已用→剩余，否则 剩余→已用）、托盘用量脚注（已用模式 `已用 X/Y`）；用量页头新增「口径：剩余/已用」切换按钮持久化。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **384 通过/0 失败**。

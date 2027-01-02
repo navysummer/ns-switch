@@ -267,9 +267,17 @@ pub struct Settings {
     pub skill_repos: Vec<SkillRepo>,
     /// 私有仓库访问令牌（GitHub token；空 = 不认证）。
     pub skill_repo_token: String,
+    /// 额度显示口径（`left` = 剩余优先，`used` = 已用优先）。对齐 cc-switch `useQuotaDisplay`。
+    #[serde(default)]
+    pub quota_display: String,
 }
 
 impl Settings {
+    /// 额度是否以「已用」口径显示（默认「剩余」）。
+    pub fn quota_display_used(&self) -> bool {
+        self.quota_display.eq_ignore_ascii_case("used")
+    }
+
     /// 取某工具的路由配置（无记录返回默认）。
     pub fn routing_for(&self, tool: Tool) -> RoutingConfig {
         self.routing
@@ -402,6 +410,7 @@ impl Default for Settings {
             dismissed_update_version: String::new(),
             skill_repos: Vec::new(),
             skill_repo_token: String::new(),
+            quota_display: "left".into(),
         }
     }
 }
@@ -1127,6 +1136,12 @@ impl Store {
     /// 切换共享 `~/.agents/skills` 目录（保存）。
     pub fn set_shared_skills(&mut self, shared: bool) -> Result<()> {
         self.config.settings.shared_skills = shared;
+        self.save()
+    }
+
+    /// 设置额度显示口径（true = 已用优先，false = 剩余优先）。
+    pub fn set_quota_display_used(&mut self, used: bool) -> Result<()> {
+        self.config.settings.quota_display = if used { "used".into() } else { "left".into() };
         self.save()
     }
 
@@ -2679,5 +2694,19 @@ mod app_toggle_tests {
         assert!(skills.join("demo/SKILL.md").exists(), "skills 备份不应被清理");
         let _ = files;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn quota_display_mode_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("ns-store-qd-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut store = Store::open_at(dir.clone()).unwrap();
+        assert!(!store.config().settings.quota_display_used());
+        store.set_quota_display_used(true).unwrap();
+        let reopened = Store::open_at(dir.clone()).unwrap();
+        assert!(reopened.config().settings.quota_display_used());
+        store.set_quota_display_used(false).unwrap();
+        assert!(!store.config().settings.quota_display_used());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
