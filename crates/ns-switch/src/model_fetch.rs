@@ -146,6 +146,143 @@ pub fn fetch_models(
     Ok(models)
 }
 
+/// Codex OAuth 模型目录地址（非 OpenAI 兼容 `/v1/models`）。
+pub const CODEX_OAUTH_MODELS_URL: &str = "https://chatgpt.com/backend-api/codex/models";
+/// Codex 客户端版本（对齐 cc-switch：目录门控需 >= 0.169.0）。
+pub const CODEX_OAUTH_CLIENT_VERSION: &str = "0.169.0";
+/// Codex OAuth 请求 originator。
+pub const CODEX_OAUTH_ORIGINATOR: &str = "codex_cli_rs";
+
+/// 解析 Codex OAuth 模型目录响应（`data` / `models` / `items` / 顶层数组 + 对象映射）。
+pub fn parse_codex_oauth_models(value: &serde_json::Value) -> Vec<FetchedModel> {
+    let entries = value
+        .get("data")
+        .and_then(|v| v.as_array())
+        .or_else(|| value.get("models").and_then(|v| v.as_array()))
+        .or_else(|| value.get("items").and_then(|v| v.as_array()))
+        .or_else(|| value.as_array());
+    let mut models = Vec::new();
+    if let Some(entries) = entries {
+        for entry in entries {
+            push_codex_model_entry(&mut models, entry, None);
+        }
+    }
+    if let Some(model_map) = value.get("models").and_then(|v| v.as_object()) {
+        for (key, entry) in model_map {
+            push_codex_model_entry(&mut models, entry, Some(key));
+        }
+    }
+    models.sort_by(|a, b| a.id.cmp(&b.id));
+    models.dedup_by(|a, b| a.id == b.id);
+    models
+}
+
+fn push_codex_model_entry(
+    models: &mut Vec<FetchedModel>,
+    entry: &serde_json::Value,
+    fallback_id: Option<&str>,
+) {
+    if let Some(id) = entry
+        .as_str()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    {
+        models.push(FetchedModel {
+            id: id.to_string(),
+            owned_by: Some("Codex".into()),
+        });
+        return;
+    }
+    let Some(obj) = entry.as_object() else {
+        if let Some(id) = fallback_id.map(str::trim).filter(|id| !id.is_empty()) {
+            models.push(FetchedModel {
+                id: id.to_string(),
+                owned_by: Some("Codex".into()),
+            });
+        }
+        return;
+    };
+    let text_field = |keys: &[&str]| -> Option<String> {
+        keys.iter()
+            .filter_map(|k| obj.get(*k))
+            .filter_map(|v| v.as_str())
+            .map(str::trim)
+            .find(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let Some(id) = text_field(&["slug", "id", "model", "name"]).or_else(|| {
+        fallback_id
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+    }) else {
+        return;
+    };
+    let owned_by = text_field(&[
+        "owned_by", "ownedBy", "provider", "vendor", "category", "owner",
+    ])
+    .or_else(|| Some("Codex".into()));
+    models.push(FetchedModel { id, owned_by });
+}
+
+/// 拉取 Codex OAuth 模型列表（`chatgpt.com/backend-api/codex/models`）。
+pub fn fetch_codex_oauth_models(
+    token: &str,
+    account_id: &str,
+) -> Result<Vec<FetchedModel>, String> {
+    let url = format!(
+        "{CODEX_OAUTH_MODELS_URL}?client_version={CODEX_OAUTH_CLIENT_VERSION}"
+    );
+    let out = std::process::Command::new("curl")
+        .args([
+            "-sS",
+            "-m",
+            "15",
+            "-w",
+            "\n%{http_code}",
+            "-H",
+            &format!("Authorization: Bearer {}", token.trim()),
+            "-H",
+            &format!("originator: {CODEX_OAUTH_ORIGINATOR}"),
+            "-H",
+            &format!("version: {CODEX_OAUTH_CLIENT_VERSION}"),
+            "-H",
+            &format!("chatgpt-account-id: {}", account_id.trim()),
+            &url,
+        ])
+        .output()
+        .map_err(|e| format!("执行 curl 失败: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "curl 失败: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let (body, code) = stdout.rsplit_once('\n').unwrap_or((&stdout, ""));
+    let code = code.trim().parse::<u16>().unwrap_or(0);
+    if code == 401 {
+        return Err(format!("未授权（HTTP 401）：{}", truncate_body(body)));
+    }
+    if !(200..300).contains(&code) {
+        return Err(format!("HTTP {code}: {}", truncate_body(body)));
+    }
+    let v: serde_json::Value =
+        serde_json::from_str(body).map_err(|e| format!("解析响应失败: {e}"))?;
+    Ok(parse_codex_oauth_models(&v))
+}
+
+fn truncate_body(body: &str) -> String {
+    let trimmed = body.trim();
+    if trimmed.chars().count() <= 512 {
+        trimmed.to_string()
+    } else {
+        let mut s: String = trimmed.chars().take(512).collect();
+        s.push_str("...");
+        s
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,5 +340,36 @@ mod tests {
 
         let err = parse_models_response(r#"{"error":{"message":"invalid api key"}}"#).unwrap_err();
         assert!(err.contains("invalid api key"), "{err}");
+    }
+
+    #[test]
+    fn parses_codex_oauth_catalog_shapes() {
+        let v = serde_json::json!({
+            "models": [
+                {"slug": "gpt-6.2-astra", "display_name": "GPT-6.2 Astra"},
+                {"slug": "gpt-6-sol", "minimal_client_version": "0.155.0"},
+                {"slug": "gpt-6.1-sol", "minimal_client_version": "0.153.0"}
+            ]
+        });
+        let list = parse_codex_oauth_models(&v);
+        let ids: Vec<&str> = list.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, vec!["gpt-6-sol", "gpt-6.1-sol", "gpt-6.2-astra"]);
+        assert_eq!(list[0].owned_by.as_deref(), Some("Codex"));
+
+        // 顶层数组 + 对象映射
+        let v2 = serde_json::json!({"data": ["alpha"], "models": {"beta": {"name": "Beta"}}});
+        let list2 = parse_codex_oauth_models(&v2);
+        let ids2: Vec<&str> = list2.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids2, vec!["Beta", "alpha"]);
+    }
+
+    #[test]
+    fn codex_oauth_client_identity_constants() {
+        assert_eq!(CODEX_OAUTH_ORIGINATOR, "codex_cli_rs");
+        let parts: Vec<u32> = CODEX_OAUTH_CLIENT_VERSION
+            .split('.')
+            .map(|p| p.parse().unwrap())
+            .collect();
+        assert!(parts.as_slice() >= [0, 169, 0].as_slice());
     }
 }

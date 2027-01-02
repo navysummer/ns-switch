@@ -1,6 +1,6 @@
 //! 添加/编辑供应商对话框：预设搜索 + 关键字段表单 + 配置预览。
 
-use gpui::{Context, Div, div, prelude::*, px};
+use gpui::{Context, Div, Hsla, div, prelude::*, px};
 use ns_presets::{Preset, Provider, ProviderMeta, search_presets};
 use ns_ui::{theme, widgets};
 use crate::app::StatusTone;
@@ -356,18 +356,34 @@ fn preset_row(preset: &'static Preset, cx: &mut Context<crate::app::SwitchApp>) 
                 .update(cx, |f, _| f.set_text(&fields.icon_color));
             cx.notify();
         }))
-        .child(
+        .child({
+            let color: Hsla = crate::app::parse_hex_color(preset.icon_color)
+                .map(|c| gpui::rgb(c).into())
+                .unwrap_or_else(|| theme::text_dim());
             div()
-                .size(px(24.))
-                .rounded_full()
+                .size(px(28.))
+                .flex_shrink_0()
+                .rounded(px(8.))
+                .border_1()
+                .border_color(theme::stroke())
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(theme::gold_gradient())
-                .text_color(theme::dark_text())
-                .text_size(px(11.))
-                .child(preset.name.chars().next().unwrap_or('?').to_string()),
-        )
+                .text_color(color)
+                .child(match crate::assets::icon_svg_path(preset.icon) {
+                    Some(path) => gpui::svg()
+                        .path(path)
+                        .size(px(16.))
+                        .text_color(color)
+                        .into_any_element(),
+                    None => div()
+                        .text_size(px(11.))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(color)
+                        .child(preset.name.chars().next().unwrap_or('?').to_string())
+                        .into_any_element(),
+                })
+        })
         .child(
             div()
                 .flex_1()

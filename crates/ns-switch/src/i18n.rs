@@ -102,7 +102,7 @@ fn default_for(key: &str) -> &'static str {
         "sidebar.tools" => "工具",
         "sidebar.projects" => "项目",
         "sidebar.sessions" => "会话",
-        "sidebar.accounts" => "账号",
+        "sidebar.accounts" => "授权中心",
         "sidebar.apps" => "应用",
         "sidebar.universal" => "通用",
         "sidebar.toolconfig" => "工具配置",

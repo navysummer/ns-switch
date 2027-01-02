@@ -1779,19 +1779,16 @@ impl SwitchApp {
         }
 
         // 全局页面项（对齐 cc-switch MainDirectory 的 globals：行高 28、图标 18、文字 13）。
-        const GLOBAL_PAGES: [Page; 12] = [
-            Page::Routing,
-            Page::Tools,
+        // 对齐 cc-switch 侧栏全局项（7 项，同序）：MCP / Skills / 插件 / 提示词 / 会话 / 授权中心 / 用量统计。
+        // 路由/工具/项目/通用/工具配置 移入「应用」页与「设置」入口，避免挤压应用列表。
+        const GLOBAL_PAGES: [Page; 7] = [
             Page::Mcp,
             Page::Skills,
             Page::Plugins,
             Page::Prompts,
-            Page::Usage,
             Page::Sessions,
-            Page::Projects,
             Page::Accounts,
-            Page::Universal,
-            Page::ToolConfig,
+            Page::Usage,
         ];
         // 侧栏「今日」摘要（用量页导航行尾注；对齐 cc-switch Sidebar today）。
         let sidebar_today_items: Vec<String> = {
@@ -2115,6 +2112,76 @@ impl SwitchApp {
                                     .child("供应商"),
                             ),
                     )
+                    // 页头连接状态胶囊（对齐 cc-switch 状态槽：● 直连 · <当前供应商/未选择>）
+                    .child(if self.active_tool.supports_routing() {
+                        let (mode, mode_color, current_name) = {
+                            let store = self.store.read().expect("store lock");
+                            let cfg = store.config();
+                            let rc = cfg.settings.routing_for(self.active_tool);
+                            let agg = cfg.aggregation_for(self.active_tool);
+                            let mode = if rc.enabled {
+                                ProviderMode::Route
+                            } else if agg.enabled {
+                                ProviderMode::Stack
+                            } else {
+                                ProviderMode::Direct
+                            };
+                            let color = match mode {
+                                ProviderMode::Direct => {
+                                    theme::mode_color(theme::ModeColor::Direct)
+                                }
+                                ProviderMode::Route => {
+                                    theme::mode_color(theme::ModeColor::Route)
+                                }
+                                ProviderMode::Stack => {
+                                    theme::mode_color(theme::ModeColor::Stack)
+                                }
+                            };
+                            let cur = cfg
+                                .current
+                                .get(self.active_tool)
+                                .and_then(|id| cfg.providers.get(id))
+                                .map(|p| p.name.clone());
+                            (mode, color, cur)
+                        };
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .px(px(10.))
+                            .py(px(4.))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .bg(theme::surface())
+                            .text_size(px(13.))
+                            .child(
+                                div()
+                                    .size(px(6.))
+                                    .flex_shrink_0()
+                                    .rounded_full()
+                                    .bg(if current_name.is_some() {
+                                        mode_color
+                                    } else {
+                                        theme::text_faint()
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_color(theme::text_dim())
+                                    .child(mode.label()),
+                            )
+                            .child(div().text_color(theme::text_faint()).child("·"))
+                            .child(
+                                div()
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(theme::text())
+                                    .child(current_name.unwrap_or_else(|| "未选择".into())),
+                            )
+                            .into_any_element()
+                    } else {
+                        div().into_any_element()
+                    })
                     .child(div().flex_1())
                     .child(
                         div()
@@ -13771,6 +13838,26 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         div()
             .flex_col()
             .gap(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .child("路由页提供每工具开关、熔断状态与请求日志"),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        widgets::ghost_button("settings-open-routing-page", "打开路由页")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.page = Page::Routing;
+                                cx.notify();
+                            })),
+                    ),
+            )
             .children(routable.into_iter().enumerate().map(|(i, tool)| {
                 let rc = config.settings.routing_for(tool);
                 let running = self.routing.is_running(tool);
@@ -19875,10 +19962,46 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             ),
                     )
                     .child(
-                        widgets::pill(
-                            format!("{} 个应用", Tool::ALL.len()),
-                            theme::accent(),
-                        ),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                widgets::ghost_button("apps-goto-tools", "工具管理").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.page = Page::Tools;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::ghost_button("apps-goto-projects", "项目快照").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.page = Page::Projects;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::ghost_button("apps-goto-toolconfig", "工具配置").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.page = Page::ToolConfig;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::ghost_button("apps-goto-universal", "通用供应商").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.page = Page::Universal;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(widgets::pill(
+                                format!("{} 个应用", Tool::ALL.len()),
+                                theme::accent(),
+                            )),
                     ),
             
             )
@@ -22022,6 +22145,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         let endpoint = self.dialog_inputs.endpoint.read(cx).text();
         let key = self.dialog_inputs.key.read(cx).text();
         let api_format = self.dialog_fields.api_format.clone();
+        let codex_oauth = self.active_tool == Tool::Codex && key.trim().is_empty();
         self.dialog_models_loading = true;
         self.dialog_models_msg = "正在拉取模型列表…".into();
         cx.notify();
@@ -22029,7 +22153,16 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    crate::model_fetch::fetch_models(&endpoint, &key, &api_format)
+                    if codex_oauth {
+                        let home = crate::claude_accounts::home_dir();
+                        let (token, account) =
+                            crate::codex_workspaces::read_codex_oauth(&home).ok_or_else(
+                                || "未找到 Codex 登录凭据（~/.codex/auth.json）".to_string(),
+                            )?;
+                        crate::model_fetch::fetch_codex_oauth_models(&token, &account)
+                    } else {
+                        crate::model_fetch::fetch_models(&endpoint, &key, &api_format)
+                    }
                 })
                 .await;
             this.update(cx, |this, cx| {

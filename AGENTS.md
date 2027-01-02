@@ -1042,3 +1042,11 @@
   - 新增 `crates/ns-usage/src/step_plan.rs`（`lib.rs` 注册）：`step_plan_usage_url`（`api.stepfun.ai` 子域 → 海外端点，否则国内 `api.stepfun.com/step_plan/v1/usage`）、`is_stepfun_base_url`（host 精确/子域匹配，防伪造后缀）、`parse_step_plan_usage`（校验 `schema_version==1`；`plan.family`：`coding` 取 `quota.windows[]` 中 `limited` 的 `five_hour`/`weekly` 已用百分比（取最高档）、`token` 聚合 `credit_buckets` 的 `subscription` 优先（无则 `topup`）计算已用百分比并在来源标注加量包占比、`none` 返回原因、未知类型报错）、`query_step_plan_usage`（curl GET Bearer + Accept，12s 超时，401/403/404/429 分别提示）；4 单测（端点解析、coding 窗口、token 积分+加量包、none/非法 schema/未知 family 拒绝）。
   - `SwitchApp::query_usage` 新增 StepFun 主机分支（无自定义脚本时后台查询并写入 `Usage`，失败写「Step Plan 配额查询失败: …」）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **450 通过/0 失败**。
+
+- 2026-12-31（续136）：**UI 实机对比与对齐（续135 后）**（运行本机 cc-switch 4.0.67 + ns-switch，截图对比）。
+  - **侧栏全局页对齐 cc-switch**：`GLOBAL_PAGES` 由 12 项精简为 cc-switch 同序 7 项（MCP / Skills / 插件 / 提示词 / 会话 / 授权中心 / 用量统计），解决 12 项全局页挤压应用列表只剩 5 行可见的问题；原 路由/工具/项目/通用/工具配置 移入「应用」页页头按钮（工具管理/项目快照/工具配置/通用供应商）与「设置→路由」的「打开路由页」入口；`sidebar.accounts` 中文标签改为「授权中心」（对齐 cc-switch `nav.auth`）。
+  - **供应商页页头状态胶囊**：对齐 cc-switch 状态槽（`● 直连 · 未选择` / 当前供应商名；点颜色随生效模式 direct/route/stack，未选择为弱色），仅对支持路由的工具显示。
+  - **添加对话框预设列表品牌图标**：预设行由金色首字母圆片改为 28×28 描边盒 + 品牌 SVG（`assets::icon_svg_path` + 预设 icon_color），缺失图标回退首字母；对齐 cc-switch ProviderIconBox 风格。
+  - **截图对比确认**：侧栏（200px、行高 28、应用列表滚动、全局项 7 项、底部 应用/设置）、页头（52px、图标+标题 16/600+副标题 13、搜索 32×32、橙色「＋ 添加供应商」、⋯）、模式页签（直连/路由/聚合 条件显示，分段高 36/段高 30/圆角 10/7、选中抬升、生效色+圆点）、供应商卡片（58 高/圆角 10/图标盒 32×32/官方徽章/右侧操作）与 cc-switch 基本一致。
+  - **待继续对齐的可见差异**：应用页（cc-switch 为「已安装 / 未安装·N」分组 + 路径/版本/安装·升级/启用下拉/国际·国内分段，ns-switch 为供应商数量清单）；侧栏全局项图标为字形而非 lucide 图标；主题默认 dark（cc-switch 跟随系统）；OpenClaw/Hermes 应用专属页签（workspace/config/memory）未做。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **452 通过/0 失败**；实机启动 ns-switch 截图核对侧栏/页头/添加对话框。
