@@ -561,6 +561,10 @@ pub struct SwitchApp {
     pub(crate) dialog_models_msg: String,
     /// 供应商对话框：模型拉取中。
     pub(crate) dialog_models_loading: bool,
+    /// Claude 多账号授权中心：账号列表、当前账号、状态消息。
+    pub(crate) claude_accounts: Vec<crate::claude_accounts::ClaudeAccount>,
+    pub(crate) claude_accounts_current: Option<String>,
+    pub(crate) claude_accounts_msg: String,
     /// M10 会话列表。
     pub(crate) sessions: Vec<ns_sessions::SessionMeta>,
     /// 会话页搜索输入。
@@ -893,6 +897,9 @@ impl SwitchApp {
             dialog_models: Vec::new(),
             dialog_models_msg: String::new(),
             dialog_models_loading: false,
+            claude_accounts: Vec::new(),
+            claude_accounts_current: None,
+            claude_accounts_msg: String::new(),
             sessions: Vec::new(),
             session_search: cx.new(|cx| crate::text_field::TextField::new("搜索会话…", cx)),
             session_delete: None,
@@ -1585,6 +1592,9 @@ impl SwitchApp {
         }
         self.page = page;
         // 进入设置页刷新 Codex 会话目录占用。
+        if page == Page::Accounts {
+            self.refresh_claude_accounts();
+        }
         if page == Page::Settings {
             let path = crate::codex_session::codex_config_path();
             self.codex_session_usage = Some(crate::codex_session::sessions_disk_usage(
@@ -8446,7 +8456,256 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div()
             })
+            .child(self.render_claude_accounts_card(cx))
             )
+    }
+
+    /// 刷新 Claude 多账号列表（读账号表）。
+    fn refresh_claude_accounts(&mut self) {
+        let store = crate::claude_accounts::load_store(&crate::claude_accounts::store_path());
+        self.claude_accounts = store.accounts.values().cloned().collect();
+        self.claude_accounts_current = store.current;
+    }
+
+    /// 收录当前 Claude Code 登录到账号表。
+    fn import_claude_account(&mut self, cx: &mut Context<Self>) {
+        let home = crate::claude_accounts::home_dir();
+        let path = crate::claude_accounts::store_path();
+        match crate::claude_accounts::import_current(&home, &path) {
+            Ok(acc) => {
+                self.claude_accounts_msg = format!(
+                    "已收录账号：{}",
+                    acc.email.clone().unwrap_or_else(|| acc.id.clone())
+                );
+                self.status = self.claude_accounts_msg.clone();
+                self.status_tone = StatusTone::Success;
+                self.refresh_claude_accounts();
+            }
+            Err(e) => {
+                self.claude_accounts_msg = format!("收录失败: {e}");
+                self.status = self.claude_accounts_msg.clone();
+                self.status_tone = StatusTone::Error;
+            }
+        }
+        cx.notify();
+    }
+
+    /// 切换到指定 Claude 账号（写回 live 凭据）。
+    fn switch_claude_account(&mut self, id: &str, cx: &mut Context<Self>) {
+        let home = crate::claude_accounts::home_dir();
+        let path = crate::claude_accounts::store_path();
+        match crate::claude_accounts::switch_to(id, &home, &path) {
+            Ok(name) => {
+                self.claude_accounts_msg = format!("已切换到账号：{name}");
+                self.status = self.claude_accounts_msg.clone();
+                self.status_tone = StatusTone::Success;
+                self.refresh_claude_accounts();
+            }
+            Err(e) => {
+                self.claude_accounts_msg = format!("切换失败: {e}");
+                self.status = self.claude_accounts_msg.clone();
+                self.status_tone = StatusTone::Error;
+            }
+        }
+        cx.notify();
+    }
+
+    /// 删除账号表条目（仅删本机副本，不动 live 登录）。
+    fn remove_claude_account(&mut self, id: &str, cx: &mut Context<Self>) {
+        let path = crate::claude_accounts::store_path();
+        match crate::claude_accounts::remove(id, &path) {
+            Ok(name) => {
+                self.claude_accounts_msg = format!("已删除账号：{name}");
+                self.status = self.claude_accounts_msg.clone();
+                self.status_tone = StatusTone::Success;
+                self.refresh_claude_accounts();
+            }
+            Err(e) => {
+                self.claude_accounts_msg = format!("删除失败: {e}");
+                self.status = self.claude_accounts_msg.clone();
+                self.status_tone = StatusTone::Error;
+            }
+        }
+        cx.notify();
+    }
+
+    /// 查询指定 Claude 账号的订阅额度（后台）。
+    fn query_claude_account(&mut self, id: &str, cx: &mut Context<Self>) {
+        let path = crate::claude_accounts::store_path();
+        let id_s = id.to_string();
+        self.claude_accounts_msg = "正在查询额度…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    crate::claude_accounts::query_account_quota(&id_s, &path)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(u) => {
+                        this.claude_accounts_msg = format!(
+                            "额度已更新：已用 {:.0}% · 剩余 {:.0}%",
+                            u.used.unwrap_or(0.0),
+                            u.remaining.unwrap_or(0.0)
+                        );
+                        this.status = this.claude_accounts_msg.clone();
+                        this.status_tone = StatusTone::Success;
+                        this.refresh_claude_accounts();
+                    }
+                    Err(e) => {
+                        this.claude_accounts_msg = format!("额度查询失败: {e}");
+                        this.status = this.claude_accounts_msg.clone();
+                        this.status_tone = StatusTone::Error;
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 账号页「Claude 多账号授权中心」卡片。
+    fn render_claude_accounts_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let accounts = self.claude_accounts.clone();
+        let current = self.claude_accounts_current.clone();
+        div()
+            .flex_col()
+            .gap(px(8.))
+            .pt(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(widgets::section_label("Claude 多账号授权中心"))
+                    .child(div().flex_1())
+                    .child(
+                        widgets::ghost_button("claude-acc-import", "收录当前账号").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.import_claude_account(cx);
+                            }),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme::text_faint())
+                    .child("收录 Claude Code 当前登录凭据；切换会写回 live 凭据；账号表仅保存在本机"),
+            )
+            .child(if accounts.is_empty() {
+                div()
+                    .px(px(14.))
+                    .py(px(12.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .text_size(px(12.))
+                    .text_color(theme::text_faint())
+                    .child("尚未收录任何 Claude 账号（点击「收录当前账号」）")
+            } else {
+                div()
+                    .flex_col()
+                    .gap(px(6.))
+                    .children(accounts.into_iter().enumerate().map(|(i, acc)| {
+                        let is_current = current.as_deref() == Some(acc.id.as_str());
+                        let id_switch = acc.id.clone();
+                        let id_query = acc.id.clone();
+                        let id_remove = acc.id.clone();
+                        let title = acc
+                            .email
+                            .clone()
+                            .or_else(|| acc.org_name.clone())
+                            .unwrap_or_else(|| acc.id.clone());
+                        let subtitle = [
+                            acc.org_name.clone(),
+                            acc.plan.clone().map(|p| format!("套餐 {p}")),
+                            acc.quota_summary.clone().map(|q| format!("额度 {q}")),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                        div()
+                            .id(("claude-account-row", i))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .px(px(14.))
+                            .py(px(10.))
+                            .rounded(px(10.))
+                            .bg(theme::surface())
+                            .border_1()
+                            .border_color(if is_current {
+                                theme::accent_a(0.5)
+                            } else {
+                                theme::stroke()
+                            })
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .child(
+                                                div()
+                                                    .text_size(px(13.))
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                                    .text_color(theme::text())
+                                                    .child(title),
+                                            )
+                                            .when(is_current, |el| {
+                                                el.child(widgets::pill("当前", theme::jade()))
+                                            }),
+                                    )
+                                    .when(!subtitle.is_empty(), |el| {
+                                        el.child(
+                                            div()
+                                                .text_size(px(11.))
+                                                .text_color(theme::text_faint())
+                                                .child(subtitle),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                widgets::ghost_button(("claude-acc-switch", i), "切换").on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.switch_claude_account(&id_switch, cx);
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::ghost_button(("claude-acc-query", i), "查额度").on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.query_claude_account(&id_query, cx);
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::danger_button(("claude-acc-del", i), "删除").on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.remove_claude_account(&id_remove, cx);
+                                    }),
+                                ),
+                            )
+                    }))
+            })
+            .when(!self.claude_accounts_msg.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(theme::text_dim())
+                        .child(self.claude_accounts_msg.clone()),
+                )
+            })
     }
 
     /// 渲染工具配置页：OpenClaw 工作区指令 + Hermes 记忆。

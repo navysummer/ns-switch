@@ -30,6 +30,7 @@ mod custom_icons;
 mod ip_diag;
 mod logging;
 mod assets;
+mod claude_accounts;
 mod codex_history;
 mod model_fetch;
 mod codex_session;
