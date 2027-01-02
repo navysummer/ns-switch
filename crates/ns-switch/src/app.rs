@@ -315,6 +315,8 @@ fn tool_icon_id(tool: Tool) -> &'static str {
         Tool::Copilot => "copilot",
         Tool::Workbuddy => "workbuddy",
         Tool::Codebuddy => "codebuddy",
+        Tool::Zcode => "zcode",
+        Tool::Qoder => "qoder",
     }
 }
 
@@ -20631,6 +20633,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 Tool::Copilot => "copilot",
                 Tool::Workbuddy => "workbuddy",
                 Tool::Codebuddy => "codebuddy",
+                Tool::Zcode => "zcode",
+                Tool::Qoder => "qoder",
             }
         };
         let last_checked = self

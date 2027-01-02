@@ -1176,3 +1176,9 @@
   - **MCP**：CodeBuddy `~/.codebuddy/.mcp.json`、WorkBuddy `~/.workbuddy/mcp.json`（复用 Claude JSON 投影）；新增 `tools/copilot.rs`（`~/.copilot/mcp-config.json`：stdio `type:"local"`、远程 `http`/`sse`、`tools:["*"]`，保留用户自定义字段）；`MCP_TOOLS` 扩为 16。
   - **工具枚举/探测/预设/图标**：`Tool` 新增 `Copilot` / `Workbuddy` / `Codebuddy`（目录 `~/.copilot`、`~/.workbuddy`、`~/.codebuddy`；主配置 `providers.json`/`models.json`/`models.json`）；新增品牌图标 `workbuddy.svg`/`codebuddy.svg`；每个工具 3 个预设（官方 + DeepSeek + OpenRouter）；`tool_probe` 加可执行名与 runtime 类型。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **489 通过/0 失败**。
+
+- 2026-12-31（续156）：**新增工具 ZCode / Qoder（19 工具）**（对照 cc-switch `zcode_config.rs` / `qoder_models.rs` / `mcp/{zcode,qoder}.rs`）。
+  - **live 切换**：`zcode_patch`（`~/.zcode/v2/provider_config.json`：seed `schemaVersion=1` 与 `config.modelConfigRules`，`config.providerConfigRules.providerRules[]` 按 `providerId` upsert，规则含 `group`/`access`/`personalModelIds`/`modelOrder`/`api`）、`qoder_patch`（`~/.qoder/settings.json` 的 `providers.<id>` + `model.name = "<id>/<model>"`）。
+  - **MCP**：ZCode `~/.zcode/cli/config.json`（复用 MiniMax 适配器：显式 `type` + `enabled`）；Qoder `~/.qoder/settings.json`（复用 Claude `mcpServers` 投影）；`MCP_TOOLS` 扩为 18。
+  - **工具枚举/路径**：`Tool` 新增 `Zcode` / `Qoder`（Qoder 目录按 `QODERCN_CONFIG_DIR`/`QODER_CONFIG_DIR` 或 `~/.qoder`、`~/.qoder-cn` 择一）；新增品牌图标 `zcode.svg`/`qoder.svg`；每个工具 3 个预设（官方 + DeepSeek + OpenRouter）；`tool_probe` 加可执行名。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **489 通过/0 失败**。

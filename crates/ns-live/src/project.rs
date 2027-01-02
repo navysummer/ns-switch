@@ -478,6 +478,76 @@ pub fn copilot_patch(id: &str, settings_config: &Value) -> JsonPatch {
     patch
 }
 
+/// ZCode：`v2/provider_config.json` 的 `config.providerConfigRules.providerRules[]`
+/// 按 `providerId` upsert（对照 cc-switch `zcode_config.rs`）。
+///
+/// 规则形状：`{providerId, providerName, config:{group:"standard-personal",
+/// access:{type:"api-key", apiKey}, personalModelIds:[], modelOrder:[],
+/// api:{type:"anthropic-messages", baseUrl}}}`；同时 seed `schemaVersion=1` 与
+/// `config.modelConfigRules`（ZCode 解码要求两个数组存在）。
+pub fn zcode_patch(id: &str, settings_config: &Value) -> JsonPatch {
+    let (base_url, api_key, model) = json_tool_fields(settings_config);
+    let mut patch = JsonPatch::default();
+    patch.seed.push((KeyPath::from("schemaVersion"), serde_json::json!(1)));
+    patch.seed.push((
+        KeyPath::from("config.modelConfigRules"),
+        serde_json::json!({"providerModelRules": [], "manualProviderModelRules": []}),
+    ));
+    let model_ids = if model.is_empty() {
+        Vec::new()
+    } else {
+        vec![model.clone()]
+    };
+    patch.list_upsert.push(crate::json::JsonListUpsert {
+        parent: KeyPath::from("config.providerConfigRules.providerRules"),
+        match_field: "providerId".into(),
+        match_value: id.to_string(),
+        entry: serde_json::json!({
+            "providerId": id,
+            "providerName": if model.is_empty() { id } else { &model },
+            "config": {
+                "group": "standard-personal",
+                "access": {"type": "api-key", "apiKey": api_key},
+                "personalModelIds": model_ids,
+                "modelOrder": model_ids,
+                "api": {"type": "anthropic-messages", "baseUrl": base_url},
+            },
+        }),
+    });
+    patch
+}
+
+/// Qoder：`settings.json` 的 `providers.<id>` + `model.name = "<id>/<model>"`。
+///
+/// 对照 cc-switch `qoder_models.rs`：provider 含 `displayName`/`protocol`/`baseUrl`/
+/// `apiKey`/`model`/`models[]`；默认模型写作 `<供应商>/<模型>`。
+pub fn qoder_patch(id: &str, settings_config: &Value) -> JsonPatch {
+    let (base_url, api_key, model) = json_tool_fields(settings_config);
+    let mut patch = JsonPatch::default();
+    patch.set.push((
+        KeyPath(vec!["providers".into(), id.into()]),
+        serde_json::json!({
+            "displayName": if model.is_empty() { id } else { &model },
+            "protocol": "openai-responses",
+            "baseUrl": base_url,
+            "apiKey": api_key,
+            "model": model,
+            "models": [{
+                "model": model,
+                "contextWindow": 128000,
+                "maxOutputTokens": 8192,
+            }],
+        }),
+    ));
+    if !model.is_empty() {
+        patch.set.push((
+            KeyPath::from("model.name"),
+            serde_json::Value::String(format!("{id}/{model}")),
+        ));
+    }
+    patch
+}
+
 /// Hermes：`custom_providers` 列表按 `name` upsert（`base_url`/`api_key`/`model`）。
 pub fn hermes_patch(id: &str, settings_config: &Value) -> YamlPatch {
     let (base_url, api_key, model) = json_tool_fields(settings_config);

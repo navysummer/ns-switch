@@ -183,6 +183,18 @@ pub fn plan_for_tool_in_result_opts(
             file: LiveFile::new("codebuddy", dir.join("models.json"), true),
             patch: Patch::Json(ns_live::codebuddy_patch(&provider.id, cfg)),
         }],
+        Tool::Zcode => vec![LivePlan {
+            file: LiveFile::new(
+                "zcode",
+                dir.join("v2").join("provider_config.json"),
+                true,
+            ),
+            patch: Patch::Json(ns_live::zcode_patch(&provider.id, cfg)),
+        }],
+        Tool::Qoder => vec![LivePlan {
+            file: LiveFile::new("qoder", dir.join("settings.json"), true),
+            patch: Patch::Json(ns_live::qoder_patch(&provider.id, cfg)),
+        }],
         // Agy 卡只开终端，不写 live 文件。
         Tool::Agy => Vec::new(),
     };

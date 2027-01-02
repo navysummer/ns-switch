@@ -34,6 +34,8 @@ pub fn read_tool(tool: Tool, paths: &McpPaths) -> Result<Vec<McpServer>, String>
         Tool::Codebuddy => claude::load(&paths.codebuddy_mcp(), None),
         Tool::Workbuddy => claude::load(&paths.workbuddy_mcp(), None),
         Tool::Copilot => copilot::load(&paths.copilot_mcp()),
+        Tool::Zcode => minimax::load(&paths.zcode_mcp()),
+        Tool::Qoder => claude::load(&paths.qoder_mcp(), None),
     }
 }
 
@@ -329,6 +331,24 @@ pub fn write_tool(
             let path = paths.copilot_mcp();
             let mut doc = read_json_or_empty(&path)?;
             let changed = copilot::apply_servers(&mut doc, remove, upserts);
+            if changed {
+                write_json(&path, &doc)?;
+            }
+            Ok(changed)
+        }
+        Tool::Zcode => {
+            let path = paths.zcode_mcp();
+            let mut doc = read_json_or_empty(&path)?;
+            let changed = minimax::apply_servers(&mut doc, remove, upserts);
+            if changed {
+                write_json(&path, &doc)?;
+            }
+            Ok(changed)
+        }
+        Tool::Qoder => {
+            let path = paths.qoder_mcp();
+            let mut doc = read_json_or_empty(&path)?;
+            let changed = claude::apply_servers(&mut doc, None, remove, upserts);
             if changed {
                 write_json(&path, &doc)?;
             }

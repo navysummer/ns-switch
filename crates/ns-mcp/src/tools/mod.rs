@@ -174,6 +174,26 @@ impl McpPaths {
         dir.join("mcp-config.json")
     }
 
+    /// ZCode MCP 配置（`~/.zcode/cli/config.json` 的 `mcpServers` 对象）。
+    pub fn zcode_mcp(&self) -> PathBuf {
+        self.home.join(".zcode").join("cli").join("config.json")
+    }
+
+    /// Qoder MCP 配置（`~/.qoder/settings.json` 的 `mcpServers` 对象）。
+    pub fn qoder_mcp(&self) -> PathBuf {
+        let dir = std::env::var_os("QODERCN_CONFIG_DIR")
+            .or_else(|| std::env::var_os("QODER_CONFIG_DIR"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                if self.home.join(".qoder").exists() || !self.home.join(".qoder-cn").exists() {
+                    self.home.join(".qoder")
+                } else {
+                    self.home.join(".qoder-cn")
+                }
+            });
+        dir.join("settings.json")
+    }
+
     /// Step Code MCP 配置（`~/.stepcode/config.toml` 的 `[mcp_servers]` 表）。
     pub fn stepcode_config(&self) -> PathBuf {
         let dir = std::env::var_os("STEPCODE_CONFIG_DIR")
@@ -201,6 +221,8 @@ impl McpPaths {
             Tool::Codebuddy => Some(self.codebuddy_mcp()),
             Tool::Workbuddy => Some(self.workbuddy_mcp()),
             Tool::Copilot => Some(self.copilot_mcp()),
+            Tool::Zcode => Some(self.zcode_mcp()),
+            Tool::Qoder => Some(self.qoder_mcp()),
         }
     }
 }

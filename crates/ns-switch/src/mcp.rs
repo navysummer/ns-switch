@@ -15,7 +15,7 @@ use ns_presets::Tool;
 use crate::text_field::TextField;
 
 /// 支持 MCP 统一管理的工具（MCP 页工具页签与同步目标一致）。
-pub const MCP_TOOLS: [Tool; 16] = [
+pub const MCP_TOOLS: [Tool; 18] = [
     Tool::Claude,
     Tool::Codex,
     Tool::Gemini,
@@ -32,6 +32,8 @@ pub const MCP_TOOLS: [Tool; 16] = [
     Tool::Copilot,
     Tool::Workbuddy,
     Tool::Codebuddy,
+    Tool::Zcode,
+    Tool::Qoder,
 ];
 
 /// MCP 面板状态（挂在 SwitchApp 上）。

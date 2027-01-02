@@ -24,10 +24,12 @@ pub enum Tool {
     Copilot,
     Workbuddy,
     Codebuddy,
+    Zcode,
+    Qoder,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 17] = [
+    pub const ALL: [Tool; 19] = [
         Tool::Claude,
         Tool::ClaudeDesktop,
         Tool::Codex,
@@ -45,6 +47,8 @@ impl Tool {
         Tool::Copilot,
         Tool::Workbuddy,
         Tool::Codebuddy,
+        Tool::Zcode,
+        Tool::Qoder,
     ];
 
     /// 界面显示名。
@@ -67,6 +71,8 @@ impl Tool {
             Tool::Copilot => "GitHub Copilot",
             Tool::Workbuddy => "WorkBuddy",
             Tool::Codebuddy => "CodeBuddy",
+            Tool::Zcode => "ZCode",
+            Tool::Qoder => "Qoder",
         }
     }
 
@@ -90,6 +96,8 @@ impl Tool {
             Tool::Copilot => "⌥",
             Tool::Workbuddy => "◭",
             Tool::Codebuddy => "◫",
+            Tool::Zcode => "◧",
+            Tool::Qoder => "❖",
         }
     }
 
@@ -167,6 +175,18 @@ impl Tool {
             Tool::Copilot => home.join(".copilot"),
             Tool::Workbuddy => home.join(".workbuddy"),
             Tool::Codebuddy => home.join(".codebuddy"),
+            Tool::Zcode => home.join(".zcode"),
+            Tool::Qoder => {
+                if let Some(d) = std::env::var_os("QODERCN_CONFIG_DIR")
+                    .or_else(|| std::env::var_os("QODER_CONFIG_DIR"))
+                {
+                    std::path::PathBuf::from(d)
+                } else if home.join(".qoder").exists() || !home.join(".qoder-cn").exists() {
+                    home.join(".qoder")
+                } else {
+                    home.join(".qoder-cn")
+                }
+            }
         }
     }
 
@@ -191,6 +211,8 @@ impl Tool {
             Tool::Copilot => "providers.json",
             Tool::Workbuddy => "models.json",
             Tool::Codebuddy => "models.json",
+            Tool::Zcode => "provider_config.json",
+            Tool::Qoder => "settings.json",
         })
     }
 
@@ -214,6 +236,8 @@ impl Tool {
             Tool::Copilot => "copilot",
             Tool::Workbuddy => "workbuddy",
             Tool::Codebuddy => "codebuddy",
+            Tool::Zcode => "zcode",
+            Tool::Qoder => "qoder",
         }
     }
 }

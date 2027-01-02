@@ -26,6 +26,8 @@ pub const ICONS: &[(&str, &str, char)] = &[
     ("stepcode", "Step Code", '✧'),
     ("workbuddy", "WorkBuddy", '◭'),
     ("codebuddy", "CodeBuddy", '◫'),
+    ("zcode", "ZCode", '◧'),
+    ("qoder", "Qoder", '❖'),
 ];
 
 /// 图标配色预设：`(十六进制, 名称)`。
