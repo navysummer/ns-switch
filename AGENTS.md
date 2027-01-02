@@ -1138,3 +1138,10 @@
   - **数据**（`render_settings_data`）：备份与环境（操作 + 端口冲突 + 首写备份 + 手动备份 + 占用 + 清理）+ 导入/导出配置 + 环境变量冲突 + 云同步（WebDAV/S3 + 加密口令）+ 自定义定价 + 深链导入。
   - **关于**（`render_settings_about`）：版本与更新 + 诊断日志（开关 + 级别）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **478 通过/0 失败**；实机截图核对 6 个分区（`/tmp/v_gen.png`、`v_app.png`、`v_route.png`、`v_net.png`、`v_data.png`、`v_about.png`）：分节 28 间距、卡片内分隔线行、行高一致、无拥挤。
+
+- 2026-12-31（续151）：**全站页头/工具栏对齐 + GPUI 容器 `.flex()` 根因修复 + 对话框度量归一**（对比 cc-switch v7 UI 规范）。
+  - **页头溢出修复**：`render_plugins_page` 与 `render_sessions_page` 的工具页签行从页头移到正文首行（`flex_wrap`），页头只留标题/副标题 + 2~4 个操作按钮；`render_mcp_page` 的「刷新 / 项目作用域 / 测试全部 / 全部启用 / 全部禁用」移到正文页签行下方工具条（页头只留 从其他工具导入 / 导入本机 MCP / 添加服务器）；`render_skills_page` 的「检查更新/全部更新/备份/仓库令牌/存储与同步/仓库/全部启用/全部禁用」移到正文工具条（页头只留 刷新 / 添加技能；工具条新增「从仓库安装」）；MCP/Skills/Prompts 长副标题收敛为短副标题（跨工具同步 / 写回提示文件），消除 1000px 窗口下按钮溢出被裁切。
+  - **GPUI 布局根因**：`Style::default().display = Block`，`.flex_col()` 不带 `.flex()` 时 `gap`/对齐失效——扫描 `app.rs` 全部 `div()` 链，补 175 处 `.flex()`（跳过 2 处 `div().flex().flex_col()` 已在同行者）；对话框卡片、页面卡片内 `gap` 恢复生效。
+  - **对话框度量归一**：18 处对话框卡片容器统一 `p 24 / gap 12 / rounded 14 / w` 对齐 cc-switch `DialogContent`（`rounded-dialog 14px`、`p-6`）。
+  - **页面底部留白**：14 处滚动容器 `pb(48)` → `pb(24)`（对齐 cc-switch `pb-6`）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **478 通过/0 失败**；实机截图核对：供应商页、MCP、Skills、插件、提示词、会话、用量、设置（通用）、添加供应商对话框（`/tmp/r_mcp.png`、`r_skills.png`、`r_plug.png`、`r_sess3.png`、`e_usage.png`、`e_set.png`、`d_add.png`）。
