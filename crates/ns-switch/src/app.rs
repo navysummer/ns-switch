@@ -2881,7 +2881,7 @@ impl SwitchApp {
                 return;
             }
         }
-        let (script, usage_enabled, is_official) = {
+        let (script, usage_enabled, is_official, base_and_key) = {
             let store = self.store.read().expect("store lock");
             let cfg = store.config();
             let p = cfg.current.get(tool).and_then(|id| cfg.providers.get(id));
@@ -2899,7 +2899,12 @@ impl SwitchApp {
                         || p.name.contains("官方")
                 })
                 .unwrap_or(false);
-            (script, enabled, official)
+            let base_and_key = p.and_then(|p| {
+                let base = Self::provider_endpoint(p)?;
+                let key = Self::provider_api_key(p)?;
+                Some((base, key))
+            });
+            (script, enabled, official, base_and_key)
         };
         if !usage_enabled {
             self.usage.insert(
@@ -2961,6 +2966,41 @@ impl SwitchApp {
                 })
                 .detach();
                 return;
+            }
+        }
+        // 编程套餐（Kimi / 智谱 / MiniMax / ZenMux）：按 base_url 识别并自动查套餐额度。
+        if script.is_none() {
+            if let Some((base, key)) = base_and_key {
+                if ns_usage::detect_provider(&base).is_some() {
+                    self.usage_loading
+                        .insert(tool.id_str().to_string(), true);
+                    cx.notify();
+                    let tool_id = tool.id_str().to_string();
+                    cx.spawn(async move |this, cx| {
+                        let result = ns_usage::query_coding_plan_usage(&base, &key);
+                        this.update(cx, |this, cx| {
+                            match result {
+                                Ok(u) => {
+                                    this.usage.insert(tool_id.clone(), u);
+                                }
+                                Err(e) => {
+                                    this.usage.insert(
+                                        tool_id.clone(),
+                                        ns_usage::Usage {
+                                            source: format!("套餐配额查询失败: {e}"),
+                                            ..Default::default()
+                                        },
+                                    );
+                                }
+                            }
+                            this.usage_loading.remove(&tool_id);
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .detach();
+                    return;
+                }
             }
         }
         let Some(script) = script else {
@@ -16553,6 +16593,31 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         } else {
             None
         }
+    }
+
+    /// 从供应商 settings_config 提取 API key（env/auth/config 顶层，按关键字）。
+    fn provider_api_key(p: &ns_presets::Provider) -> Option<String> {
+        fn find(value: &serde_json::Value, keys: &[&str]) -> Option<String> {
+            match value {
+                serde_json::Value::Object(map) => {
+                    for (k, v) in map {
+                        let kl = k.to_lowercase();
+                        if let Some(s) = v.as_str() {
+                            let s = s.trim();
+                            if !s.is_empty() && keys.iter().any(|k2| kl.contains(k2)) {
+                                return Some(s.to_string());
+                            }
+                        }
+                    }
+                    map.values().find_map(|v| find(v, keys))
+                }
+                _ => None,
+            }
+        }
+        find(
+            &p.settings_config,
+            &["api_key", "apikey", "auth_token", "api_token", "access_token", "token", "key"],
+        )
     }
 
     fn get_provider(&self, id: &str) -> Option<ns_presets::Provider> {

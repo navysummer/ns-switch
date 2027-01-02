@@ -19,6 +19,8 @@ mod pace;
 pub use pace::*;
 mod subscription;
 pub use subscription::*;
+mod coding_plan;
+pub use coding_plan::*;
 
 
 use std::path::Path;
