@@ -5025,7 +5025,9 @@ impl SwitchApp {
                     let (gk_s, gk_d, gk_dl) = ns_usage::scan_grokbuild_usage(h);
                     let (hm_s, hm_d, hm_dl) = ns_usage::scan_hermes_usage(h);
                     let (agy_s, agy_d, agy_dl) = ns_usage::scan_agy_usage(h);
+                    let (cp_s, cp_d, cp_dl) = ns_usage::scan_copilot_usage(h);
                     extra_stats.extend(agy_s);
+                    extra_stats.extend(cp_s);
                     extra_stats.extend(gk_s);
                     extra_stats.extend(hm_s);
                     extra_stats.extend(pi_s);
@@ -5070,6 +5072,7 @@ impl SwitchApp {
                         m.insert("grokbuild".to_string(), gk_dl.clone());
                         m.insert("hermes".to_string(), hm_dl.clone());
                         m.insert("agy".to_string(), agy_dl.clone());
+                        m.insert("copilot".to_string(), cp_dl.clone());
                         m
                     };
                     let mut all_daily = merge_daily(
@@ -5079,7 +5082,7 @@ impl SwitchApp {
                         ),
                         openclaw_daily,
                     );
-                    for dl in [pi_dl, omp_dl, oc_dl, kimi_dl, mc_dl, gk_dl, hm_dl, agy_dl] {
+                    for dl in [pi_dl, omp_dl, oc_dl, kimi_dl, mc_dl, gk_dl, hm_dl, agy_dl, cp_dl] {
                         all_daily = merge_daily(all_daily, dl);
                     }
                     let mut all_details = merge_details(
@@ -5092,7 +5095,7 @@ impl SwitchApp {
                         ),
                         ns_usage::scan_openclaw_details(h),
                     );
-                    for d in [pi_d, omp_d, oc_d, kimi_d, mc_d, gk_d, hm_d, agy_d] {
+                    for d in [pi_d, omp_d, oc_d, kimi_d, mc_d, gk_d, hm_d, agy_d, cp_d] {
                         all_details = merge_details(all_details, d);
                     }
                     let activity = ns_usage::scan_activity(h);
@@ -5117,7 +5120,7 @@ impl SwitchApp {
                 if this.usage_chart_tools.is_empty() {
                     for k in [
                         "claude", "codex", "gemini", "openclaw", "pi", "omp", "opencode", "kimi",
-                        "mcode", "grokbuild", "hermes", "agy",
+                        "mcode", "grokbuild", "hermes", "agy", "copilot",
                     ] {
                         this.usage_chart_tools.insert(k.to_string(), true);
                     }
@@ -6110,6 +6113,7 @@ impl SwitchApp {
                             ("grokbuild", "Grok"),
                             ("hermes", "Hermes"),
                             ("agy", "Agy"),
+                            ("copilot", "Copilot"),
                         ]
                         .into_iter()
                         .enumerate()
@@ -6381,6 +6385,7 @@ impl SwitchApp {
                                                             "grokbuild" => "Grok",
                                                             "hermes" => "Hermes",
                                                             "agy" => "Agy",
+                                                            "copilot" => "Copilot",
                                                             _ => "-",
                                                         }),
                                                 )

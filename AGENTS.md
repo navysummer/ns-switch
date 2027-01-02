@@ -1110,3 +1110,8 @@
   - 新增 `crates/ns-switch/src/omo.rs`（`main.rs` 注册）：`OmoVariant` + `STANDARD`（oh-my-openagent 四候选）/`SLIM`（oh-my-opencode-slim 两候选）；`strip_jsonc`（去 `//`、`/* */` 注释与尾随逗号，保留字符串内内容）、`parse_object`；`unified_config_dir`（`~/.omo`）、`opencode_config_dir`（`OPENCODE_CONFIG_DIR` 覆盖）、`resolve_config_path`（标准版优先统一配置 `omo.jsonc`/`omo.json` 的 `[opencode]` 段，否则 legacy 候选，返回 `(路径, 是否统一)`）；`OmoLocalFileData{agents,categories,other_fields,file_path,last_modified}`、`read_local_at`/`read_local`、`write_local_at`（保留未知字段 + 统一配置其它段、原子写）；3 单测（JSONC 去注释、往返保留未知字段、统一配置 `[opencode]` 段读写且 Slim 不走统一）。
   - 工具配置页新增「OMO 本地配置」卡片（`render_omo_card`）：标准版与 Slim 各一行（状态点、agents/categories/其他字段计数、路径、统一/旧版标识），未创建时可「初始化配置」（`write_local_at` 创建文件），并可「打开文件」。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **471 通过/0 失败**。
+
+- 2026-12-31（续147）：**Copilot CLI 会话用量扫描（对齐 `services/session_usage_copilot.rs`）**。
+  - `ns-usage::session` 新增 `scan_copilot_usage(home)`：读取 `~/.copilot/session-state/**/*.jsonl` 的 `session.usage_record` 事件——`session.start`/`session.resume` 的 `data.selectedModel` 与 `session.model_change` 的 `data.newModel` 维护模型归属；`inputTokens` 含缓存读，fresh input 优先 `copilotUsage.tokenDetails.input` 否则 `inputTokens - cacheReadTokens - cacheWriteTokens`；输出取 `outputTokens`（缺失回退 tokenDetails）；`cacheReadTokens` 计入缓存读；时间戳 `rfc3339_to_ms` 解析；返回 `(Vec<ModelStats>, Vec<RequestDetail>, Vec<DailyCount>)`，明细 `tool="copilot"`；新增 `scan_copilot_usage_counts_token_details_and_model_switch` 单测。
+  - app 层 `refresh_session_stats` 合并 Copilot 统计/明细/每日数据；`by_tool` 加 `copilot`；用量图表「图表包含」筛选加「Copilot」；请求明细来源列加 `copilot → Copilot`。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **472 通过/0 失败**。

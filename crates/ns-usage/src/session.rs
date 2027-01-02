@@ -2103,6 +2103,127 @@ mod tool_tag_tests {
     }
 }
 
+/// 扫描 GitHub Copilot CLI 会话用量（对齐 cc-switch `services/session_usage_copilot.rs`）。
+///
+/// 读取 `~/.copilot/session-state/**/*.jsonl` 的 `session.usage_record` 事件：
+/// - 模型归属：`session.start`/`session.resume` 的 `data.selectedModel`，
+///   `session.model_change` 的 `data.newModel`（后续记录沿用）；
+/// - `data.usage.inputTokens` 含缓存读：fresh input 优先取
+///   `copilotUsage.tokenDetails.input`，否则 `inputTokens - cacheReadTokens - cacheWriteTokens`；
+/// - 缓存读取 `cacheReadTokens`，输出取 `outputTokens`（缺失时回退 tokenDetails）。
+pub fn scan_copilot_usage(home: &Path) -> (Vec<ModelStats>, Vec<RequestDetail>, Vec<DailyCount>) {
+    let root = home.join(".copilot").join("session-state");
+    let mut files = Vec::new();
+    collect_jsonl_files(&root, &mut files);
+    let mut stats: BTreeMap<String, ModelStats> = BTreeMap::new();
+    let mut details = Vec::new();
+    let mut daily: BTreeMap<String, DailyCount> = BTreeMap::new();
+    for f in files {
+        let Ok(text) = std::fs::read_to_string(&f) else {
+            continue;
+        };
+        let mut selected_model: Option<String> = None;
+        for line in text.lines() {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
+                continue;
+            };
+            let etype = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
+            let data = v.get("data");
+            match etype {
+                "session.start" | "session.resume" => {
+                    if let Some(m) = data
+                        .and_then(|d| d.get("selectedModel"))
+                        .and_then(|m| m.as_str())
+                    {
+                        selected_model = Some(m.to_string());
+                    }
+                }
+                "session.model_change" => {
+                    if let Some(m) = data
+                        .and_then(|d| d.get("newModel"))
+                        .and_then(|m| m.as_str())
+                    {
+                        selected_model = Some(m.to_string());
+                    }
+                }
+                "session.usage_record" => {
+                    let Some(usage) = data.and_then(|d| d.get("usage")) else {
+                        continue;
+                    };
+                    let model = usage
+                        .get("model")
+                        .and_then(|m| m.as_str())
+                        .filter(|m| !m.is_empty())
+                        .map(|m| m.to_string())
+                        .or_else(|| selected_model.clone())
+                        .unwrap_or_else(|| "unknown".to_string());
+                    let num = |k: &str| usage.get(k).and_then(|x| x.as_u64()).unwrap_or(0);
+                    let input_total = num("inputTokens");
+                    let output = num("outputTokens");
+                    let cache_read = num("cacheReadTokens");
+                    let cache_write = num("cacheWriteTokens");
+                    let details_obj = usage.pointer("/copilotUsage/tokenDetails");
+                    let fresh_input = details_obj
+                        .and_then(|d| d.get("input"))
+                        .and_then(|x| x.as_u64())
+                        .unwrap_or_else(|| {
+                            input_total.saturating_sub(cache_read).saturating_sub(cache_write)
+                        });
+                    let output = if output > 0 {
+                        output
+                    } else {
+                        details_obj
+                            .and_then(|d| d.get("output"))
+                            .and_then(|x| x.as_u64())
+                            .unwrap_or(0)
+                    };
+                    if fresh_input == 0 && output == 0 && cache_read == 0 {
+                        continue;
+                    }
+                    let ts_ms = v
+                        .get("timestamp")
+                        .and_then(|t| t.as_str())
+                        .and_then(rfc3339_to_ms)
+                        .unwrap_or(0);
+                    let e = stats.entry(model.clone()).or_insert_with(|| ModelStats {
+                        model: model.clone(),
+                        ..Default::default()
+                    });
+                    e.requests += 1;
+                    e.input_tokens += fresh_input;
+                    e.output_tokens += output;
+                    e.cache_read_tokens += cache_read;
+                    e.cost_usd = crate::pricing::cost(
+                        &e.model,
+                        e.input_tokens,
+                        e.output_tokens,
+                        e.cache_read_tokens,
+                    );
+                    details.push(RequestDetail {
+                        ts_ms,
+                        tool: "copilot".to_string(),
+                        model: model.clone(),
+                        input_tokens: fresh_input,
+                        output_tokens: output,
+                    });
+                    if ts_ms > 0 {
+                        let date = date_str(ts_ms);
+                        let d = daily.entry(date.clone()).or_insert_with(|| DailyCount {
+                            date,
+                            ..Default::default()
+                        });
+                        d.requests += 1;
+                        d.input_tokens += fresh_input;
+                        d.output_tokens += output;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    (stats.into_values().collect(), details, daily.into_values().collect())
+}
+
 #[cfg(test)]
 mod csv_tests {
     use super::*;
@@ -2134,4 +2255,35 @@ mod csv_tests {
         assert!(lines[2].contains("\"gpt-5,mini\""));
         assert!(csv.ends_with('\n'));
     }
+    #[test]
+    fn scan_copilot_usage_counts_token_details_and_model_switch() {
+        let dir = std::env::temp_dir().join(format!("ns-copilot-usage-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ss = dir.join(".copilot").join("session-state").join("s1");
+        std::fs::create_dir_all(&ss).unwrap();
+        let lines = [
+            serde_json::json!({"type":"session.start","data":{"selectedModel":"gpt-5"}}),
+            serde_json::json!({"type":"session.usage_record","timestamp":"2026-10-10T09:08:03Z",
+                "data":{"usage":{"model":"gpt-5","inputTokens":120,"outputTokens":30,"cacheReadTokens":20,"cacheWriteTokens":0}}}),
+            serde_json::json!({"type":"session.model_change","data":{"newModel":"claude-sonnet"}}),
+            serde_json::json!({"type":"session.usage_record","timestamp":"2026-10-11T09:08:03Z",
+                "data":{"usage":{"model":"","inputTokens":50,"outputTokens":10,"cacheReadTokens":0,"cacheWriteTokens":0}}}),
+        ];
+        let text: String = lines.iter().map(|v| v.to_string()).collect::<Vec<_>>().join("\n");
+        std::fs::write(ss.join("events.jsonl"), text).unwrap();
+        let (stats, details, daily) = scan_copilot_usage(&dir);
+        assert_eq!(details.len(), 2);
+        let gpt = stats.iter().find(|s| s.model == "gpt-5").unwrap();
+        assert_eq!(gpt.requests, 1);
+        assert_eq!(gpt.input_tokens, 100, "inputTokens 应减去缓存读");
+        assert_eq!(gpt.output_tokens, 30);
+        assert_eq!(gpt.cache_read_tokens, 20);
+        let second = stats.iter().find(|s| s.model == "claude-sonnet").unwrap();
+        assert_eq!(second.requests, 1);
+        assert_eq!(second.input_tokens, 50);
+        assert_eq!(daily.len(), 2);
+        assert!(details.iter().all(|d| d.tool == "copilot"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }
