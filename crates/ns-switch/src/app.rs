@@ -792,6 +792,10 @@ pub struct SwitchApp {
     pub(crate) plugin_query: gpui::Entity<crate::text_field::TextField>,
     /// 插件页：安装/添加市场来源输入。
     pub(crate) plugin_source: gpui::Entity<crate::text_field::TextField>,
+    /// 全局页「?」帮助浮层：(key, 标题, 说明)。
+    pub(crate) help_tip: Option<(&'static str, &'static str, &'static str)>,
+    /// 会话页分组：false 按项目 / true 按时间。
+    pub(crate) session_group_time: bool,
     /// 插件页视图：0 已安装 / 1 发现 / 2 市场。
     pub(crate) plugin_view: usize,
     /// 全局代理操作状态（保存/测试/扫描反馈）。
@@ -1102,6 +1106,8 @@ impl SwitchApp {
             plugin_query: cx.new(|cx| crate::text_field::TextField::new("搜索插件…", cx)),
             plugin_source: cx.new(|cx| crate::text_field::TextField::new("插件 id 或市场来源（URL/路径）", cx)),
             plugin_view: 0,
+            session_group_time: false,
+            help_tip: None,
             proxy_status: String::new(),
             proxy_test: None,
             ip_diag_use_custom: false,
@@ -5317,11 +5323,8 @@ impl SwitchApp {
                                             .text_size(px(18.))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(theme::text())
-                                            .child("用量统计"),)
-                            .child(div()
-                                            .text_size(px(13.))
-                                            .text_color(theme::text_faint())
-                                            .child("配额 / 余额 / 重置倒计时"),)
+                                            .child("用量统计"),).child(self.help_button("help-usage", "用量统计", "会话日志统计（token / 花费 / 缓存命中）、趋势与热力图、请求明细，以及各供应商的套餐额度与余额查询。", cx))
+
                     )
                     .child(
                         widgets::ghost_button(
@@ -7299,6 +7302,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             }
             self.add_open = false;
             self.edit_id = None;
+        } else if self.help_tip.is_some() {
+            self.help_tip = None;
         } else if self.open_menu.is_some() {
             self.open_menu = None;
         } else if self.mcp.sync_targets_open.is_some() {
@@ -8751,6 +8756,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             .text_color(theme::text())
                             .child(crate::i18n::t(lang, "auth.title")),
                     )
+                    .child(self.help_button("help-accounts", "授权中心", "托管账号与本地凭据状态：OAuth 设备码登录、Claude 多账号切换、CodeBuddy / WorkBuddy 额度查询。", cx))
                     .child(
                         div()
                             .text_size(px(13.))
@@ -15226,6 +15232,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .text_color(theme::text())
                                     .child("插件"),
                             )
+                            .child(self.help_button("help-plugins", "插件", "按工具管理插件与插件市场；安装/卸载/启停走各工具 CLI，右上「应用」下拉切换工具。", cx))
                     )
                     .child(
                         div()
@@ -15956,7 +15963,33 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             }
             filtered.sort_by(|a, b| b.mtime.cmp(&a.mtime));
         }
-        let grouped = ns_sessions::group_by_project(&filtered);
+        // 按时间分组（对齐 cc-switch「按时间 / 按项目」分段）。
+        let grouped = if self.session_group_time {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            let mut m: std::collections::BTreeMap<String, Vec<ns_sessions::SessionMeta>> =
+                std::collections::BTreeMap::new();
+            for s in &filtered {
+                let age = now.saturating_sub(s.mtime);
+                let key = if age < 86_400 {
+                    "1 · 今天"
+                } else if age < 172_800 {
+                    "2 · 昨天"
+                } else if age < 7 * 86_400 {
+                    "3 · 近 7 天"
+                } else if age < 30 * 86_400 {
+                    "4 · 近 30 天"
+                } else {
+                    "5 · 更早"
+                };
+                m.entry(key.to_string()).or_default().push(s.clone());
+            }
+            m
+        } else {
+            ns_sessions::group_by_project(&filtered)
+        };
         let total = filtered.len();
         let delete_confirm = self.session_delete.clone();
         div()
@@ -15984,7 +16017,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .text_size(px(18.))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(theme::text())
-                                            .child("会话"),)
+                                            .child("会话"),).child(self.help_button("help-sessions", "会话", "扫描各工具的本地会话日志，可搜索标题/项目/正文；支持按时间或按项目分组、阅读视图、复制轮次与终端恢复。", cx))
 
                     )
                     .child(
@@ -16098,6 +16131,49 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .w(px(280.))
                             .child(self.session_search.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(2.))
+                            .rounded(px(8.))
+                            .bg(theme::surface_a(0.5))
+                            .p(px(2.))
+                            .children(
+                                [("按时间", true), ("按项目", false)]
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(i, (label, time_mode))| {
+                                        let selected = self.session_group_time == time_mode;
+                                        div()
+                                            .id(("sessions-group", i))
+                                            .h(px(26.))
+                                            .px(px(12.))
+                                            .rounded(px(6.))
+                                            .flex()
+                                            .items_center()
+                                            .cursor_pointer()
+                                            .text_size(px(12.))
+                                            .font_weight(if selected {
+                                                gpui::FontWeight::SEMIBOLD
+                                            } else {
+                                                gpui::FontWeight::MEDIUM
+                                            })
+                                            .text_color(if selected {
+                                                theme::text()
+                                            } else {
+                                                theme::text_dim()
+                                            })
+                                            .when(selected, |el| el.bg(theme::surface()))
+                                            .hover(|s| s.text_color(theme::text()))
+                                            .child(label)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.session_group_time = time_mode;
+                                                cx.notify();
+                                            }))
+                                    }),
+                            ),
                     )
                     .when(!self.session_content_msg.is_empty(), |el| {
                         el.child(
@@ -17345,7 +17421,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .text_size(px(18.))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(theme::text())
-                                            .child("MCP"),)
+                                            .child("MCP"),).child(self.help_button("help-mcp", "MCP 服务器", "统一管理各 CLI 工具的 MCP 服务器；左上「当前应用」决定读写哪个工具的配置，⋯ 菜单里有项目作用域、连通性测试与批量启停。", cx))
 
                     )
                     .child(
@@ -18366,7 +18442,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .text_size(px(18.))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(theme::text())
-                                            .child("Skills"),)
+                                            .child("Skills"),).child(self.help_button("help-skills", "Skills 技能库", "按工具管理 SKILL.md 技能；「发现」可搜索 GitHub 仓库安装，「⋯」里有检查更新、备份恢复、仓库令牌与存储同步。", cx))
 
                     )
                     .child(
@@ -19914,7 +19990,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .text_size(px(18.))
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(theme::text())
-                                            .child("提示词"),)
+                                            .child("提示词"),).child(self.help_button("help-prompts", "提示词", "按工具维护提示词条目；写回时合并到 CLAUDE.md / AGENTS.md / GEMINI.md 等提示文件，并在写回前把文件里的手改内容回存到库。", cx))
 
                     )
                     .child(
@@ -22238,6 +22314,96 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
 
     /// 顶部项目切换菜单（B10：默认隐藏，设置开启后显示）。
     /// 供应商页「⋯」菜单（对齐 cc-switch appMenu：min-w 180、圆角 10、面板底、条目 30 高 13px）。
+    /// 全局页标题旁的「?」帮助按钮（对齐 cc-switch HelpTip）。
+    fn help_button(
+        &self,
+        key: &'static str,
+        title: &'static str,
+        body: &'static str,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<Div> {
+        let active = self.help_tip.map(|(k, _, _)| k) == Some(key);
+        div()
+            .id(key)
+            .size(px(20.))
+            .rounded_full()
+            .border_1()
+            .border_color(if active {
+                theme::accent_a(0.5)
+            } else {
+                theme::stroke_a(0.24)
+            })
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .text_size(px(11.))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(if active {
+                theme::accent()
+            } else {
+                theme::text_faint()
+            })
+            .hover(|s| s.border_color(theme::accent_a(0.5)).text_color(theme::accent()))
+            .child("?")
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.help_tip = if this.help_tip.map(|(k, _, _)| k) == Some(key) {
+                    None
+                } else {
+                    Some((key, title, body))
+                };
+                cx.notify();
+            }))
+    }
+
+    /// 「?」帮助浮层。
+    fn render_help_tip(&self, cx: &mut Context<Self>) -> Div {
+        let Some((_, title, body)) = self.help_tip else {
+            return div();
+        };
+        div()
+            .absolute()
+            .top(px(56.))
+            .left(px(248.))
+            .w(px(380.))
+            .rounded(px(12.))
+            .p(px(14.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .text_size(px(14.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme::text())
+                    .child(title),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme::text_dim())
+                    .child(body),
+            )
+            .child(
+                div()
+                    .id("help-tip-close")
+                    .mt(px(4.))
+                    .cursor_pointer()
+                    .text_size(px(11.))
+                    .text_color(theme::text_faint())
+                    .hover(|s| s.text_color(theme::text()))
+                    .child("点击关闭")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.help_tip = None;
+                        cx.notify();
+                    })),
+            )
+    }
+
     /// 会话页「⋯」溢出菜单：正文搜索 / 清空选择 / 删除选中。
     fn render_sessions_more_menu(&self, cx: &mut Context<Self>) -> Div {
         let item = |id: &'static str,
@@ -24410,6 +24576,7 @@ impl Render for SwitchApp {
             } else {
                 div().into_any_element()
             })
+            .child(self.render_help_tip(cx))
             .child(if self.open_menu.as_deref() == Some("sessions-more") && self.page == Page::Sessions {
                 self.render_sessions_more_menu(cx).into_any_element()
             } else {
