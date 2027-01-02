@@ -278,6 +278,19 @@ fn sidebar_nav_row(
     active: bool,
     compact: bool,
 ) -> gpui::Stateful<gpui::Div> {
+    sidebar_nav_row_trailing(collapsed, id, glyph, label, active, compact, None)
+}
+
+/// 侧栏导航行（带右侧尾注：如用量页的「今日」摘要）。
+fn sidebar_nav_row_trailing(
+    collapsed: bool,
+    id: (&'static str, usize),
+    glyph: &str,
+    label: &str,
+    active: bool,
+    compact: bool,
+    trailing: Option<Vec<String>>,
+) -> gpui::Stateful<gpui::Div> {
     use gpui::prelude::*;
     let mut row = gpui::div()
         .id(id)
@@ -327,6 +340,31 @@ fn sidebar_nav_row(
                 .text_color(theme::text())
                 .child(label.to_string()),
         );
+    if let Some(items) = trailing {
+        if !items.is_empty() {
+            row = row.child(if items.len() == 1 {
+                gpui::div()
+                    .flex_shrink_0()
+                    .text_size(gpui::px(10.5))
+                    .text_color(theme::text_faint())
+                    .child(format!("今日 {}", items[0]))
+                    .into_any_element()
+            } else {
+                gpui::div()
+                    .flex_shrink_0()
+                    .flex_col()
+                    .items_end()
+                    .children(items.into_iter().map(|t| {
+                        gpui::div()
+                            .text_size(gpui::px(10.))
+                            .text_color(theme::text_faint())
+                            .child(t)
+                            .into_any_element()
+                    }))
+                    .into_any_element()
+            });
+        }
+    }
     if compact {
         row.flex_grow().flex_shrink().min_w_0().h(gpui::px(28.))
     } else {
@@ -501,6 +539,16 @@ pub struct SwitchApp {
     pub(crate) usage_export_open: bool,
     pub(crate) usage_export_format: String,
     pub(crate) usage_export_scope: String,
+    /// 用量「显示设置」对话框（对齐 cc-switch UsageDisplaySection）。
+    pub(crate) usage_display_open: bool,
+    pub(crate) usage_display_currency: String,
+    pub(crate) usage_display_rate_source: String,
+    pub(crate) usage_display_rate_input: gpui::Entity<crate::text_field::TextField>,
+    pub(crate) usage_display_sidebar_today: Vec<String>,
+    pub(crate) usage_display_trend: String,
+    pub(crate) usage_display_columns: std::collections::BTreeMap<String, bool>,
+    pub(crate) usage_display_status: String,
+    pub(crate) usage_auto_fetching: bool,
     /// M10 会话列表。
     pub(crate) sessions: Vec<ns_sessions::SessionMeta>,
     /// 会话页搜索输入。
@@ -813,6 +861,15 @@ impl SwitchApp {
             usage_export_open: false,
             usage_export_format: "xlsx".into(),
             usage_export_scope: "range".into(),
+            usage_display_open: false,
+            usage_display_currency: "USD".into(),
+            usage_display_rate_source: "manual".into(),
+            usage_display_rate_input: cx.new(|cx| crate::text_field::TextField::new("汇率（1 USD 折多少）", cx)),
+            usage_display_sidebar_today: Vec::new(),
+            usage_display_trend: "bar".into(),
+            usage_display_columns: std::collections::BTreeMap::new(),
+            usage_display_status: String::new(),
+            usage_auto_fetching: false,
             sessions: Vec::new(),
             session_search: cx.new(|cx| crate::text_field::TextField::new("搜索会话…", cx)),
             session_delete: None,
@@ -1690,6 +1747,15 @@ impl SwitchApp {
             Page::Universal,
             Page::ToolConfig,
         ];
+        // 侧栏「今日」摘要（用量页导航行尾注；对齐 cc-switch Sidebar today）。
+        let sidebar_today_items: Vec<String> = {
+            let store = self.store.read().expect("store lock");
+            ns_usage::resolve_sidebar_today(
+                store.config().settings.usage_sidebar_today.as_deref(),
+            )
+        };
+        let today_stats = self.today_stats();
+        let today_money = self.money_display();
         // 当前生效模式缓存（每工具：路由/聚合/直连）。
         let store = self.store.read().expect("store lock");
         // 关闭的功能不出现在侧栏（cc-switch `isViewListed`）。
@@ -1858,13 +1924,37 @@ impl SwitchApp {
                     .children(GLOBAL_PAGES.into_iter().enumerate().filter(|(_, page)| {
                         page_feature(*page).map(|k| feature_enabled.get(k).copied().unwrap_or(true)).unwrap_or(true)
                     }).map(|(i, page)| {
-                        sidebar_nav_row(
+                        let trailing: Option<Vec<String>> = if page == Page::Usage && !collapsed {
+                            let values: Vec<String> = sidebar_today_items
+                                .iter()
+                                .filter_map(|k| match k.as_str() {
+                                    "cost" if today_stats.cost_usd > 0.0 => {
+                                        Some(today_money.short(today_stats.cost_usd))
+                                    }
+                                    "tokens" if today_stats.tokens > 0 => {
+                                        Some(ns_usage::format_tokens_compact(today_stats.tokens))
+                                    }
+                                    "requests" if today_stats.requests > 0 => {
+                                        Some(format!("{} 请求", today_stats.requests))
+                                    }
+                                    "hitRate" if today_stats.requests > 0 => today_stats
+                                        .hit_rate
+                                        .map(|h| format!("命中 {:.0}%", h * 100.0)),
+                                    _ => None,
+                                })
+                                .collect();
+                            if values.is_empty() { None } else { Some(values) }
+                        } else {
+                            None
+                        };
+                        sidebar_nav_row_trailing(
                             collapsed,
                             ("page-item", i),
                             page_glyph(page),
                             crate::i18n::t(lang, page_i18n_key(page)),
                             page == self.page,
                             false,
+                            trailing,
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.select_page(page, cx);
@@ -3174,6 +3264,198 @@ impl SwitchApp {
     }
 
     /// 「导出数据」对话框：按所选格式与范围导出（范围 = 当前日期范围 / 全部）。
+    /// 当前金额显示配置（币种 + 汇率；对齐 cc-switch `resolveMoneyDisplay`）。
+    fn money_display(&self) -> ns_usage::MoneyDisplay {
+        let store = self.store.read().expect("store lock");
+        let st = &store.config().settings;
+        ns_usage::MoneyDisplay::resolve(
+            &st.usage_currency,
+            &st.usage_exchange_rates,
+            &st.usage_auto_rates,
+            &st.usage_rate_source,
+        )
+    }
+
+    /// 今日用量汇总（侧栏「今日」显示用）。
+    fn today_stats(&self) -> ns_usage::TodayStats {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let today = ns_usage::date_str(now_ms);
+        let custom: std::collections::BTreeMap<String, ns_usage::CustomPrice> = self
+            .store
+            .read()
+            .map(|s| {
+                s.config()
+                    .settings
+                    .custom_pricing
+                    .iter()
+                    .filter_map(|(k, v)| {
+                        let input = v.get("input_per_mtok").and_then(|x| x.as_f64())?;
+                        let output = v.get("output_per_mtok").and_then(|x| x.as_f64())?;
+                        let cache = v.get("cache_read_per_mtok").and_then(|x| x.as_f64());
+                        Some((k.clone(), ns_usage::CustomPrice::new(input, output, cache)))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut out = ns_usage::TodayStats::default();
+        for d in &self.usage_details {
+            if ns_usage::date_str(d.ts_ms) != today {
+                continue;
+            }
+            out.requests += 1;
+            out.tokens += d.input_tokens + d.output_tokens;
+            out.cost_usd += ns_usage::cost_with_custom(
+                &d.model,
+                d.input_tokens,
+                d.output_tokens,
+                0,
+                &custom,
+            )
+            .unwrap_or(0.0);
+        }
+        out.hit_rate = None;
+        out
+    }
+
+    /// 打开用量「显示设置」对话框（从 store 回填当前值）。
+    fn open_usage_display_dialog(&mut self, cx: &mut Context<Self>) {
+        let (currency, source, sidebar, trend, cols, rates) = {
+            let store = self.store.read().expect("store lock");
+            let st = &store.config().settings;
+            (
+                st.usage_currency.clone(),
+                st.usage_rate_source.clone(),
+                ns_usage::resolve_sidebar_today(st.usage_sidebar_today.as_deref()),
+                st.usage_trend_chart.clone(),
+                st.usage_request_columns.clone(),
+                st.usage_exchange_rates.clone(),
+            )
+        };
+        self.usage_display_currency = ns_usage::resolve_currency(&currency).to_string();
+        self.usage_display_rate_source = ns_usage::resolve_rate_source(&source).to_string();
+        self.usage_display_sidebar_today = sidebar;
+        self.usage_display_trend = ns_usage::resolve_trend_chart_type(&trend).to_string();
+        self.usage_display_columns = cols;
+        let rate = rates
+            .get(&self.usage_display_currency)
+            .copied()
+            .unwrap_or_else(|| ns_usage::default_exchange_rate(&self.usage_display_currency));
+        let rate_text = if self.usage_display_currency == "USD" {
+            String::new()
+        } else {
+            format!("{rate}")
+        };
+        self.usage_display_rate_input
+            .update(cx, |f, _| f.set_text(&rate_text));
+        self.usage_display_status.clear();
+        self.usage_display_open = true;
+        cx.notify();
+    }
+
+    /// 保存用量「显示设置」并写回 store。
+    fn save_usage_display_dialog(&mut self, cx: &mut Context<Self>) {
+        let currency = self.usage_display_currency.clone();
+        let source = self.usage_display_rate_source.clone();
+        let sidebar = Some(self.usage_display_sidebar_today.clone());
+        let trend = self.usage_display_trend.clone();
+        let cols = self.usage_display_columns.clone();
+        let mut manual = {
+            let store = self.store.read().expect("store lock");
+            store.config().settings.usage_exchange_rates.clone()
+        };
+        if currency != "USD" {
+            let text = self.usage_display_rate_input.read(cx).text().trim().to_string();
+            if !text.is_empty() {
+                match text.parse::<f64>() {
+                    Ok(v) if ns_usage::is_valid_rate(v) => {
+                        manual.insert(currency.clone(), v);
+                    }
+                    _ => {
+                        self.usage_display_status = "汇率无效（需为大于 0 的数字）".into();
+                        cx.notify();
+                        return;
+                    }
+                }
+            }
+        }
+        let res = self
+            .store
+            .write()
+            .expect("store lock")
+            .set_usage_display(&currency, &source, manual, sidebar, &trend, cols);
+        match res {
+            Ok(()) => {
+                self.usage_display_status = "已保存".into();
+                self.usage_display_open = false;
+                self.status = "用量显示设置已保存".into();
+                self.status_tone = StatusTone::Success;
+            }
+            Err(e) => {
+                self.usage_display_status = format!("保存失败: {e}");
+                self.status_tone = StatusTone::Error;
+            }
+        }
+        cx.notify();
+    }
+
+    /// 后台获取自动汇率并保存（open.er-api.com → floatrates.com）。
+    fn fetch_auto_rates_now(&mut self, cx: &mut Context<Self>) {
+        if self.usage_auto_fetching {
+            return;
+        }
+        self.usage_auto_fetching = true;
+        self.usage_display_status = "正在获取汇率…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async { ns_usage::fetch_auto_rates() })
+                .await;
+            this.update(cx, |this, cx| {
+                this.usage_auto_fetching = false;
+                match result {
+                    Some((rates, provider)) => {
+                        let now_ms = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as i64)
+                            .unwrap_or(0);
+                        let res = this
+                            .store
+                            .write()
+                            .expect("store lock")
+                            .set_usage_auto_rates(rates.clone(), now_ms);
+                        match res {
+                            Ok(()) => {
+                                this.usage_display_rate_source = "auto".into();
+                                if let Some(r) = rates.get(&this.usage_display_currency) {
+                                    this.usage_display_rate_input
+                                        .update(cx, |f, _| f.set_text(&format!("{r}")));
+                                }
+                                this.usage_display_status =
+                                    format!("已更新 {} 个币种汇率（来源 {}）", rates.len(), provider);
+                                this.status_tone = StatusTone::Success;
+                            }
+                            Err(e) => {
+                                this.usage_display_status = format!("保存汇率失败: {e}");
+                                this.status_tone = StatusTone::Error;
+                            }
+                        }
+                    }
+                    None => {
+                        this.usage_display_status = "获取汇率失败（网络不可用或超时）".into();
+                        this.status_tone = StatusTone::Error;
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn export_usage_from_dialog(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
         let format = self.usage_export_format.clone();
         let details = if self.usage_export_scope == "all" {
@@ -4296,6 +4578,13 @@ impl SwitchApp {
                         ),
                     )
                     .child(
+                        widgets::ghost_button(("usage-display-open", 0usize), "显示设置").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.open_usage_display_dialog(cx);
+                            }),
+                        ),
+                    )
+                    .child(
                         widgets::ghost_button(("usage-refresh-all", 0usize), "全部刷新").on_click(
                             cx.listener(move |this, _, _, cx| {
                                 for t in [Tool::Claude, Tool::Codex, Tool::Gemini, Tool::GrokBuild] {
@@ -4597,7 +4886,7 @@ impl SwitchApp {
                                             .w(px(72.))
                                             .child(
                                                 s.cost_usd
-                                                    .map(|c| format!("${:.4}", c))
+                                                    .map(|c| self.money_display().format(c, 4))
                                                     .unwrap_or_else(|| "—".into()),
                                             ),
                                     )
@@ -4643,7 +4932,7 @@ impl SwitchApp {
                                     )))
                                     .child(
                                         div().w(px(72.)).child(if any_cost {
-                                            format!("${total_cost:.4}")
+                                            self.money_display().format(total_cost, 4)
                                         } else {
                                             "—".to_string()
                                         }),
@@ -4791,6 +5080,328 @@ impl SwitchApp {
             })
     }
 
+    /// 用量「显示设置」对话框（对齐 cc-switch `UsageDisplaySection`）。
+    fn render_usage_display_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let currency = self.usage_display_currency.clone();
+        let source = self.usage_display_rate_source.clone();
+        let trend = self.usage_display_trend.clone();
+        let today_items = self.usage_display_sidebar_today.clone();
+        let cols = self.usage_display_columns.clone();
+        div()
+            .id("usage-display-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(620.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(24.))
+                    .flex_col()
+                    .gap(px(14.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child("用量显示设置"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(theme::text_faint())
+                            .child("只改显示，库里的花费照旧按美元存；币种换算只影响界面展示。"),
+                    )
+                    // 币种
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(widgets::section_label("显示币种"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(6.))
+                                    .children(
+                                        ns_usage::DISPLAY_CURRENCIES.iter().enumerate().map(
+                                            |(i, code)| {
+                                                let selected = currency == *code;
+                                                let code_s = code.to_string();
+                                                widgets::ghost_button(
+                                                    gpui::ElementId::from(("usage-currency", i)),
+                                                    *code,
+                                                )
+                                                .when(selected, |b| {
+                                                    b.bg(theme::accent_a(0.18))
+                                                        .border_1()
+                                                        .border_color(theme::accent_a(0.5))
+                                                })
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.usage_display_currency = code_s.clone();
+                                                    if code_s == "USD" {
+                                                        this.usage_display_rate_input
+                                                            .update(cx, |f, _| f.set_text(""));
+                                                    } else {
+                                                        let store = this
+                                                            .store
+                                                            .read()
+                                                            .expect("store lock");
+                                                        let st = &store.config().settings;
+                                                        let m = ns_usage::MoneyDisplay::resolve(
+                                                            &code_s,
+                                                            &st.usage_exchange_rates,
+                                                            &st.usage_auto_rates,
+                                                            &st.usage_rate_source,
+                                                        );
+                                                        this.usage_display_rate_input.update(
+                                                            cx,
+                                                            |f, _| f.set_text(&format!("{}", m.rate)),
+                                                        );
+                                                    }
+                                                    cx.notify();
+                                                }))
+                                            },
+                                        ),
+                                    ),
+                            ),
+                    )
+                    // 汇率来源与手填
+                    .when(currency != "USD", |el| {
+                        el.child(
+                            div()
+                                .flex_col()
+                                .gap(px(6.))
+                                .child(widgets::section_label("汇率来源"))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(
+                                            widgets::ghost_button(("usage-rate-manual", 0usize), "手动填写")
+                                                .when(source == "manual", |b| {
+                                                    b.bg(theme::accent_a(0.18))
+                                                        .border_1()
+                                                        .border_color(theme::accent_a(0.5))
+                                                })
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.usage_display_rate_source = "manual".into();
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .child(
+                                            widgets::ghost_button(("usage-rate-auto", 0usize), "自动获取（每日）")
+                                                .when(source == "auto", |b| {
+                                                    b.bg(theme::accent_a(0.18))
+                                                        .border_1()
+                                                        .border_color(theme::accent_a(0.5))
+                                                })
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.usage_display_rate_source = "auto".into();
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .child(
+                                            widgets::ghost_button(
+                                                ("usage-rate-fetch", 0usize),
+                                                if self.usage_auto_fetching { "获取中…" } else { "立即获取汇率" },
+                                            )
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.fetch_auto_rates_now(cx);
+                                            })),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(
+                                            div()
+                                                .w(px(180.))
+                                                .child(self.usage_display_rate_input.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(11.))
+                                                .text_color(theme::text_faint())
+                                                .child(format!(
+                                                    "1 USD 折多少 {}（留空用内置默认 {}）",
+                                                    currency,
+                                                    ns_usage::default_exchange_rate(&currency)
+                                                )),
+                                        ),
+                                ),
+                        )
+                    })
+                    // 侧栏今日
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(widgets::section_label("侧栏「今日」显示（最多 2 项，不选 = 不显示）"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(6.))
+                                    .children(
+                                        [
+                                            ("cost", "金额"),
+                                            ("tokens", "Token"),
+                                            ("requests", "请求数"),
+                                            ("hitRate", "缓存命中率"),
+                                        ]
+                                        .into_iter()
+                                        .enumerate()
+                                        .map(|(i, (key, label))| {
+                                            let on = today_items.iter().any(|k| k == key);
+                                            widgets::ghost_button(
+                                                gpui::ElementId::from(("usage-today-item", i)),
+                                                format!("{} {}", if on { "☑" } else { "☐" }, label),
+                                            )
+                                            .when(on, |b| {
+                                                b.bg(theme::accent_a(0.18))
+                                                    .border_1()
+                                                    .border_color(theme::accent_a(0.5))
+                                            })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let key_s = key.to_string();
+                                                if let Some(pos) = this
+                                                    .usage_display_sidebar_today
+                                                    .iter()
+                                                    .position(|k| k == &key_s)
+                                                {
+                                                    this.usage_display_sidebar_today.remove(pos);
+                                                } else if this.usage_display_sidebar_today.len()
+                                                    < ns_usage::SIDEBAR_TODAY_MAX_ITEMS
+                                                {
+                                                    this.usage_display_sidebar_today.push(key_s);
+                                                }
+                                                cx.notify();
+                                            }))
+                                        }),
+                                    ),
+                            ),
+                    )
+                    // 趋势图样式
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(widgets::section_label("趋势图样式"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(6.))
+                                    .child(
+                                        widgets::ghost_button(("usage-trend-bar", 0usize), "柱形图")
+                                            .when(trend == "bar", |b| {
+                                                b.bg(theme::accent_a(0.18))
+                                                    .border_1()
+                                                    .border_color(theme::accent_a(0.5))
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.usage_display_trend = "bar".into();
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        widgets::ghost_button(("usage-trend-area", 0usize), "曲线面积图")
+                                            .when(trend == "area", |b| {
+                                                b.bg(theme::accent_a(0.18))
+                                                    .border_1()
+                                                    .border_color(theme::accent_a(0.5))
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.usage_display_trend = "area".into();
+                                                cx.notify();
+                                            })),
+                                    ),
+                            ),
+                    )
+                    // 请求日志列
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(widgets::section_label("请求日志显示列"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(6.))
+                                    .children(
+                                        [
+                                            ("tool", "工具"),
+                                            ("model", "模型"),
+                                            ("input", "输入"),
+                                            ("output", "输出"),
+                                        ]
+                                        .into_iter()
+                                        .enumerate()
+                                        .map(|(i, (key, label))| {
+                                            let on = ns_usage::column_visible(&cols, key);
+                                            widgets::ghost_button(
+                                                gpui::ElementId::from(("usage-col", i)),
+                                                format!("{} {}", if on { "☑" } else { "☐" }, label),
+                                            )
+                                            .when(on, |b| {
+                                                b.bg(theme::accent_a(0.18))
+                                                    .border_1()
+                                                    .border_color(theme::accent_a(0.5))
+                                            })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                let cur = ns_usage::column_visible(
+                                                    &this.usage_display_columns,
+                                                    key,
+                                                );
+                                                this.usage_display_columns
+                                                    .insert(key.to_string(), !cur);
+                                                cx.notify();
+                                            }))
+                                        }),
+                                    ),
+                            ),
+                    )
+                    .when(!self.usage_display_status.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(theme::text_dim())
+                                .child(self.usage_display_status.clone()),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(widgets::ghost_button("usage-display-cancel", "取消").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.usage_display_open = false;
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(
+                                widgets::primary_button("usage-display-save", "保存").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.save_usage_display_dialog(cx);
+                                    }),
+                                ),
+                            ),
+                    ),
+            )
+    }
+
     fn render_usage_charts(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let by_tool = self.usage_daily_by_tool.clone();
         let tools = self.usage_chart_tools.clone();
@@ -4926,27 +5537,55 @@ impl SwitchApp {
                             .text_color(theme::text_faint())
                             .child("扫描后显示趋势")
                     } else {
-                        div()
-                            .flex()
-                            .items_end()
-                            .gap(px(2.))
-                            .h(px(64.))
-                            .children(daily.iter().enumerate().map(|(i, d)| {
-                                let h =
-                                    ((d.requests as f64 / max_requests as f64) * 56.0).max(2.0) as f32;
-                                div()
-                                    .id(("usage-trend-bar", i))
-                                    .flex_1()
-                                    .h(px(h))
-                                    .rounded(px(2.))
-                                    .bg(theme::accent_a(0.55))
-                                    .child(
+                        {
+                            let area_mode = self
+                                .store
+                                .read()
+                                .map(|s| {
+                                    ns_usage::resolve_trend_chart_type(
+                                        &s.config().settings.usage_trend_chart,
+                                    ) == "area"
+                                })
+                                .unwrap_or(false);
+                            div()
+                                .flex()
+                                .items_end()
+                                .gap(px(if area_mode { 0. } else { 2. }))
+                                .h(px(64.))
+                                .children(daily.iter().enumerate().map(move |(i, d)| {
+                                    let h = ((d.requests as f64 / max_requests as f64) * 56.0)
+                                        .max(2.0) as f32;
+                                    if area_mode {
                                         div()
-                                            .text_size(px(9.))
-                                            .text_color(theme::text_faint())
-                                            .child(d.date.clone()),
-                                    )
-                            }))
+                                            .id(("usage-trend-bar", i))
+                                            .flex_1()
+                                            .h(px(64.))
+                                            .flex()
+                                            .items_end()
+                                            .child(
+                                                div()
+                                                    .w_full()
+                                                    .h(px(h))
+                                                    .bg(theme::accent_a(0.22))
+                                                    .border_t_2()
+                                                    .border_color(theme::accent()),
+                                            )
+                                    } else {
+                                        div()
+                                            .id(("usage-trend-bar", i))
+                                            .flex_1()
+                                            .h(px(h))
+                                            .rounded(px(2.))
+                                            .bg(theme::accent_a(0.55))
+                                            .child(
+                                                div()
+                                                    .text_size(px(9.))
+                                                    .text_color(theme::text_faint())
+                                                    .child(d.date.clone()),
+                                            )
+                                    }
+                                }))
+                        }
                     }),
             )
             .child(
@@ -5047,6 +5686,15 @@ impl SwitchApp {
                         let page_size = 20usize;
                         let pages = details.len().div_ceil(page_size).max(1);
                         let page = self.usage_detail_page.min(pages - 1);
+                        let saved_cols = self
+                            .store
+                            .read()
+                            .map(|s| s.config().settings.usage_request_columns.clone())
+                            .unwrap_or_default();
+                        let show_tool = ns_usage::column_visible(&saved_cols, "tool");
+                        let show_model = ns_usage::column_visible(&saved_cols, "model");
+                        let show_input = ns_usage::column_visible(&saved_cols, "input");
+                        let show_output = ns_usage::column_visible(&saved_cols, "output");
                         div()
                             .flex_col()
                             .children(
@@ -5055,7 +5703,7 @@ impl SwitchApp {
                                     .skip(page * page_size)
                                     .take(page_size)
                                     .enumerate()
-                                    .map(|(i, d)| {
+                                    .map(move |(i, d)| {
                                         div()
                                             .id(("usage-detail-row", page * page_size + i))
                                             .flex()
@@ -5063,36 +5711,42 @@ impl SwitchApp {
                                             .gap(px(10.))
                                             .text_size(px(12.))
                                             .text_color(theme::text_dim())
-                                            .child(
-                                                div()
-                                                    .w(px(56.))
-                                                    .text_color(theme::text_faint())
-                                                    .child(match d.tool.as_str() {
-                                                        "claude" => "Claude",
-                                                        "codex" => "Codex",
-                                                        "gemini" => "Gemini",
-                                                        "openclaw" => "OpenClaw",
-                                                        "pi" => "Pi",
-                                                        "omp" => "Omp",
-                                                        "opencode" => "OpenCode",
-                                                        "kimi" => "Kimi",
-                                                        "mcode" => "Mcode",
-                                                        "grokbuild" => "Grok",
-                                                        "hermes" => "Hermes",
-                                                        "agy" => "Agy",
-                                                        _ => "-",
-                                                    }),
-                                            )
-                                            .child(
-                                                div()
-                                                    .font_family(theme::MONO_FONT)
-                                                    .text_color(theme::accent())
-                                                    .child(d.model.clone()),
-                                            )
-                                            .child(format!(
-                                                "输入 {} · 输出 {}",
-                                                d.input_tokens, d.output_tokens
-                                            ))
+                                            .when(show_tool, |el| {
+                                                el.child(
+                                                    div()
+                                                        .w(px(56.))
+                                                        .text_color(theme::text_faint())
+                                                        .child(match d.tool.as_str() {
+                                                            "claude" => "Claude",
+                                                            "codex" => "Codex",
+                                                            "gemini" => "Gemini",
+                                                            "openclaw" => "OpenClaw",
+                                                            "pi" => "Pi",
+                                                            "omp" => "Omp",
+                                                            "opencode" => "OpenCode",
+                                                            "kimi" => "Kimi",
+                                                            "mcode" => "Mcode",
+                                                            "grokbuild" => "Grok",
+                                                            "hermes" => "Hermes",
+                                                            "agy" => "Agy",
+                                                            _ => "-",
+                                                        }),
+                                                )
+                                            })
+                                            .when(show_model, |el| {
+                                                el.child(
+                                                    div()
+                                                        .font_family(theme::MONO_FONT)
+                                                        .text_color(theme::accent())
+                                                        .child(d.model.clone()),
+                                                )
+                                            })
+                                            .when(show_input, |el| {
+                                                el.child(format!("输入 {}", d.input_tokens))
+                                            })
+                                            .when(show_output, |el| {
+                                                el.child(format!("输出 {}", d.output_tokens))
+                                            })
                                     }),
                             )
                     }),
@@ -5808,6 +6462,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.modelsdev_open = false;
         } else if self.usage_export_open {
             self.usage_export_open = false;
+        } else if self.usage_display_open {
+            self.usage_display_open = false;
         } else if self.skills.backup_open {
             self.skills.backup_open = false;
         } else if self.prompts.copy_open {
@@ -15851,6 +16507,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             })
             .child(if self.usage_export_open {
                 self.render_usage_export_dialog(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.usage_display_open {
+                self.render_usage_display_dialog(cx).into_any_element()
             } else {
                 div().into_any_element()
             })

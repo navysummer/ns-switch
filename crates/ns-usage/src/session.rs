@@ -227,7 +227,7 @@ pub fn details_to_csv(details: &[RequestDetail]) -> String {
     out
 }
 
-pub(crate) fn date_str(ts_ms: u64) -> String {
+pub fn date_str(ts_ms: u64) -> String {
     let secs = (ts_ms / 1000) as i64;
     let days = secs.div_euclid(86400);
     let (y, m, d) = civil_from_days(days);

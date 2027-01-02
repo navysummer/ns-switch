@@ -270,6 +270,41 @@ pub struct Settings {
     /// 额度显示口径（`left` = 剩余优先，`used` = 已用优先）。对齐 cc-switch `useQuotaDisplay`。
     #[serde(default)]
     pub quota_display: String,
+    /// 用量显示设置（对齐 cc-switch `UsageDisplaySettings`）。
+    /// 显示币种（USD/CNY/EUR/JPY/TWD/TRY/KRW/THB；缺省 USD）。
+    #[serde(default = "default_usage_currency")]
+    pub usage_currency: String,
+    /// 手动汇率（1 USD 折多少目标币种，按币种存）。
+    #[serde(default)]
+    pub usage_exchange_rates: BTreeMap<String, f64>,
+    /// 汇率来源（manual / auto）。
+    #[serde(default = "default_usage_rate_source")]
+    pub usage_rate_source: String,
+    /// 自动获取到的汇率（按币种存，与手填分开）。
+    #[serde(default)]
+    pub usage_auto_rates: BTreeMap<String, f64>,
+    /// 上次成功取到汇率的毫秒时间戳。
+    #[serde(default)]
+    pub usage_rate_fetched_at: i64,
+    /// 侧栏「今日」显示项（None = 未设置默认只显示金额；Some(空) = 不显示）。
+    #[serde(default)]
+    pub usage_sidebar_today: Option<Vec<String>>,
+    /// 请求日志列显隐（列 id → 是否显示；缺省全显示）。
+    #[serde(default)]
+    pub usage_request_columns: BTreeMap<String, bool>,
+    /// 用量趋势图样式（bar / area）。
+    #[serde(default = "default_usage_trend_chart")]
+    pub usage_trend_chart: String,
+}
+
+fn default_usage_currency() -> String {
+    "USD".into()
+}
+fn default_usage_rate_source() -> String {
+    "manual".into()
+}
+fn default_usage_trend_chart() -> String {
+    "bar".into()
 }
 
 impl Settings {
@@ -411,6 +446,14 @@ impl Default for Settings {
             skill_repos: Vec::new(),
             skill_repo_token: String::new(),
             quota_display: "left".into(),
+            usage_currency: default_usage_currency(),
+            usage_exchange_rates: BTreeMap::new(),
+            usage_rate_source: default_usage_rate_source(),
+            usage_auto_rates: BTreeMap::new(),
+            usage_rate_fetched_at: 0,
+            usage_sidebar_today: None,
+            usage_request_columns: BTreeMap::new(),
+            usage_trend_chart: default_usage_trend_chart(),
         }
     }
 }
@@ -1142,6 +1185,39 @@ impl Store {
     /// 设置额度显示口径（true = 已用优先，false = 剩余优先）。
     pub fn set_quota_display_used(&mut self, used: bool) -> Result<()> {
         self.config.settings.quota_display = if used { "used".into() } else { "left".into() };
+        self.save()
+    }
+
+    /// 保存用量显示设置（币种/汇率来源/手填汇率/侧栏今日/趋势图样式/请求日志列）。
+    pub fn set_usage_display(
+        &mut self,
+        currency: &str,
+        rate_source: &str,
+        manual_rates: BTreeMap<String, f64>,
+        sidebar_today: Option<Vec<String>>,
+        trend_chart: &str,
+        request_columns: BTreeMap<String, bool>,
+    ) -> Result<()> {
+        let s = &mut self.config.settings;
+        s.usage_currency = currency.to_string();
+        s.usage_rate_source = rate_source.to_string();
+        s.usage_exchange_rates = manual_rates;
+        s.usage_sidebar_today = sidebar_today;
+        s.usage_trend_chart = trend_chart.to_string();
+        s.usage_request_columns = request_columns;
+        self.save()
+    }
+
+    /// 保存自动获取到的汇率与时间戳（来源固定自动）。
+    pub fn set_usage_auto_rates(
+        &mut self,
+        rates: BTreeMap<String, f64>,
+        fetched_at_ms: i64,
+    ) -> Result<()> {
+        let s = &mut self.config.settings;
+        s.usage_auto_rates = rates;
+        s.usage_rate_fetched_at = fetched_at_ms;
+        s.usage_rate_source = "auto".into();
         self.save()
     }
 
@@ -2708,5 +2784,38 @@ mod app_toggle_tests {
         store.set_quota_display_used(false).unwrap();
         assert!(!store.config().settings.quota_display_used());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn usage_display_settings_roundtrip() {
+        let base = std::env::temp_dir().join(format!("ns-store-ud-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let mut store = Store::open_at(base.clone()).unwrap();
+        let mut manual = BTreeMap::new();
+        manual.insert("CNY".to_string(), 6.9);
+        let mut cols = BTreeMap::new();
+        cols.insert("tool".to_string(), false);
+        store
+            .set_usage_display(
+                "CNY",
+                "manual",
+                manual,
+                Some(vec!["cost".into(), "requests".into()]),
+                "area",
+                cols,
+            )
+            .unwrap();
+        let reopened = Store::open_at(base.clone()).unwrap();
+        let s = &reopened.config().settings;
+        assert_eq!(s.usage_currency, "CNY");
+        assert_eq!(s.usage_exchange_rates.get("CNY"), Some(&6.9));
+        assert_eq!(s.usage_rate_source, "manual");
+        assert_eq!(
+            s.usage_sidebar_today.as_deref(),
+            Some(&["cost".to_string(), "requests".to_string()][..])
+        );
+        assert_eq!(s.usage_trend_chart, "area");
+        assert_eq!(s.usage_request_columns.get("tool"), Some(&false));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

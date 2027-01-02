@@ -919,3 +919,9 @@
   - `ns-mcp::manager::matrix(tools, paths)`：按工具读取 MCP 服务器并汇总为「服务器名 → 各工具是否存在」布尔列（按名排序）；单测 `matrix_marks_presence_per_tool`。
   - `McpPanel` 新增 `matrix` 字段并在 `load` 时刷新；MCP 页新增「跨工具矩阵（N 个服务器）」区块（服务器列 + 12 工具列 ✓/·，横向可滚动）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **386 通过/0 失败**。
+
+- 2026-12-31（续115）：**用量显示设置**（对比 cc-switch `src/components/usage/UsageDisplaySection.tsx` + `format.ts`）。
+  - `ns-store::Settings` 新增 `usage_currency`/`usage_exchange_rates`/`usage_rate_source`/`usage_auto_rates`/`usage_rate_fetched_at`/`usage_sidebar_today`（Option：None=默认金额，Some(空)=不显示）/`usage_request_columns`/`usage_trend_chart`；`Store::set_usage_display`、`Store::set_usage_auto_rates`；单测 `usage_display_settings_roundtrip`。
+  - `ns-usage::display`（新模块）：`DISPLAY_CURRENCIES` 8 币种、`default_exchange_rate`、`currency_symbol`、`MoneyDisplay`（`resolve` 自动/手填/兜底 + `format`/`compact`/`short` 千位分隔与日元韩元少两位、极小金额两位有效数字）、`resolve_sidebar_today`、`resolve_trend_chart_type`、`column_visible`、`should_refresh_rates`、`parse_er_api_rates`/`parse_floatrates_rates`/`fetch_auto_rates`（curl 主源 open.er-api.com 退 floatrates.com）、`format_tokens_compact`、`TodayStats`；6 单测。
+  - 用量页头「显示设置」对话框（币种 pill / 汇率来源手动·自动 + 立即获取 / 手填汇率 / 侧栏今日最多 2 项 / 趋势图柱形·曲线面积 / 请求日志 4 列显隐）；金额统计按显示币种格式化；侧栏用量导航行尾注「今日」摘要（金额/Token/请求数/命中率，`sidebar_nav_row_trailing`）；请求明细按列显隐；趋势图支持面积图样式（无间隙填充 + 顶部描边）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **393 通过/0 失败**。
