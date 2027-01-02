@@ -904,3 +904,8 @@
   - `ns-store::Settings` 新增 `quota_display`（`left`=剩余优先 / `used`=已用优先，`#[serde(default)]`）+ `quota_display_used()` + `Store::set_quota_display_used(used)`；单测 `quota_display_mode_roundtrip`。
   - 应用三处：供应商卡片额度列（已用模式显示 `total · 已用 X`，否则 `total · 剩 Y`）、用量页卡片（已用模式顺序为 已用→剩余，否则 剩余→已用）、托盘用量脚注（已用模式 `已用 X/Y`）；用量页头新增「口径：剩余/已用」切换按钮持久化。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **384 通过/0 失败**。
+
+- 2026-12-31（续112）：**用量页代理请求统计（按供应商）**（对比 cc-switch `ProviderStatsTable`）。
+  - `ns-usage::provider_stats`：`ProviderStatRow { provider, requests, success, failed, avg_elapsed_ms, models, tools }` + `success_rate()`；`aggregate_provider_stats(&[ProxyLogRow])`（空供应商记「（未知）」，按请求数降序/名称升序）；单测 `aggregates_by_provider`。
+  - 用量页新增「代理请求统计（按供应商）」区块（`render_provider_stats_section`：供应商/请求/成功率（≥95% 玉、≥80% 金、否则朱）/平均耗时/模型数/工具数，取前 50，空态提示）；数据源为本地路由 `RequestLog` 快照。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **385 通过/0 失败**。

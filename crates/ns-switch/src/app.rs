@@ -4659,10 +4659,133 @@ impl SwitchApp {
                     ),
             )
             .child(self.render_usage_charts(cx))
+            .child(self.render_provider_stats_section())
             )
         }
 
     /// 渲染 M9 趋势图 + 热力图 + 请求明细（按工具筛选）。
+    /// 代理请求统计（按供应商聚合本地路由请求日志；对齐 cc-switch `ProviderStatsTable`）。
+    fn render_provider_stats_section(&self) -> impl IntoElement {
+        let rows: Vec<ns_usage::ProxyLogRow> = self
+            .routing
+            .request_log
+            .snapshot()
+            .into_iter()
+            .map(|e| ns_usage::ProxyLogRow {
+                ts_ms: e.ts_ms,
+                tool: e.tool,
+                provider: e.provider,
+                requested_model: e.requested_model,
+                actual_model: e.actual_model,
+                status: e.status,
+                elapsed_ms: e.elapsed_ms,
+            })
+            .collect();
+        let stats = ns_usage::aggregate_provider_stats(&rows);
+        div()
+            .flex_col()
+            .gap(px(8.))
+            .p(px(16.))
+            .rounded(px(10.))
+            .bg(theme::surface())
+            .border_1()
+            .border_color(theme::stroke())
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(theme::text())
+                    .child(format!("代理请求统计（按供应商，{}）", stats.len())),
+            )
+            .child(if stats.is_empty() {
+                div()
+                    .text_size(px(11.5))
+                    .text_color(theme::text_faint())
+                    .child("暂无代理请求日志（启用本地路由并转发请求后产生）")
+            } else {
+                div()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .px(px(6.))
+                            .py(px(2.))
+                            .text_size(px(10.5))
+                            .text_color(theme::text_faint())
+                            .child(div().flex_1().child("供应商"))
+                            .child(div().w(px(56.)).child("请求"))
+                            .child(div().w(px(64.)).child("成功率"))
+                            .child(div().w(px(72.)).child("平均耗时"))
+                            .child(div().w(px(48.)).child("模型"))
+                            .child(div().w(px(48.)).child("工具")),
+                    )
+                    .children(stats.into_iter().take(50).enumerate().map(|(i, r)| {
+                        let rate_color = if r.success_rate() >= 95.0 {
+                            theme::jade()
+                        } else if r.success_rate() >= 80.0 {
+                            theme::accent()
+                        } else {
+                            theme::danger()
+                        };
+                        div()
+                            .id(("provider-stat-row", i))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .px(px(6.))
+                            .py(px(4.))
+                            .rounded(px(6.))
+                            .bg(theme::panel_a(0.3))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(12.))
+                                    .text_color(theme::text())
+                                    .child(r.provider.clone()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(56.))
+                                    .text_size(px(11.5))
+                                    .text_color(theme::text_dim())
+                                    .child(r.requests.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(64.))
+                                    .text_size(px(11.5))
+                                    .text_color(rate_color)
+                                    .child(format!("{:.0}%", r.success_rate())),
+                            )
+                            .child(
+                                div()
+                                    .w(px(72.))
+                                    .text_size(px(11.5))
+                                    .text_color(theme::text_dim())
+                                    .child(format!("{} ms", r.avg_elapsed_ms)),
+                            )
+                            .child(
+                                div()
+                                    .w(px(48.))
+                                    .text_size(px(11.5))
+                                    .text_color(theme::text_dim())
+                                    .child(r.models.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(48.))
+                                    .text_size(px(11.5))
+                                    .text_color(theme::text_dim())
+                                    .child(r.tools.to_string()),
+                            )
+                    }))
+            })
+    }
+
     fn render_usage_charts(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let by_tool = self.usage_daily_by_tool.clone();
         let tools = self.usage_chart_tools.clone();
