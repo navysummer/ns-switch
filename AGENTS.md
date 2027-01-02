@@ -959,3 +959,8 @@
   - `Settings` 新增 `copilot_vscode_sync` / `copilot_vscode_targets` + `Store::set_copilot_vscode_sync`。
   - 设置 → 应用配置新增「Copilot VS Code 同步」卡片：启用联动开关（开启即触发同步）、发现目标勾选（全选存空列表）、立即同步按钮与状态消息（后台执行）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **406 通过/0 失败**。
+
+- 2026-12-31（续121）：**年度报告海报导出**（对比 cc-switch 年度报告 `PosterPanel.tsx` 导出能力）。
+  - 新增 `crates/ns-usage/src/poster.rs`：`render_annual_poster_svg(report)` 生成自包含 SVG 海报（900×1200 墨金配色：标题/6 项统计卡片/12 月 Token 柱状图/6 项关键洞察/年度徽章胶囊/时段分布，XML 转义、千分位）；`export_annual_poster(report, dir)` 写 `ns-switch-annual-<year>.svg`；2 单测（字段与转义、写文件）。
+  - `SwitchApp` 新增 `annual_status` 与 `export_annual_poster_now(year, cx)`；年度报告对话框头部新增「导出海报」按钮（导出到桌面目录，不存在则 home），对话框显示导出结果状态。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **408 通过/0 失败**。

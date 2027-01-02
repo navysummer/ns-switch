@@ -633,6 +633,7 @@ pub struct SwitchApp {
     /// 年度报告对话框：是否打开、选中年份（0=最新可用年份）。
     pub(crate) annual_open: bool,
     pub(crate) annual_year: i32,
+    pub(crate) annual_status: String,
     /// Pi 原生提示词资源对话框：是否打开、当前文件类型（0=SYSTEM.md 1=APPEND_SYSTEM.md）、
     /// 系统文件编辑器、模板列表、模板表单、状态。
     pub(crate) pi_res_open: bool,
@@ -927,6 +928,7 @@ impl SwitchApp {
             codex_session_usage: None,
             annual_open: false,
             annual_year: 0,
+            annual_status: String::new(),
             pi_res_open: false,
             pi_res_kind: 0,
             pi_res_editor: cx.new(|cx| crate::text_area::TextArea::new("", cx)),
@@ -3605,6 +3607,30 @@ impl SwitchApp {
     }
 
     /// 渲染年度报告对话框（对齐 cc-switch `usage/annual-report`）。
+    /// 导出年度报告海报（SVG）到桌面（无桌面目录时落 home）。
+    fn export_annual_poster_now(&mut self, year: i32, cx: &mut Context<Self>) {
+        let cache_read: u64 = self.session_stats.iter().map(|s| s.cache_read_tokens).sum();
+        let report = ns_usage::build_annual_report(year, &self.usage_details, cache_read);
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let desktop = home.join("Desktop");
+        let dir = if desktop.is_dir() { desktop } else { home };
+        match ns_usage::export_annual_poster(&report, &dir) {
+            Ok(path) => {
+                self.annual_status = format!("已导出海报：{}", path.display());
+                self.status = self.annual_status.clone();
+                self.status_tone = StatusTone::Success;
+            }
+            Err(e) => {
+                self.annual_status = format!("导出海报失败: {e}");
+                self.status = self.annual_status.clone();
+                self.status_tone = StatusTone::Error;
+            }
+        }
+        cx.notify();
+    }
+
     fn render_annual_report_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let years = ns_usage::available_years(&self.usage_details);
         let year = if self.annual_year != 0 {
@@ -3711,6 +3737,21 @@ impl SwitchApp {
                                     .child(format!("年度报告 · {year}")),
                             )
                             .child(div().flex_1())
+                            .child(
+                                widgets::ghost_button("annual-export-poster", "导出海报").on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        let year = if this.annual_year != 0 {
+                                            this.annual_year
+                                        } else {
+                                            ns_usage::available_years(&this.usage_details)
+                                                .first()
+                                                .copied()
+                                                .unwrap_or_else(ns_usage::current_year)
+                                        };
+                                        this.export_annual_poster_now(year, cx);
+                                    }),
+                                ),
+                            )
                             .children(years.into_iter().map(|y| {
                                 let selected = y == year;
                                 div()
@@ -3860,11 +3901,20 @@ impl SwitchApp {
                                     .collect()
                             }),
                     )
+                    .when(!self.annual_status.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(theme::text_dim())
+                                .child(self.annual_status.clone()),
+                        )
+                    })
                     .child(
                         div().flex().justify_end().child(
                             widgets::ghost_button("annual-close", "关闭").on_click(
                                 cx.listener(|this, _, _, cx| {
                                     this.annual_open = false;
+                                    this.annual_status.clear();
                                     cx.notify();
                                 }),
                             ),

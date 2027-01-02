@@ -30,6 +30,8 @@ mod provider_stats;
 pub use provider_stats::*;
 mod grok;
 pub use grok::*;
+mod poster;
+pub use poster::*;
 
 
 use std::path::Path;
