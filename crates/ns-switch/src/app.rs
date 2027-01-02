@@ -5128,6 +5128,12 @@ impl SwitchApp {
                     let (hm_s, hm_d, hm_dl) = ns_usage::scan_hermes_usage(h);
                     let (agy_s, agy_d, agy_dl) = ns_usage::scan_agy_usage(h);
                     let (cp_s, cp_d, cp_dl) = ns_usage::scan_copilot_usage(h);
+                    let (sc_s, sc_d, sc_dl) = ns_usage::scan_stepcode_usage(h);
+                    extra_stats.extend(sc_s);
+                    let (wb_s, wb_d, wb_dl) = ns_usage::scan_workbuddy_usage(h);
+                    extra_stats.extend(wb_s);
+                    let (cb_s, cb_d, cb_dl) = ns_usage::scan_codebuddy_usage(h);
+                    extra_stats.extend(cb_s);
                     extra_stats.extend(agy_s);
                     extra_stats.extend(cp_s);
                     extra_stats.extend(gk_s);
@@ -5175,6 +5181,9 @@ impl SwitchApp {
                         m.insert("hermes".to_string(), hm_dl.clone());
                         m.insert("agy".to_string(), agy_dl.clone());
                         m.insert("copilot".to_string(), cp_dl.clone());
+                        m.insert("stepcode".to_string(), sc_dl.clone());
+                        m.insert("workbuddy".to_string(), wb_dl.clone());
+                        m.insert("codebuddy".to_string(), cb_dl.clone());
                         m
                     };
                     let mut all_daily = merge_daily(
@@ -5184,7 +5193,7 @@ impl SwitchApp {
                         ),
                         openclaw_daily,
                     );
-                    for dl in [pi_dl, omp_dl, oc_dl, kimi_dl, mc_dl, gk_dl, hm_dl, agy_dl, cp_dl] {
+                    for dl in [pi_dl, omp_dl, oc_dl, kimi_dl, mc_dl, gk_dl, hm_dl, agy_dl, cp_dl, sc_dl, wb_dl, cb_dl] {
                         all_daily = merge_daily(all_daily, dl);
                     }
                     let mut all_details = merge_details(
@@ -5197,7 +5206,7 @@ impl SwitchApp {
                         ),
                         ns_usage::scan_openclaw_details(h),
                     );
-                    for d in [pi_d, omp_d, oc_d, kimi_d, mc_d, gk_d, hm_d, agy_d, cp_d] {
+                    for d in [pi_d, omp_d, oc_d, kimi_d, mc_d, gk_d, hm_d, agy_d, cp_d, sc_d, wb_d, cb_d] {
                         all_details = merge_details(all_details, d);
                     }
                     let activity = ns_usage::scan_activity(h);
@@ -5222,7 +5231,8 @@ impl SwitchApp {
                 if this.usage_chart_tools.is_empty() {
                     for k in [
                         "claude", "codex", "gemini", "openclaw", "pi", "omp", "opencode", "kimi",
-                        "mcode", "grokbuild", "hermes", "agy", "copilot",
+                        "mcode", "grokbuild", "hermes", "agy", "copilot", "stepcode",
+                        "workbuddy", "codebuddy",
                     ] {
                         this.usage_chart_tools.insert(k.to_string(), true);
                     }
@@ -6220,6 +6230,9 @@ impl SwitchApp {
                             ("hermes", "Hermes"),
                             ("agy", "Agy"),
                             ("copilot", "Copilot"),
+                            ("stepcode", "Step Code"),
+                            ("workbuddy", "WorkBuddy"),
+                            ("codebuddy", "CodeBuddy"),
                         ]
                         .into_iter()
                         .enumerate()
@@ -6496,6 +6509,9 @@ impl SwitchApp {
                                                             "hermes" => "Hermes",
                                                             "agy" => "Agy",
                                                             "copilot" => "Copilot",
+                                                            "stepcode" => "Step Code",
+                                                            "workbuddy" => "WorkBuddy",
+                                                            "codebuddy" => "CodeBuddy",
                                                             _ => "-",
                                                         }),
                                                 )

@@ -1153,3 +1153,11 @@
   - **OMO 界面**：工具配置页 OMO 卡片新增「插件已登记/未登记」徽章 + 「登记插件/移除插件」按钮（写 opencode.json）、「导入为供应商」（读本地 OMO 配置建 OpenCode 供应商，id 前缀 `omo-`/`omo-slim-`）、「写回配置」（把该 OMO 供应商设置写回 OMO 配置文件）。
   - 顺带：网络分区「代理地址」输入框宽度修复（`flex` + `flex_1` 包裹，原 `w_full` 在设置行内解析为 0）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **484 通过/0 失败**（ns-store 同步协议 3、ns-switch OMO 1）。
+
+- 2026-12-31（续153）：**用量扫描扩展到 Step Code / WorkBuddy / CodeBuddy**（对照 cc-switch `session_usage_stepcode.rs` / `session_usage_workbuddy.rs` / `session_usage_codebuddy.rs`）。
+  - **Step Code**：`ns-usage::session::scan_stepcode_usage`（`~/.stepcode/agent/sessions`，复用 Pi 会话 JSONL 解析；Pi/Omp/StepCode 三处扫描合并为 `scan_pi_flavor_root(root, tool)`）；新增单测 `scan_stepcode_usage_reads_pi_flavor_sessions`。
+  - **WorkBuddy**（新模块 `crates/ns-usage/src/workbuddy.rs`）：`assistant_usage`（`providerData.rawUsage` 优先：prompt_tokens 扣缓存读写得新输入，无 rawUsage 回退 agents SDK `providerData.usage` 且只认 assistant message）、`parse_workbuddy_usage`（按事件 id 去重，`custom-local:` 前缀剥离）、`scan_workbuddy_usage`（`~/.workbuddy` + `~/.workbuddy-ai` 的 `projects/*/*.jsonl` 及 `<sid>/subagents/*.jsonl` 计入父会话）。
+  - **CodeBuddy**（同模块）：`parse_codebuddy_usage`（仅 assistant `message` / `function_call`，按 `providerData.messageId + stepSeq` 去重，缺失回退事件 id）、`scan_codebuddy_usage`（`~/.codebuddy/projects`）。
+  - **接线**：`refresh_session_stats` 合并两工具统计/明细/每日；用量图表「图表包含」筛选与请求明细来源列新增 Step Code / WorkBuddy / CodeBuddy。
+  - 测试：新增 `parses_raw_usage_with_cache_and_dedups_by_event_id`、`falls_back_to_agents_sdk_usage_without_raw_usage`、`scan_reads_projects_and_subagent_files`、`parses_codebuddy_steps_and_dedups_by_message_step`（ns-usage 89 通过）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **487 通过/0 失败**。

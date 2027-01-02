@@ -40,6 +40,8 @@ mod step_plan;
 pub use step_plan::*;
 mod poster;
 pub use poster::*;
+mod workbuddy;
+pub use workbuddy::*;
 
 
 use std::path::Path;

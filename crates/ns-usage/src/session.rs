@@ -829,17 +829,19 @@ fn parse_pi_flavor(text: &str, tool: &str) -> (Vec<ModelStats>, Vec<RequestDetai
     (stats, details, daily.into_values().collect())
 }
 
-/// 扫描 Pi 会话目录（`~/.pi/agent/sessions`）。
-pub fn scan_pi_usage(home: &Path) -> (Vec<ModelStats>, Vec<RequestDetail>, Vec<DailyCount>) {
-    let root = home.join(".pi").join("agent").join("sessions");
+/// 扫描 Pi 风格会话目录（Pi / Omp / Step Code 共用 JSONL 格式）。
+fn scan_pi_flavor_root(
+    root: &Path,
+    tool: &str,
+) -> (Vec<ModelStats>, Vec<RequestDetail>, Vec<DailyCount>) {
     let mut files = Vec::new();
-    collect_jsonl_files(&root, &mut files);
+    collect_jsonl_files(root, &mut files);
     let mut stats: BTreeMap<String, ModelStats> = BTreeMap::new();
     let mut details = Vec::new();
     let mut daily: BTreeMap<String, DailyCount> = BTreeMap::new();
     for f in files {
         let Ok(text) = std::fs::read_to_string(&f) else { continue };
-        let (s, d, dl) = parse_pi_flavor(&text, "pi");
+        let (s, d, dl) = parse_pi_flavor(&text, tool);
         for st in s {
             let e = stats.entry(st.model.clone()).or_insert_with(|| ModelStats {
                 model: st.model.clone(),
@@ -870,45 +872,22 @@ pub fn scan_pi_usage(home: &Path) -> (Vec<ModelStats>, Vec<RequestDetail>, Vec<D
     (stats.into_values().collect(), details, daily.into_values().collect())
 }
 
+/// 扫描 Pi 会话目录（`~/.pi/agent/sessions`）。
+pub fn scan_pi_usage(home: &Path) -> (Vec<ModelStats>, Vec<RequestDetail>, Vec<DailyCount>) {
+    scan_pi_flavor_root(&home.join(".pi").join("agent").join("sessions"), "pi")
+}
+
 /// 扫描 Oh My Pi 会话目录（`~/.omp/agent/sessions`）。
 pub fn scan_omp_usage(home: &Path) -> (Vec<ModelStats>, Vec<RequestDetail>, Vec<DailyCount>) {
-    let root = home.join(".omp").join("agent").join("sessions");
-    let mut files = Vec::new();
-    collect_jsonl_files(&root, &mut files);
-    let mut stats: BTreeMap<String, ModelStats> = BTreeMap::new();
-    let mut details = Vec::new();
-    let mut daily: BTreeMap<String, DailyCount> = BTreeMap::new();
-    for f in files {
-        let Ok(text) = std::fs::read_to_string(&f) else { continue };
-        let (s, d, dl) = parse_pi_flavor(&text, "omp");
-        for st in s {
-            let e = stats.entry(st.model.clone()).or_insert_with(|| ModelStats {
-                model: st.model.clone(),
-                ..Default::default()
-            });
-            e.requests += st.requests;
-            e.input_tokens += st.input_tokens;
-            e.output_tokens += st.output_tokens;
-            e.cache_read_tokens += st.cache_read_tokens;
-            e.cost_usd = crate::pricing::cost(
-                &e.model,
-                e.input_tokens,
-                e.output_tokens,
-                e.cache_read_tokens,
-            );
-        }
-        details.extend(d);
-        for x in dl {
-            let e = daily.entry(x.date.clone()).or_insert_with(|| DailyCount {
-                date: x.date.clone(),
-                ..Default::default()
-            });
-            e.requests += x.requests;
-            e.input_tokens += x.input_tokens;
-            e.output_tokens += x.output_tokens;
-        }
-    }
-    (stats.into_values().collect(), details, daily.into_values().collect())
+    scan_pi_flavor_root(&home.join(".omp").join("agent").join("sessions"), "omp")
+}
+
+/// 扫描 Step Code 会话目录（`~/.stepcode/agent/sessions`，Pi 会话 JSONL 格式）。
+pub fn scan_stepcode_usage(home: &Path) -> (Vec<ModelStats>, Vec<RequestDetail>, Vec<DailyCount>) {
+    scan_pi_flavor_root(
+        &home.join(".stepcode").join("agent").join("sessions"),
+        "stepcode",
+    )
 }
 
 // ==================== OpenCode 会话用量（sqlite） ====================
@@ -1260,6 +1239,32 @@ pub fn scan_mcode_usage(home: &Path) -> (Vec<ModelStats>, Vec<RequestDetail>, Ve
 #[cfg(test)]
 mod more_usage_tests {
     use super::*;
+
+    #[test]
+    fn scan_stepcode_usage_reads_pi_flavor_sessions() {
+        let home = std::env::temp_dir().join(format!(
+            "ns-usage-stepcode-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let dir = home.join(".stepcode").join("agent").join("sessions").join("proj");
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = r#"{"type":"message","message":{"role":"assistant","provider":"step","model":"step-3.5-flash","timestamp":1793279825000,"usage":{"input":300,"output":120,"cacheRead":2048,"cacheWrite":64,"totalTokens":2532}}}"#;
+        std::fs::write(dir.join("s1.jsonl"), format!("{line}\n")).unwrap();
+        let (stats, details, daily) = scan_stepcode_usage(&home);
+        assert_eq!(stats.len(), 1);
+        assert_eq!(stats[0].model, "step-3.5-flash");
+        assert_eq!(stats[0].input_tokens, 300);
+        assert_eq!(stats[0].output_tokens, 120);
+        assert_eq!(stats[0].cache_read_tokens, 2048);
+        assert_eq!(details.len(), 1);
+        assert_eq!(details[0].tool, "stepcode");
+        assert_eq!(daily.len(), 1);
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn parses_pi_flavor_usage() {
