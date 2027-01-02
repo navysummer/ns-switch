@@ -792,6 +792,8 @@ pub struct SwitchApp {
     pub(crate) plugin_query: gpui::Entity<crate::text_field::TextField>,
     /// 插件页：安装/添加市场来源输入。
     pub(crate) plugin_source: gpui::Entity<crate::text_field::TextField>,
+    /// 插件页视图：0 已安装 / 1 发现 / 2 市场。
+    pub(crate) plugin_view: usize,
     /// 全局代理操作状态（保存/测试/扫描反馈）。
     pub(crate) proxy_status: String,
     /// 全局代理测试结果（(成功, 延迟毫秒, 错误)）。
@@ -1099,6 +1101,7 @@ impl SwitchApp {
             plugins: crate::plugins::PluginsPanel::default(),
             plugin_query: cx.new(|cx| crate::text_field::TextField::new("搜索插件…", cx)),
             plugin_source: cx.new(|cx| crate::text_field::TextField::new("插件 id 或市场来源（URL/路径）", cx)),
+            plugin_view: 0,
             proxy_status: String::new(),
             proxy_test: None,
             ip_diag_use_custom: false,
@@ -15223,12 +15226,6 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .text_color(theme::text())
                                     .child("插件"),
                             )
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(theme::text_faint())
-                                    .child(format!("{} 已装 · {} 市场", panel.installed.len(), marketplaces.len())),
-                            ),
                     )
                     .child(
                         div()
@@ -15274,28 +15271,97 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(
                         div()
                             .flex()
-                            .flex_wrap()
                             .items_center()
-                            .gap(px(8.))
-                            .children(
-                                crate::plugins::PLUGIN_TOOLS
-                                    .iter()
-                                    .copied()
-                                    .enumerate()
-                                    .map(|(i, t)| {
-                                        widgets::ghost_button(
-                                            ("plugins-tool", i),
-                                            t.label(),
-                                        )
-                                        .when(t == tool, |el| {
-                                            el.border_color(theme::accent())
-                                        })
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.switch_plugin_tool(t, cx);
-                                        }))
-                                    }),
+                            .justify_between()
+                            .gap(px(12.))
+                            .border_b_1()
+                            .border_color(theme::stroke())
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(20.))
+                                    .children(
+                                        ["已安装", "发现", "市场"]
+                                            .into_iter()
+                                            .enumerate()
+                                            .map(|(i, label)| {
+                                                let selected = self.plugin_view == i;
+                                                div()
+                                                    .id(("plugin-view", i))
+                                                    .flex()
+                                                    .flex_col()
+                                                    .items_center()
+                                                    .cursor_pointer()
+                                                    .pt(px(4.))
+                                                    .text_size(px(14.))
+                                                    .font_weight(if selected {
+                                                        gpui::FontWeight::SEMIBOLD
+                                                    } else {
+                                                        gpui::FontWeight::MEDIUM
+                                                    })
+                                                    .text_color(if selected {
+                                                        theme::text()
+                                                    } else {
+                                                        theme::text_dim()
+                                                    })
+                                                    .hover(|s| s.text_color(theme::text()))
+                                                    .child(label)
+                                                    .child(
+                                                        div()
+                                                            .mt(px(6.))
+                                                            .h(px(2.))
+                                                            .w_full()
+                                                            .rounded(px(1.))
+                                                            .bg(if selected {
+                                                                theme::accent()
+                                                            } else {
+                                                                gpui::transparent_black()
+                                                            }),
+                                                    )
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.plugin_view = i;
+                                                        cx.notify();
+                                                    }))
+                                            }),
+                                    ),
                             )
+                            .child(
+                                div()
+                                    .id("plugins-tool-select")
+                                    .h(px(32.))
+                                    .px(px(12.))
+                                    .rounded(px(8.))
+                                    .border_1()
+                                    .border_color(theme::stroke_a(0.18))
+                                    .bg(theme::surface_a(0.5))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .cursor_pointer()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(theme::text())
+                                    .hover(|s| s.border_color(theme::stroke_a(0.32)))
+                                    .child(tool.label().to_string())
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(theme::text_faint())
+                                            .child("▾"),
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_menu = if this.open_menu.as_deref() == Some("plugins-tool") {
+                                            None
+                                        } else {
+                                            Some("plugins-tool".to_string())
+                                        };
+                                        cx.notify();
+                                    })),
+                            ),
                     )
+                    .when(self.plugin_view == 0, |el| {
+                        el
                     // 搜索 + 安装
                     .child(
                         div()
@@ -15339,7 +15405,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 .child(panel.status.clone()),
                         )
                     })
-                    // 已安装
+                                            // 已安装
                     .child(
                         div()
                             .text_size(px(13.))
@@ -15482,72 +15548,53 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     ),
                             )
                     }))
-                    // 市场
+                    })
+                    .when(self.plugin_view == 1, |el| {
+                        el
+                    // 搜索 + 安装
                     .child(
                         div()
-                            .text_size(px(13.))
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme::text())
-                            .child(format!("插件市场（{}）", marketplaces.len())),
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(div().w(px(220.)).child(self.plugin_query.clone()))
+                            .child(div().flex_1().child(self.plugin_source.clone()))
+                            .child(
+                                widgets::ghost_button(("plugins-install", 0usize), "安装 / 添加市场")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let src = this.plugin_source.read(cx).text().trim().to_string();
+                                        if src.is_empty() {
+                                            this.plugins.status = "请输入插件 id 或市场来源".into();
+                                            cx.notify();
+                                            return;
+                                        }
+                                        let tool = this.plugins.tool;
+                                        if src.contains("://") || src.starts_with('/') || src.starts_with('.') {
+                                            this.run_plugin_action(
+                                                "添加市场",
+                                                move || crate::plugins::add_marketplace(tool, &src),
+                                                cx,
+                                            );
+                                        } else {
+                                            this.run_plugin_action(
+                                                "安装插件",
+                                                move || crate::plugins::install(tool, &src),
+                                                cx,
+                                            );
+                                        }
+                                        this.plugin_source.update(cx, |f, _| f.set_text(""));
+                                    })),
+                            ),
                     )
-                    .when(marketplaces.is_empty(), |el| {
+                    .when(!panel.status.is_empty(), |el| {
                         el.child(
                             div()
                                 .text_size(px(12.))
-                                .text_color(theme::text_faint())
-                                .child("暂无插件市场（上方输入 URL/路径/仓库 可添加）"),
+                                .text_color(theme::text_dim())
+                                .child(panel.status.clone()),
                         )
                     })
-                    .children(marketplaces.into_iter().enumerate().map(|(i, m)| {
-                        let name = m.name.clone();
-                        div()
-                            .id(("plugin-market-row", i))
-                            .min_h(px(36.))
-                            .py(px(6.))
-                            .px(px(12.))
-                            .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .rounded(px(10.))
-                            .bg(theme::surface())
-                            .border_1()
-                            .border_color(theme::stroke())
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(13.))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(theme::text())
-                                    .child(m.name.clone()),
-                            )
-                            .when(!m.source.is_empty(), |el| {
-                                el.child(
-                                    div()
-                                        .max_w(px(320.))
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .whitespace_nowrap()
-                                        .text_size(px(12.))
-                                        .text_color(theme::text_dim())
-                                        .child(m.source.clone()),
-                                )
-                            })
-                            .child(
-                                widgets::ghost_button(("plugin-market-remove", i), "移除").on_click(
-                                    cx.listener(move |this, _, _, cx| {
-                                        let tool = this.plugins.tool;
-                                        let name = name.clone();
-                                        this.run_plugin_action(
-                                            "移除市场",
-                                            move || crate::plugins::remove_marketplace(tool, &name),
-                                            cx,
-                                        );
-                                    }),
-                                ),
-                            )
-                    }))
-                    // 目录
+                                            // 目录
                     .child(
                         div()
                             .text_size(px(13.))
@@ -15630,7 +15677,119 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     }),
                                 ),
                             )
-                    })),
+                    }))
+                    })
+                    .when(self.plugin_view == 2, |el| {
+                        el
+                    // 搜索 + 安装
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(div().w(px(220.)).child(self.plugin_query.clone()))
+                            .child(div().flex_1().child(self.plugin_source.clone()))
+                            .child(
+                                widgets::ghost_button(("plugins-install", 0usize), "安装 / 添加市场")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let src = this.plugin_source.read(cx).text().trim().to_string();
+                                        if src.is_empty() {
+                                            this.plugins.status = "请输入插件 id 或市场来源".into();
+                                            cx.notify();
+                                            return;
+                                        }
+                                        let tool = this.plugins.tool;
+                                        if src.contains("://") || src.starts_with('/') || src.starts_with('.') {
+                                            this.run_plugin_action(
+                                                "添加市场",
+                                                move || crate::plugins::add_marketplace(tool, &src),
+                                                cx,
+                                            );
+                                        } else {
+                                            this.run_plugin_action(
+                                                "安装插件",
+                                                move || crate::plugins::install(tool, &src),
+                                                cx,
+                                            );
+                                        }
+                                        this.plugin_source.update(cx, |f, _| f.set_text(""));
+                                    })),
+                            ),
+                    )
+                    .when(!panel.status.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text_dim())
+                                .child(panel.status.clone()),
+                        )
+                    })
+                                            // 市场
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(format!("插件市场（{}）", marketplaces.len())),
+                    )
+                    .when(marketplaces.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text_faint())
+                                .child("暂无插件市场（上方输入 URL/路径/仓库 可添加）"),
+                        )
+                    })
+                    .children(marketplaces.into_iter().enumerate().map(|(i, m)| {
+                        let name = m.name.clone();
+                        div()
+                            .id(("plugin-market-row", i))
+                            .min_h(px(36.))
+                            .py(px(6.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .rounded(px(10.))
+                            .bg(theme::surface())
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(theme::text())
+                                    .child(m.name.clone()),
+                            )
+                            .when(!m.source.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .max_w(px(320.))
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .text_size(px(12.))
+                                        .text_color(theme::text_dim())
+                                        .child(m.source.clone()),
+                                )
+                            })
+                            .child(
+                                widgets::ghost_button(("plugin-market-remove", i), "移除").on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        let tool = this.plugins.tool;
+                                        let name = name.clone();
+                                        this.run_plugin_action(
+                                            "移除市场",
+                                            move || crate::plugins::remove_marketplace(tool, &name),
+                                            cx,
+                                        );
+                                    }),
+                                ),
+                            )
+                    }))
+                    })
             )
     }
 
@@ -15826,113 +15985,41 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(theme::text())
                                             .child("会话"),)
-                            .child(div()
-                                            .text_size(px(13.))
-                                            .text_color(theme::text_faint())
-                                            .child(format!(
-                                        "{total} 个会话 · {} · 按项目分组",
-                                        match self.session_tool {
-                                            ns_sessions::SessionTool::Claude => "Claude Code",
-                                            ns_sessions::SessionTool::Codex => "Codex",
-                                            ns_sessions::SessionTool::Gemini => "Gemini CLI",
-                                            ns_sessions::SessionTool::OpenCode => "OpenCode",
-                                            ns_sessions::SessionTool::Pi => "Pi",
-                                            ns_sessions::SessionTool::Hermes => "Hermes",
-                                            ns_sessions::SessionTool::OpenClaw => "OpenClaw",
-                                            ns_sessions::SessionTool::Agy => "Antigravity",
-                                        }
-                                    )),)
+
                     )
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .flex_wrap()
-                            .gap(px(6.))
+                            .gap(px(8.))
                             .child(widgets::ghost_button(("sessions-refresh", 0usize), "刷新").on_click(
                                 cx.listener(|this, _, _, cx| {
                                     this.load_sessions(cx);
                                 }),
                             ))
-                            .when({
-                                let on = self
-                                    .store
-                                    .read()
-                                    .map(|s| s.config().settings.session_content_search)
-                                    .unwrap_or(false);
-                                on
-                            }, |el| {
-                                el.child(
-                                    widgets::ghost_button(("sessions-content-search", 0usize), "搜索正文")
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.search_session_contents(cx);
-                                        })),
-                                )
-                            })
                             .child(
-                                widgets::ghost_button(
-                                    ("sessions-content-toggle", 0usize),
-                                    format!(
-                                        "正文搜索：{}",
-                                        if self
-                                            .store
-                                            .read()
-                                            .map(|s| s.config().settings.session_content_search)
-                                            .unwrap_or(false)
-                                        {
-                                            "开"
+                                div()
+                                    .id("sessions-more")
+                                    .cursor_pointer()
+                                    .size(px(32.))
+                                    .flex_shrink_0()
+                                    .rounded(px(6.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(15.))
+                                    .text_color(theme::text_dim())
+                                    .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
+                                    .child("⋯")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_menu = if this.open_menu.as_deref() == Some("sessions-more") {
+                                            None
                                         } else {
-                                            "关"
-                                        }
-                                    ),
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    let cur = this
-                                        .store
-                                        .read()
-                                        .map(|s| s.config().settings.session_content_search)
-                                        .unwrap_or(false);
-                                    let next = !cur;
-                                    if this
-                                        .store
-                                        .write()
-                                        .expect("store lock")
-                                        .set_session_content_search(next)
-                                        .is_ok()
-                                    {
-                                        this.status = format!(
-                                            "会话正文搜索已{}",
-                                            if next { "开启" } else { "关闭" }
-                                        );
-                                        this.status_tone = StatusTone::Success;
-                                        if !next {
-                                            this.session_content_hits.clear();
-                                            this.session_content_msg.clear();
-                                        }
-                                    }
-                                    cx.notify();
-                                })),
-                            )
-                            .when(!self.session_selected.is_empty(), |el| {
-                                el.child(widgets::ghost_button(
-                                    ("sessions-clear-selected", 0usize),
-                                    format!("清空选择（{}）", self.session_selected.len()),
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.session_selected.clear();
-                                    cx.notify();
-                                })))
-                                .child(widgets::danger_button(
-                                    ("sessions-delete-selected", 0usize),
-                                    format!("删除选中（{}）", self.session_selected.len()),
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.session_batch_delete = Some(
-                                        this.session_selected.iter().cloned().collect(),
-                                    );
-                                    cx.notify();
-                                })))
-                            }),
+                                            Some("sessions-more".to_string())
+                                        };
+                                        cx.notify();
+                                    })),
+                            ),
                     ),
             
             )
@@ -15951,41 +16038,56 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(
                         div()
                             .flex()
-                            .flex_wrap()
                             .items_center()
-                            .gap(px(8.))
-                            .children(
-                                [
-                                    (ns_sessions::SessionTool::Claude, "Claude"),
-                                    (ns_sessions::SessionTool::Codex, "Codex"),
-                                    (ns_sessions::SessionTool::Gemini, "Gemini"),
-                                    (ns_sessions::SessionTool::OpenCode, "OpenCode"),
-                                    (ns_sessions::SessionTool::Pi, "Pi"),
-                                    (ns_sessions::SessionTool::Hermes, "Hermes"),
-                                    (ns_sessions::SessionTool::OpenClaw, "OpenClaw"),
-                                    (ns_sessions::SessionTool::Agy, "Agy"),
-                                ]
-                                .into_iter()
-                                .enumerate()
-                                .map(|(i, (tool, label))| {
-                                    let selected = self.session_tool == tool;
-                                    let mut b = widgets::ghost_button(
-                                        gpui::ElementId::from(("session-tool", i)),
-                                        label,
-                                    );
-                                    if selected {
-                                        b = b
-                                            .bg(theme::accent_a(0.18))
-                                            .border_1()
-                                            .border_color(theme::accent_a(0.5));
-                                    }
-                                    b.on_click(cx.listener(move |this, _, _, cx| {
-                                        this.session_tool = tool;
-                                        this.session_viewing = None;
-                                        this.load_sessions(cx);
-                                    }))
-                                }),
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .id("sessions-tool-select")
+                                    .h(px(32.))
+                                    .px(px(12.))
+                                    .rounded(px(8.))
+                                    .border_1()
+                                    .border_color(theme::stroke_a(0.18))
+                                    .bg(theme::surface_a(0.5))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .cursor_pointer()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(theme::text())
+                                    .hover(|s| s.border_color(theme::stroke_a(0.32)))
+                                    .child(match self.session_tool {
+                                        ns_sessions::SessionTool::Claude => "Claude Code",
+                                        ns_sessions::SessionTool::Codex => "Codex",
+                                        ns_sessions::SessionTool::Gemini => "Gemini CLI",
+                                        ns_sessions::SessionTool::OpenCode => "OpenCode",
+                                        ns_sessions::SessionTool::Pi => "Pi",
+                                        ns_sessions::SessionTool::Hermes => "Hermes",
+                                        ns_sessions::SessionTool::OpenClaw => "OpenClaw",
+                                        ns_sessions::SessionTool::Agy => "Antigravity",
+                                    })
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(theme::text_faint())
+                                            .child("▾"),
+                                    )
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_menu = if this.open_menu.as_deref() == Some("sessions-tool") {
+                                            None
+                                        } else {
+                                            Some("sessions-tool".to_string())
+                                        };
+                                        cx.notify();
+                                    })),
                             )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::text_faint())
+                                    .child(format!("{total} 个会话")),
+                            ),
                     )
             .child(
                 div()
@@ -19781,13 +19883,6 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
 
     /// 渲染 M7 统一 Prompts 面板。
     fn render_prompts_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        const PROMPT_TOOLS: [Tool; 5] = [
-            Tool::Claude,
-            Tool::ClaudeDesktop,
-            Tool::Codex,
-            Tool::Gemini,
-            Tool::Pi,
-        ];
         let tool = self.prompts.tool;
         let entries = self.prompts.entries.clone();
         let status = self.prompts.status.clone();
@@ -19820,39 +19915,42 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(theme::text())
                                             .child("提示词"),)
-                            .child(div()
-                                            .text_size(px(13.))
-                                            .text_color(theme::text_faint())
-                                            .child("写回提示文件"),)
+
                     )
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(widgets::ghost_button(("prompts-refresh", 0usize), "刷新").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.prompts.load(cx);
-                                }),
-                            ))
-                            .child(
-                                widgets::ghost_button(("prompts-pi-res", 0usize), "Pi 提示词资源")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.open_pi_resources(cx);
-                                    })),
-                            )
-                            .child(
-                                widgets::ghost_button(("prompts-writeback", 0usize), "写回文件")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.prompts.write_back(cx);
-                                    })),
-                            )
                             .child(
                                 widgets::primary_button(("prompts-add", 0usize), "添加条目").on_click(
                                     cx.listener(|this, _, _, cx| {
                                         this.prompts.open_add(cx);
                                     }),
                                 ),
+                            )
+                            .child(
+                                div()
+                                    .id("prompts-more")
+                                    .cursor_pointer()
+                                    .size(px(32.))
+                                    .flex_shrink_0()
+                                    .rounded(px(6.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(15.))
+                                    .text_color(theme::text_dim())
+                                    .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
+                                    .child("⋯")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_menu = if this.open_menu.as_deref() == Some("prompts-more") {
+                                            None
+                                        } else {
+                                            Some("prompts-more".to_string())
+                                        };
+                                        cx.notify();
+                                    })),
                             ),
                     ),
             
@@ -19873,40 +19971,46 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 div()
                     .flex()
                     .items_center()
-                    .flex_wrap()
-                    .gap(px(8.))
-                    .children(PROMPT_TOOLS.iter().enumerate().map(|(i, &t)| {
-                        let selected = t == tool;
+                    .gap(px(10.))
+                    .child(
                         div()
-                            .id(("prompts-tool", i))
+                            .id("prompts-tool-select")
+                            .h(px(32.))
                             .px(px(12.))
-                            .h(px(30.))
+                            .rounded(px(8.))
+                            .border_1()
+                            .border_color(theme::stroke_a(0.18))
+                            .bg(theme::surface_a(0.5))
                             .flex()
                             .items_center()
-                            .rounded(px(8.))
+                            .gap(px(6.))
                             .cursor_pointer()
-                            .bg(if selected {
-                                theme::accent_a(0.18)
-                            } else {
-                                theme::surface_a(0.4)
-                            })
-                            .border_1()
-                            .border_color(if selected {
-                                theme::accent_a(0.5)
-                            } else {
-                                theme::stroke_a(0.1)
-                            })
-                            .text_color(if selected {
-                                theme::accent()
-                            } else {
-                                theme::text_dim()
-                            })
+                            .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(theme::text())
+                            .hover(|s| s.border_color(theme::stroke_a(0.32)))
+                            .child(tool.label().to_string())
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_faint())
+                                    .child("▾"),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_menu = if this.open_menu.as_deref() == Some("prompts-tool") {
+                                    None
+                                } else {
+                                    Some("prompts-tool".to_string())
+                                };
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
                             .text_size(px(12.))
-                            .child(t.label())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.prompts.set_tool(t, cx);
-                            }))
-                    })),
+                            .text_color(theme::text_faint())
+                            .child("当前应用（读写该工具的提示词文件）"),
+                    ),
             )
             .child(if !status.is_empty() {
                 div()
@@ -22134,6 +22238,279 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
 
     /// 顶部项目切换菜单（B10：默认隐藏，设置开启后显示）。
     /// 供应商页「⋯」菜单（对齐 cc-switch appMenu：min-w 180、圆角 10、面板底、条目 30 高 13px）。
+    /// 会话页「⋯」溢出菜单：正文搜索 / 清空选择 / 删除选中。
+    fn render_sessions_more_menu(&self, cx: &mut Context<Self>) -> Div {
+        let item = |id: &'static str,
+                    label: String,
+                    cx: &mut Context<Self>,
+                    action: fn(&mut Self, &mut gpui::Window, &mut Context<Self>)| {
+            div()
+                .id(id)
+                .px(px(12.))
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .text_size(px(13.))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(theme::text())
+                .hover(|s| s.bg(theme::subtle()))
+                .child(label)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_menu = None;
+                    action(this, window, cx);
+                }))
+        };
+        let content_on = self
+            .store
+            .read()
+            .map(|s| s.config().settings.session_content_search)
+            .unwrap_or(false);
+        div()
+            .absolute()
+            .top(px(48.))
+            .right(px(16.))
+            .w(px(200.))
+            .rounded(px(10.))
+            .py(px(4.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .child(item("sessions-more-toggle", format!("正文搜索：{}", if content_on { "开" } else { "关" }), cx, |this, _, cx| {
+                let cur = this
+                    .store
+                    .read()
+                    .map(|s| s.config().settings.session_content_search)
+                    .unwrap_or(false);
+                let next = !cur;
+                if this
+                    .store
+                    .write()
+                    .expect("store lock")
+                    .set_session_content_search(next)
+                    .is_ok()
+                {
+                    this.status = format!("会话正文搜索已{}", if next { "开启" } else { "关闭" });
+                    this.status_tone = StatusTone::Success;
+                    if !next {
+                        this.session_content_hits.clear();
+                        this.session_content_msg.clear();
+                    }
+                }
+                cx.notify();
+            }))
+            .when(content_on, |el| {
+                el.child(item("sessions-more-search", "搜索正文".to_string(), cx, |this, _, cx| {
+                    this.search_session_contents(cx);
+                }))
+            })
+            .when(!self.session_selected.is_empty(), |el| {
+                el.child(item("sessions-more-clear", format!("清空选择（{}）", self.session_selected.len()), cx, |this, _, cx| {
+                    this.session_selected.clear();
+                    cx.notify();
+                }))
+                .child(item("sessions-more-delete", format!("删除选中（{}）", self.session_selected.len()), cx, |this, _, cx| {
+                    this.session_batch_delete = Some(this.session_selected.iter().cloned().collect());
+                    cx.notify();
+                }))
+            })
+    }
+
+    /// 会话页「应用」下拉：8 个会话来源。
+    fn render_sessions_tool_menu(&self, cx: &mut Context<Self>) -> Div {
+        let tools = [
+            (ns_sessions::SessionTool::Claude, "Claude Code"),
+            (ns_sessions::SessionTool::Codex, "Codex"),
+            (ns_sessions::SessionTool::Gemini, "Gemini CLI"),
+            (ns_sessions::SessionTool::OpenCode, "OpenCode"),
+            (ns_sessions::SessionTool::Pi, "Pi"),
+            (ns_sessions::SessionTool::Hermes, "Hermes"),
+            (ns_sessions::SessionTool::OpenClaw, "OpenClaw"),
+            (ns_sessions::SessionTool::Agy, "Antigravity"),
+        ];
+        div()
+            .absolute()
+            .top(px(96.))
+            .left(px(24.))
+            .w(px(200.))
+            .rounded(px(10.))
+            .py(px(4.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .children(tools.into_iter().enumerate().map(|(i, (tool, label))| {
+                let selected = self.session_tool == tool;
+                div()
+                    .id(("session-tool-item", i))
+                    .px(px(12.))
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .font_weight(if selected {
+                        gpui::FontWeight::SEMIBOLD
+                    } else {
+                        gpui::FontWeight::MEDIUM
+                    })
+                    .text_color(if selected { theme::accent() } else { theme::text() })
+                    .hover(|s| s.bg(theme::subtle()))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_menu = None;
+                        this.session_tool = tool;
+                        this.session_viewing = None;
+                        this.load_sessions(cx);
+                    }))
+            }))
+    }
+
+    /// 提示词页「当前应用」下拉：5 个支持提示词的工具。
+    fn render_prompts_tool_menu(&self, cx: &mut Context<Self>) -> Div {
+        let current = self.prompts.tool;
+        div()
+            .absolute()
+            .top(px(96.))
+            .left(px(24.))
+            .w(px(200.))
+            .rounded(px(10.))
+            .py(px(4.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .children(
+                [
+                    Tool::Claude,
+                    Tool::ClaudeDesktop,
+                    Tool::Codex,
+                    Tool::Gemini,
+                    Tool::Pi,
+                ]
+                .into_iter()
+                .enumerate()
+                .map(|(i, t)| {
+                let selected = t == current;
+                div()
+                    .id(("prompt-tool-item", i))
+                    .px(px(12.))
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .font_weight(if selected {
+                        gpui::FontWeight::SEMIBOLD
+                    } else {
+                        gpui::FontWeight::MEDIUM
+                    })
+                    .text_color(if selected { theme::accent() } else { theme::text() })
+                    .hover(|s| s.bg(theme::subtle()))
+                    .child(t.label().to_string())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_menu = None;
+                        this.prompts.set_tool(t, cx);
+                    }))
+            }),
+            )
+    }
+
+    /// 提示词页「⋯」溢出菜单：刷新 / Pi 提示词资源。
+    fn render_prompts_more_menu(&self, cx: &mut Context<Self>) -> Div {
+        let item = |id: &'static str,
+                    label: &str,
+                    cx: &mut Context<Self>,
+                    action: fn(&mut Self, &mut gpui::Window, &mut Context<Self>)| {
+            div()
+                .id(id)
+                .px(px(12.))
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .text_size(px(13.))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(theme::text())
+                .hover(|s| s.bg(theme::subtle()))
+                .child(label.to_string())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_menu = None;
+                    action(this, window, cx);
+                }))
+        };
+        div()
+            .absolute()
+            .top(px(48.))
+            .right(px(16.))
+            .w(px(180.))
+            .rounded(px(10.))
+            .py(px(4.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .child(item("prompts-more-refresh", "刷新", cx, |this, _, cx| {
+                this.prompts.load(cx);
+            }))
+            .child(item("prompts-more-writeback", "写回提示文件", cx, |this, _, cx| {
+                this.prompts.write_back(cx);
+            }))
+            .child(item("prompts-more-pi", "Pi 提示词资源", cx, |this, _, cx| {
+                this.open_pi_resources(cx);
+            }))
+    }
+
+    /// 插件页「应用」下拉：7 个支持插件管理的工具。
+    fn render_plugins_tool_menu(&self, cx: &mut Context<Self>) -> Div {
+        let current = self.plugins.tool;
+        div()
+            .absolute()
+            .top(px(96.))
+            .right(px(24.))
+            .w(px(200.))
+            .rounded(px(10.))
+            .py(px(4.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .children(crate::plugins::PLUGIN_TOOLS.iter().enumerate().map(|(i, &t)| {
+                let selected = t == current;
+                div()
+                    .id(("plugin-tool-item", i))
+                    .px(px(12.))
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .font_weight(if selected {
+                        gpui::FontWeight::SEMIBOLD
+                    } else {
+                        gpui::FontWeight::MEDIUM
+                    })
+                    .text_color(if selected { theme::accent() } else { theme::text() })
+                    .hover(|s| s.bg(theme::subtle()))
+                    .child(t.label().to_string())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_menu = None;
+                        this.switch_plugin_tool(t, cx);
+                    }))
+            }))
+    }
+
     /// MCP 页「当前应用」下拉：19 个支持 MCP 的工具。
     fn render_mcp_tool_menu(&self, cx: &mut Context<Self>) -> Div {
         let current = self.mcp.tool;
@@ -24030,6 +24407,31 @@ impl Render for SwitchApp {
             })
             .child(if self.open_menu.as_deref() == Some("mcp-more") && self.page == Page::Mcp {
                 self.render_mcp_more_menu(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.open_menu.as_deref() == Some("sessions-more") && self.page == Page::Sessions {
+                self.render_sessions_more_menu(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.open_menu.as_deref() == Some("sessions-tool") && self.page == Page::Sessions {
+                self.render_sessions_tool_menu(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.open_menu.as_deref() == Some("prompts-tool") && self.page == Page::Prompts {
+                self.render_prompts_tool_menu(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.open_menu.as_deref() == Some("prompts-more") && self.page == Page::Prompts {
+                self.render_prompts_more_menu(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.open_menu.as_deref() == Some("plugins-tool") && self.page == Page::Plugins {
+                self.render_plugins_tool_menu(cx).into_any_element()
             } else {
                 div().into_any_element()
             })
