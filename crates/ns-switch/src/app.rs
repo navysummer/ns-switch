@@ -15277,12 +15277,27 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 )
                             })
                             .child(
-                                widgets::ghost_button(("plugins-refresh", 0usize), "刷新").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.plugins.loaded = false;
-                                        this.load_plugins(cx);
-                                    }),
-                                ),
+                                div()
+                                    .id("plugins-more")
+                                    .cursor_pointer()
+                                    .size(px(32.))
+                                    .flex_shrink_0()
+                                    .rounded(px(6.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(15.))
+                                    .text_color(theme::text_dim())
+                                    .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
+                                    .child("⋯")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_menu = if this.open_menu.as_deref() == Some("plugins-more") {
+                                            None
+                                        } else {
+                                            Some("plugins-more".to_string())
+                                        };
+                                        cx.notify();
+                                    })),
                             ),
                     ),
             )
@@ -22753,6 +22768,42 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             }))
     }
 
+    /// 插件页「⋯」溢出菜单：刷新。
+    fn render_plugins_more_menu(&self, cx: &mut Context<Self>) -> Div {
+        div()
+            .absolute()
+            .top(px(48.))
+            .right(px(16.))
+            .w(px(160.))
+            .rounded(px(10.))
+            .py(px(4.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id("plugins-more-refresh")
+                    .px(px(12.))
+                    .h(px(30.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .text_color(theme::text())
+                    .hover(|s| s.bg(theme::subtle()))
+                    .child("刷新")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_menu = None;
+                        this.plugins.loaded = false;
+                        this.load_plugins(cx);
+                    })),
+            )
+    }
+
     /// 插件页「应用」下拉：7 个支持插件管理的工具。
     fn render_plugins_tool_menu(&self, cx: &mut Context<Self>) -> Div {
         let current = self.plugins.tool;
@@ -24716,6 +24767,11 @@ impl Render for SwitchApp {
             })
             .child(if self.open_menu.as_deref() == Some("prompts-tool") && self.page == Page::Prompts {
                 self.render_prompts_tool_menu(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.open_menu.as_deref() == Some("plugins-more") && self.page == Page::Plugins {
+                self.render_plugins_more_menu(cx).into_any_element()
             } else {
                 div().into_any_element()
             })
