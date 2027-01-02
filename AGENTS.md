@@ -865,3 +865,8 @@
   - `ns-usage::coding_plan`：`CodingPlanProvider`（Kimi / ZhipuCn / ZhipuEn / MiniMaxCn / MiniMaxEn / ZenMux）+ `detect_provider(base_url)`（按域名与路径识别，按量入口不命中）；`parse_kimi_usages`（`limits[].detail` + 顶层 `usage`（新套餐无 `limit_7d` 时忽略）+ `usages.limit_5h/limit_7d/limit_month_total/limit_month_code` 的 `used_ratio`/`reset_time`）、`parse_zhipu_quota`（`TOKENS_LIMIT`/`CREDIT_LIMIT`，`unit=3` 5h、`unit=6` 周、无 unit 按重置时间兜底）、`parse_minimax_remains`（`general` 条目 5h/周桶，`current_weekly_status` 3 跳过）、`parse_zenmux_quota`（`quota_5_hour`/`quota_7_day`）；`query_coding_plan_quota`（curl GET：Kimi `/coding/v1/usages`、智谱 `/api/monitor/usage/quota/limit`（无 Bearer）、MiniMax `/v1/api/openplatform/coding_plan/remains`、ZenMux）、`query_coding_plan_usage`（折算 Usage 带窗口供 pace）；4 单测。
   - `query_usage` 接线：无自定义脚本时按 `base_url` 识别编程套餐供应商并用提取的 API key 自动查配额；新增 `SwitchApp::provider_api_key`（settings_config 递归关键字提取）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **372 通过/0 失败**。
+
+- 2026-12-31（续104）：**GitHub Copilot 官方配额查询**（对比 cc-switch `commands/provider.rs` Copilot 分支）。
+  - `ns-usage::copilot`：`read_copilot_token`（`~/.config/github-copilot/hosts.json` → `github.com.oauth_token`）、`copilot_usage_to_usage`（`quota_snapshots.premium_interactions.{entitlement,remaining}` → total/used/remaining，`quota_reset_date` 日期转 Unix 秒，unit `premium`）、`query_copilot_usage`（curl GET `api.github.com/copilot_internal/user`，带 Copilot Chat UA/Editor-Version 头）；2 单测。
+  - `query_usage` 接线：无自定义脚本且供应商名/ID 含 copilot 时读本机 token 自动查询。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **374 通过/0 失败**。

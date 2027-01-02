@@ -2968,6 +2968,58 @@ impl SwitchApp {
                 return;
             }
         }
+        // GitHub Copilot 官方卡：按供应商名/ID 识别，读本机 Copilot OAuth token 查配额。
+        if script.is_none() {
+            let is_copilot = {
+                let store = self.store.read().expect("store lock");
+                let cfg = store.config();
+                cfg.current
+                    .get(tool)
+                    .and_then(|id| cfg.providers.get(id))
+                    .map(|p| {
+                        let name = p.name.to_lowercase();
+                        let id = p.id.to_lowercase();
+                        name.contains("copilot") || id.contains("copilot")
+                    })
+                    .unwrap_or(false)
+            };
+            if is_copilot {
+                let token = std::env::var_os("HOME")
+                    .map(std::path::PathBuf::from)
+                    .as_deref()
+                    .and_then(ns_usage::read_copilot_token);
+                if let Some(token) = token {
+                    self.usage_loading
+                        .insert(tool.id_str().to_string(), true);
+                    cx.notify();
+                    let tool_id = tool.id_str().to_string();
+                    cx.spawn(async move |this, cx| {
+                        let result = ns_usage::query_copilot_usage(&token);
+                        this.update(cx, |this, cx| {
+                            match result {
+                                Ok(u) => {
+                                    this.usage.insert(tool_id.clone(), u);
+                                }
+                                Err(e) => {
+                                    this.usage.insert(
+                                        tool_id.clone(),
+                                        ns_usage::Usage {
+                                            source: format!("Copilot 配额查询失败: {e}"),
+                                            ..Default::default()
+                                        },
+                                    );
+                                }
+                            }
+                            this.usage_loading.remove(&tool_id);
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .detach();
+                    return;
+                }
+            }
+        }
         // 编程套餐（Kimi / 智谱 / MiniMax / ZenMux）：按 base_url 识别并自动查套餐额度。
         if script.is_none() {
             if let Some((base, key)) = base_and_key {

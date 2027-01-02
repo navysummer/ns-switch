@@ -21,6 +21,8 @@ mod subscription;
 pub use subscription::*;
 mod coding_plan;
 pub use coding_plan::*;
+mod copilot;
+pub use copilot::*;
 
 
 use std::path::Path;
