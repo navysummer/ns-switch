@@ -278,10 +278,6 @@ mod tests {
             "export ANTHROPIC_BASE_URL=https://a\nexport ANTHROPIC_API_KEY=k1\n",
         )
         .unwrap();
-        // 备份目录指向临时目录。
-        unsafe {
-            std::env::set_var("NS_SWITCH_HOME", dir.join("home"));
-        }
         let conflicts = vec![
             EnvConflict {
                 var_name: "ANTHROPIC_BASE_URL".into(),
@@ -296,7 +292,7 @@ mod tests {
                 line_no: 2,
             },
         ];
-        let info = delete_env_vars(&conflicts).expect("delete");
+        let info = delete_env_vars_to(&conflicts, &dir.join("backup")).expect("delete");
         assert!(std::path::Path::new(&info.backup_path).is_file());
         let left = std::fs::read_to_string(&rc).unwrap();
         assert!(!left.contains("ANTHROPIC_BASE_URL"));
@@ -306,9 +302,6 @@ mod tests {
             .filter_map(|e| e.ok())
             .any(|e| e.file_name().to_string_lossy().contains(".bak"));
         assert!(bak, "删除前应留 .bak 备份");
-        unsafe {
-            std::env::remove_var("NS_SWITCH_HOME");
-        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -334,8 +327,15 @@ pub fn env_backup_dir() -> PathBuf {
 ///
 /// 对齐 cc-switch `env_manager::delete_env_vars`：删除失败时保留备份并返回错误。
 pub fn delete_env_vars(conflicts: &[EnvConflict]) -> Result<EnvBackupInfo, String> {
-    let dir = env_backup_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| format!("创建备份目录失败: {e}"))?;
+    delete_env_vars_to(conflicts, &env_backup_dir())
+}
+
+/// 同 `delete_env_vars`，但备份目录由调用方指定（便于测试避免全局环境变量竞争）。
+pub fn delete_env_vars_to(
+    conflicts: &[EnvConflict],
+    dir: &Path,
+) -> Result<EnvBackupInfo, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("创建备份目录失败: {e}"))?;
     let timestamp = {
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

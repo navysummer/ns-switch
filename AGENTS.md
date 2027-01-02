@@ -1093,4 +1093,4 @@
   - **字体**：`UI_FONT` / `SERIF_FONT` 均改 `Songti SC`（宋体古风），全应用根节点继承宋体；品牌徽标「切」保持宋体。
   - **古风背景层**：`theme::classical_backdrop(mode)` 在根背景叠加三团柔光晕（右上金 / 左侧玉 / 底部朱，带大半径投影柔化）+ 6 处彩色星点（对应 MusicPlayer `body::before` 墨脉星点），位于内容之下。
   - **主按钮与品牌**：`action_background()` 改鎏金渐变（accent-3 → accent-2，135°），深字 `#221407`；`primary_button` 加亮金描边与金色柔光投影；`brand_mark` 加金色投影与亮描边。
-  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` 通过；实机截图 `/tmp/ns_gufeng3.png`（宋体、暖墨金底色、右上金光晕、鎏金「添加供应商」按钮、金色「切」印章徽标）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` 通过；实机截图 `/tmp/ns_gufeng3.png`（宋体、暖墨金底色、右上金光晕、鎏金「添加供应商」按钮、金色「切」印章徽标）。**测试稳健性**：`envcheck::delete_env_vars_to` 允许测试指定备份目录，避免与 `custom_icons` 测试并发改 `NS_SWITCH_HOME` 竞争；`cargo test --workspace` 462 通过/0 失败。
