@@ -855,3 +855,8 @@
   - `ns-usage::pace`：`QuotaPaceStatus`（宽裕/正常/偏快/极快）、`QuotaPace { status, marker_percent, elapsed_percent, delta_percent, runs_out_at }`、`compute_quota_pace(left_percent, reset_at, window_secs, now)`（±2% 正常、+20% 极快、按平均速度推算用完时刻）、`duration_short`、`pace_badge_text`（偏快/极快且 ≥1 分钟时显示「约 X 用完」）、`infer_window_secs`（coding/token plan → 5h、Gemini → 1d）；`Usage` 新增 `window_secs: Option<i64>`（`#[serde(default)]`，脚本输出支持 `windowSecs`/`window_secs`/`window`），Gemini 配额置 86400；4 单测。
   - 用量页卡片与供应商卡片额度列新增节奏徽标（`quota_pace_badge` + `pace_chip`：宽裕/正常玉色、偏快金色、极快朱色）；单测 `quota_pace_badge_from_usage`。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **365 通过/0 失败**。
+
+- 2026-12-31（续102）：**Claude / Codex 官方订阅配额查询**（对比 cc-switch `services/subscription.rs`）。
+  - `ns-usage::subscription`：`QuotaTierLine { name, utilization, resets_at, window_secs }`；`parse_claude_usage`（顶层 `five_hour`/`seven_day`/`seven_day_opus`/`seven_day_sonnet` + 新版 `limits[]`（`percent` + 模型名））、`parse_codex_usage`（`rate_limit.primary_window`/`secondary_window`，0% 未开始窗口不返回重置时间）；`read_claude_oauth_token`（`~/.claude/.credentials.json` → `claudeAiOauth.accessToken`）、`read_codex_oauth_creds`（`~/.codex/auth.json` → `tokens.access_token` + `account_id`）；`query_claude_usage`（GET `api.anthropic.com/api/oauth/usage`，`anthropic-beta: oauth-2025-04-20`）、`query_codex_usage`（GET `chatgpt.com/backend-api/wham/usage`，`ChatGPT-Account-Id`）；`tiers_to_usage`（取利用率最高档折算 Usage，保留重置时间与 `window_secs` 供 pace 徽标）；3 单测。
+  - `query_usage` 接线：Claude / Codex 官方供应商且未配置自定义脚本时自动查 OAuth 订阅配额（无凭据回退「未配置用量脚本」）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **368 通过/0 失败**。

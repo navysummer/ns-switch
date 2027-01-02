@@ -2881,7 +2881,7 @@ impl SwitchApp {
                 return;
             }
         }
-        let (script, usage_enabled) = {
+        let (script, usage_enabled, is_official) = {
             let store = self.store.read().expect("store lock");
             let cfg = store.config();
             let p = cfg.current.get(tool).and_then(|id| cfg.providers.get(id));
@@ -2892,7 +2892,14 @@ impl SwitchApp {
                 .and_then(|p| p.meta.as_ref())
                 .map(|m| m.usage_enabled)
                 .unwrap_or(true);
-            (script, enabled)
+            let official = p
+                .map(|p| {
+                    p.category == Some(ns_presets::ProviderCategory::Official)
+                        || p.id.contains("official")
+                        || p.name.contains("官方")
+                })
+                .unwrap_or(false);
+            (script, enabled, official)
         };
         if !usage_enabled {
             self.usage.insert(
@@ -2904,6 +2911,57 @@ impl SwitchApp {
             );
             cx.notify();
             return;
+        }
+        // Claude / Codex 官方订阅：无自定义脚本时自动查 OAuth 订阅配额。
+        if script.is_none() && is_official && (tool == Tool::Claude || tool == Tool::Codex) {
+            let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+            let token = home.as_deref().and_then(|h| {
+                if tool == Tool::Claude {
+                    ns_usage::read_claude_oauth_token(h).map(|t| (t, None))
+                } else {
+                    ns_usage::read_codex_oauth_creds(h)
+                }
+            });
+            if let Some((token, account_id)) = token {
+                self.usage_loading
+                    .insert(tool.id_str().to_string(), true);
+                cx.notify();
+                let tool_id = tool.id_str().to_string();
+                let source = if tool == Tool::Claude {
+                    "Claude 订阅配额（OAuth）"
+                } else {
+                    "Codex 订阅配额（OAuth）"
+                };
+                cx.spawn(async move |this, cx| {
+                    let result = if tool == Tool::Claude {
+                        ns_usage::query_claude_usage(&token)
+                    } else {
+                        ns_usage::query_codex_usage(&token, account_id.as_deref())
+                    };
+                    this.update(cx, |this, cx| {
+                        match result {
+                            Ok(tiers) => {
+                                this.usage
+                                    .insert(tool_id.clone(), ns_usage::tiers_to_usage(&tiers, source));
+                            }
+                            Err(e) => {
+                                this.usage.insert(
+                                    tool_id.clone(),
+                                    ns_usage::Usage {
+                                        source: format!("{source}查询失败: {e}"),
+                                        ..Default::default()
+                                    },
+                                );
+                            }
+                        }
+                        this.usage_loading.remove(&tool_id);
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .detach();
+                return;
+            }
         }
         let Some(script) = script else {
             self.usage.insert(

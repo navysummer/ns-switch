@@ -17,6 +17,8 @@ mod gemini;
 pub use gemini::*;
 mod pace;
 pub use pace::*;
+mod subscription;
+pub use subscription::*;
 
 
 use std::path::Path;

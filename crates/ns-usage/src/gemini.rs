@@ -246,7 +246,7 @@ pub fn gemini_quota_to_usage(
 }
 
 /// 解析 RFC 3339 时间戳为 Unix 秒。
-fn parse_rfc3339_secs(s: &str) -> Option<i64> {
+pub(crate) fn parse_rfc3339_secs(s: &str) -> Option<i64> {
     // 简单解析 YYYY-MM-DDTHH:MM:SS[.frac]Z。
     let s = s.trim_end_matches('Z');
     let mut it = s.split(|c| c == '-' || c == ':' || c == 'T' || c == '.');
