@@ -1001,3 +1001,8 @@
   - 新增 `crates/ns-usage/src/balance.rs`（`lib.rs` 注册）：`BalanceProvider` 枚举 + `label()`、`detect_balance_provider(base_url)`（按 host 标签边界匹配，防伪造后缀）、`api88_origin`（仅 HTTPS 的 88api.ai/88api.net 及其子域）、`parse_deepseek_balance`/`parse_stepfun_balance`/`parse_siliconflow_balance`/`parse_openrouter_credits`/`parse_openrouter_key`/`parse_novita_balance`/`parse_mimo_balance`/`parse_minimax_balance`/`parse_88api_balance`（多币种钱包优先有余额的；88API 500000=¥1 优先 user_quota 钱包否则 Key 额度；MiMo 可用余额 = total_available − frozen_balance）、`query_balance(base_url, api_key)`（curl `-sS -m 15`，401/403 鉴权错误；OpenRouter `/credits` 403 回落 `/key`）；2 单测（8 供应商 + 伪造域名 + 各响应解析）。
   - `SwitchApp::query_usage` 在编程套餐分支之后新增余额查询分支（按接口地址自动识别，命中即后台查询并写入 `Usage`，失败写「余额查询失败: …」）；MiniMax 仍优先走编程套餐配额分支。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **423 通过/0 失败**。
+
+- 2026-12-31（续128）：**Gemini Code Assist 套餐名识别**（对比 cc-switch `services/code_assist_plan.rs`）。
+  - `ns-usage::gemini` 新增 `code_assist_plan(body)`：优先 `paidTier.name`（去冗余 `Google ` 前缀并补齐 Ultra 5x/20x 档位：`g1-ultra-lite-tier`→5x、`g1-ultra-tier`→20x），否则按 `currentTier.id` 映射 Free / Paid；`query_gemini_quota_with_plan(token)` 返回 `(tiers, plan)`（原 `query_gemini_quota` 委托保留）；`gemini_quota_to_usage_with_plan(tiers, plan)` 把套餐名拼进来源（`Gemini 官方配额（Cloud Code RPC）· AI Pro`）；2 单测（套餐名各分支、来源拼接）。
+  - 应用层 Gemini 配额查询改用 `query_gemini_quota_with_plan` / `gemini_quota_to_usage_with_plan`。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **425 通过/0 失败**。

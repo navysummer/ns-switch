@@ -93,6 +93,65 @@ fn extract_project_id(value: &serde_json::Value) -> Option<String> {
 }
 
 
+/// 从 `loadCodeAssist` 响应解析套餐名（对齐 cc-switch `code_assist_plan.rs`）：
+/// 优先 `paidTier.name`（去掉冗余 `Google ` 前缀并补齐 Ultra 5x/20x 档位），
+/// 否则按 `currentTier.id` 映射 Free / Paid。
+pub fn code_assist_plan(body: &[u8]) -> Option<String> {
+    let response: serde_json::Value = serde_json::from_slice(body).ok()?;
+    fn tier_name(tier: Option<&serde_json::Value>) -> Option<&str> {
+        tier?
+            .get("name")?
+            .as_str()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+    }
+    let paid = response.get("paidTier");
+    let current = response.get("currentTier");
+    if let Some(name) = tier_name(paid) {
+        let id = paid.and_then(|t| t.get("id")).and_then(|i| i.as_str());
+        return Some(format_plan_name(name, id));
+    }
+    let id = current?.get("id")?.as_str()?;
+    match id {
+        "free-tier" => Some("Free".to_string()),
+        "standard-tier" => Some("Paid".to_string()),
+        _ => tier_name(current).map(|name| format_plan_name(name, Some(id))),
+    }
+}
+
+/// 规整套餐显示名：去掉 `Google AI <档位>` 前多余的 `Google `，再补齐 Ultra 5x / 20x。
+fn format_plan_name(name: &str, tier_id: Option<&str>) -> String {
+    let short = strip_google_ai_prefix(name);
+    with_ultra_variant(short, tier_id)
+}
+
+fn strip_google_ai_prefix(name: &str) -> &str {
+    let Some(prefix) = name.get(..7) else {
+        return name;
+    };
+    if !prefix.eq_ignore_ascii_case("google ") {
+        return name;
+    }
+    let rest = name[7..].trim_start();
+    match rest.get(..3) {
+        Some(ai) if ai.eq_ignore_ascii_case("ai ") && !rest[3..].trim().is_empty() => rest,
+        _ => name,
+    }
+}
+
+fn with_ultra_variant(name: &str, tier_id: Option<&str>) -> String {
+    let variant = match tier_id {
+        Some("g1-ultra-lite-tier") => "5x",
+        Some("g1-ultra-tier") => "20x",
+        _ => return name.to_string(),
+    };
+    let lower = name.to_ascii_lowercase();
+    if !lower.contains("ultra") || lower.contains("5x") || lower.contains("20x") {
+        return name.to_string();
+    }
+    format!("{name} {variant}")
+}
+
 /// 从 Gemini CLI 的 OAuth 令牌文件读取访问令牌。
 ///
 /// Gemini CLI OAuth 凭据位于 `~/.gemini/oauth_credentials.json`（
@@ -131,6 +190,13 @@ pub fn read_gemini_access_token(home: &Path) -> Option<String> {
 ///
 /// `token` 为 Gemini CLI OAuth 访问令牌。失败返回错误信息（配额不可用）。
 pub fn query_gemini_quota(token: &str) -> anyhow::Result<Vec<(GeminiTier, f64, Option<String>)>> {
+    query_gemini_quota_with_plan(token).map(|(tiers, _)| tiers)
+}
+
+/// 同 [`query_gemini_quota`]，并附带 `loadCodeAssist` 的套餐名。
+pub fn query_gemini_quota_with_plan(
+    token: &str,
+) -> anyhow::Result<(Vec<(GeminiTier, f64, Option<String>)>, Option<String>)> {
     // Step 1: loadCodeAssist → 获取项目 ID。
     let load_body = serde_json::json!({
         "metadata": {
@@ -141,6 +207,7 @@ pub fn query_gemini_quota(token: &str) -> anyhow::Result<Vec<(GeminiTier, f64, O
     let load_raw = curl_post(LOAD_CODE_ASSIST, token, &load_body.to_string())?;
     let load: serde_json::Value = serde_json::from_str(&load_raw)
         .map_err(|e| anyhow::anyhow!("Failed to parse loadCodeAssist response: {e}"))?;
+    let plan_name = code_assist_plan(load_raw.as_bytes());
 
     let project_id = load
         .get("cloudaicompanionProject")
@@ -218,12 +285,20 @@ pub fn query_gemini_quota(token: &str) -> anyhow::Result<Vec<(GeminiTier, f64, O
         GeminiTier::Other => 3,
     });
     let _ = sort_order;
-    Ok(out)
+    Ok((out, plan_name))
 }
 
 /// 便捷：把 Gemini 配额转换为 `Usage`（取 Pro/Flash 中最高已用）。
 pub fn gemini_quota_to_usage(
     tiers: &[(GeminiTier, f64, Option<String>)],
+) -> Usage {
+    gemini_quota_to_usage_with_plan(tiers, None)
+}
+
+/// 同 [`gemini_quota_to_usage`]，`plan` 非空时拼进来源说明（如「AI Pro」）。
+pub fn gemini_quota_to_usage_with_plan(
+    tiers: &[(GeminiTier, f64, Option<String>)],
+    plan: Option<&str>,
 ) -> Usage {
     let max_util = tiers
         .iter()
@@ -240,7 +315,10 @@ pub fn gemini_quota_to_usage(
         reset_at: reset.as_deref().and_then(parse_rfc3339_secs),
         unit: "%".into(),
         currency: None,
-        source: "Gemini 官方配额（Cloud Code RPC）".into(),
+        source: match plan.filter(|p| !p.is_empty()) {
+            Some(p) => format!("Gemini 官方配额（Cloud Code RPC）· {p}"),
+            None => "Gemini 官方配额（Cloud Code RPC）".into(),
+        },
         window_secs: Some(86400),
     }
 }
@@ -285,6 +363,53 @@ mod tests {
         // 2026-11-10 12:00 UTC 应约为 1797... 秒；仅断言为正且接近。
         let expect = 1769_000_000i64;
         assert!((t - expect).abs() < 50_000_000, "t={t}");
+    }
+
+    #[test]
+    fn code_assist_plan_names() {
+        let plan = |body: &str| code_assist_plan(body.as_bytes());
+        assert_eq!(
+            plan(r#"{"currentTier":{"id":"standard-tier","name":"Gemini Code Assist"},"paidTier":{"id":"g1-pro-tier","name":"Google AI Pro"}}"#).as_deref(),
+            Some("AI Pro")
+        );
+        assert_eq!(
+            plan(r#"{"currentTier":{"id":"standard-tier","name":"Gemini Code Assist"}}"#).as_deref(),
+            Some("Paid")
+        );
+        assert_eq!(
+            plan(r#"{"currentTier":{"id":"free-tier","name":"Gemini Code Assist for individuals"}}"#).as_deref(),
+            Some("Free")
+        );
+        assert_eq!(plan(r#"{"ineligibleTiers":[]}"#), None);
+        assert_eq!(
+            plan(r#"{"paidTier":{"id":"g1-ultra-lite-tier","name":"Google AI Ultra"}}"#).as_deref(),
+            Some("AI Ultra 5x")
+        );
+        assert_eq!(
+            plan(r#"{"paidTier":{"id":"g1-ultra-tier","name":"Google AI Ultra"}}"#).as_deref(),
+            Some("AI Ultra 20x")
+        );
+        assert_eq!(
+            plan(r#"{"paidTier":{"id":"g1-ultra-tier","name":"Google AI Ultra 20x"}}"#).as_deref(),
+            Some("AI Ultra 20x")
+        );
+        assert_eq!(
+            plan(r#"{"paidTier":{"id":"other","name":"Google AI"}}"#).as_deref(),
+            Some("Google AI")
+        );
+        assert_eq!(
+            plan(r#"{"paidTier":{"id":"other","name":"中文套餐名称"}}"#).as_deref(),
+            Some("中文套餐名称")
+        );
+    }
+
+    #[test]
+    fn quota_to_usage_appends_plan_name() {
+        let tiers = vec![(GeminiTier::Pro, 25.0, None)];
+        let u = gemini_quota_to_usage_with_plan(&tiers, Some("AI Pro"));
+        assert!(u.source.contains("AI Pro"), "{}", u.source);
+        let u2 = gemini_quota_to_usage(&tiers);
+        assert!(!u2.source.contains("·"), "{}", u2.source);
     }
 
     #[test]

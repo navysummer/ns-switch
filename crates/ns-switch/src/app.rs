@@ -3114,13 +3114,16 @@ impl SwitchApp {
                 cx.notify();
                 let tool_id = tool.id_str().to_string();
                 cx.spawn(async move |this, cx| {
-                    let result = ns_usage::query_gemini_quota(&token);
+                    let result = ns_usage::query_gemini_quota_with_plan(&token);
                     this.update(cx, |this, cx| {
                         match result {
-                            Ok(tiers) => {
+                            Ok((tiers, plan)) => {
                                 this.usage.insert(
                                     tool_id.clone(),
-                                    ns_usage::gemini_quota_to_usage(&tiers),
+                                    ns_usage::gemini_quota_to_usage_with_plan(
+                                        &tiers,
+                                        plan.as_deref(),
+                                    ),
                                 );
                             }
                             Err(e) => {
