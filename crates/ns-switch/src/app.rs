@@ -605,6 +605,9 @@ pub struct SwitchApp {
     pub(crate) usage_display_trend: String,
     pub(crate) usage_display_columns: std::collections::BTreeMap<String, bool>,
     pub(crate) usage_display_status: String,
+    /// CodeBuddy 账号额度（只读查询）。
+    pub(crate) codebuddy_quota: Option<ns_usage::CodebuddyQuota>,
+    pub(crate) codebuddy_status: String,
     pub(crate) usage_auto_fetching: bool,
     /// Copilot VS Code 同步状态消息。
     pub(crate) copilot_vscode_status: String,
@@ -963,6 +966,8 @@ impl SwitchApp {
             usage_display_trend: "bar".into(),
             usage_display_columns: std::collections::BTreeMap::new(),
             usage_display_status: String::new(),
+            codebuddy_quota: None,
+            codebuddy_status: String::new(),
             usage_auto_fetching: false,
             copilot_vscode_status: String::new(),
             codex_history_buckets: Vec::new(),
@@ -8826,7 +8831,157 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(self.render_claude_accounts_card(cx))
             .child(self.render_codex_workspaces_card(cx))
             .child(self.render_pi_state_card())
+            .child(self.render_codebuddy_quota_card(cx))
             )
+    }
+
+    /// CodeBuddy 账号额度卡片（只读查询，对齐 cc-switch `codebuddy_account::quota`）。
+    fn render_codebuddy_quota_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let quota = self.codebuddy_quota.clone();
+        let status = self.codebuddy_status.clone();
+        let detail: Vec<gpui::AnyElement> = match &quota {
+            None => vec![div()
+                .text_size(px(12.))
+                .text_color(theme::text_faint())
+                .child(if status.is_empty() {
+                    "尚未查询；点击「查询额度」读取本机 CodeBuddy 凭据并只读查询".to_string()
+                } else {
+                    status.clone()
+                })
+                .into_any_element()],
+            Some(q) => {
+                let mut rows: Vec<gpui::AnyElement> = Vec::new();
+                if q.success {
+                    let title = match (&q.plan_name, q.enterprise, q.unlimited) {
+                        (Some(name), _, _) => format!("套餐：{name}"),
+                        (None, true, true) => "企业账号 · 额度不限".to_string(),
+                        (None, true, false) => "企业账号".to_string(),
+                        _ => "个人账号".to_string(),
+                    };
+                    rows.push(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(theme::text())
+                            .child(title)
+                            .into_any_element(),
+                    );
+                    rows.push(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(theme::text_dim())
+                            .child(format!(
+                                "总量 {:.0}　剩余 {:.0}　已用 {:.0}",
+                                q.total, q.remaining, q.used
+                            ))
+                            .into_any_element(),
+                    );
+                    if let Some(exp) = &q.expiries {
+                        if !exp.is_empty() {
+                            let text = exp
+                                .iter()
+                                .take(4)
+                                .map(|e| {
+                                    let when = e
+                                        .expires_at
+                                        .map(|ms| {
+                                            let days = (ms - now_ms_for_quota()) / 86_400_000;
+                                            if days <= 0 {
+                                                "即将到期".to_string()
+                                            } else {
+                                                format!("{days} 天后到期")
+                                            }
+                                        })
+                                        .unwrap_or_else(|| "不会过期".to_string());
+                                    format!("{:.0} 积分 · {when}", e.credits)
+                                })
+                                .collect::<Vec<_>>()
+                                .join("；");
+                            rows.push(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(theme::text_faint())
+                                    .child(format!("资源包到期：{text}"))
+                                    .into_any_element(),
+                            );
+                        }
+                    }
+                } else {
+                    rows.push(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(theme::danger())
+                            .child(q.error.clone().unwrap_or_else(|| "查询失败".to_string()))
+                            .into_any_element(),
+                    );
+                    rows.push(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(theme::text_faint())
+                            .child(format!("凭据状态：{}", q.credential_status))
+                            .into_any_element(),
+                    );
+                }
+                rows
+            }
+        };
+        div()
+            .flex_col()
+            .gap(px(8.))
+            .p(px(14.))
+            .rounded(px(12.))
+            .bg(theme::surface())
+            .border_1()
+            .border_color(theme::stroke())
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(widgets::section_label("CodeBuddy 账号额度"))
+                    .child(div().flex_1())
+                    .child(
+                        widgets::ghost_button("codebuddy-quota-query", "查询额度").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.query_codebuddy_quota_async(cx);
+                            }),
+                        ),
+                    ),
+            )
+            .children(detail)
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme::text_faint())
+                    .child(format!(
+                        "只读查询，不续期；凭据位置 {}",
+                        ns_usage::codebuddy_auth_dir(&crate::claude_accounts::home_dir())
+                            .join("Tencent-Cloud.coding-copilot.info")
+                            .display()
+                    )),
+            )
+    }
+
+    fn query_codebuddy_quota_async(&mut self, cx: &mut Context<Self>) {
+        let home = crate::claude_accounts::home_dir();
+        self.codebuddy_status = "查询中…".to_string();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { ns_usage::query_codebuddy_quota(&home, "zh-CN", true) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.codebuddy_status = if result.success {
+                    "查询完成".to_string()
+                } else {
+                    "查询失败".to_string()
+                };
+                this.codebuddy_quota = Some(result);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// 刷新 Claude 多账号列表（读账号表）。
@@ -23854,6 +24009,14 @@ fn welcome_row(
 }
 
 /// 供应商是否为 Coding Plan / Token Plan（按名称关键词派生，不新增字段）。
+/// 当前毫秒时间戳（本地额度到期倒计时用）。
+fn now_ms_for_quota() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 fn is_coding_plan(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("coding plan") || n.contains("token plan") || n.contains("coding-plan")

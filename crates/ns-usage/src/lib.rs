@@ -232,3 +232,5 @@ mod tests {
 
 mod display;
 pub use display::*;
+mod codebuddy;
+pub use codebuddy::*;
