@@ -3393,6 +3393,42 @@ impl SwitchApp {
             .detach();
             return;
         }
+        // 阶跃 Step Plan（Stepcode）：按 api.stepfun.* 识别并查询套餐用量。
+        if let Some((base, key)) = base_and_key.clone().filter(|(b, _)| {
+            script.is_none() && ns_usage::is_stepfun_base_url(b)
+        }) {
+            self.usage_loading
+                .insert(tool.id_str().to_string(), true);
+            cx.notify();
+            let tool_id = tool.id_str().to_string();
+            cx.spawn(async move |this, cx| {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { ns_usage::query_step_plan_usage(&base, &key) })
+                    .await;
+                this.update(cx, |this, cx| {
+                    match result {
+                        Ok(u) => {
+                            this.usage.insert(tool_id.clone(), u);
+                        }
+                        Err(e) => {
+                            this.usage.insert(
+                                tool_id.clone(),
+                                ns_usage::Usage {
+                                    source: format!("Step Plan 配额查询失败: {e}"),
+                                    ..Default::default()
+                                },
+                            );
+                        }
+                    }
+                    this.usage_loading.remove(&tool_id);
+                    cx.notify();
+                })
+                .ok();
+            })
+            .detach();
+            return;
+        }
         // 编程套餐（Kimi / 智谱 / MiniMax / ZenMux）：按 base_url 识别并自动查套餐额度。
         if script.is_none() {
             if let Some((base, key)) = base_and_key.clone() {

@@ -1037,3 +1037,8 @@
   - 新增 `crates/ns-proxy/src/capabilities.rs`（`lib.rs` 注册）：`ImageInputCapability{Supported,Unsupported,Unknown}`、`resolve_image_input_capability`、`image_input_capability_from_settings`（`modelCatalog.models`/`modelCatalog`/`models` 数组或对象形态，支持 `supportsImage`/`vision`/`input`/`modalities.input`/`inputModalities`）、`is_text_only_model_from_settings`、`image_input_capability_from_modalities`、`is_confirmed_text_only_model`（28 个精确仅文本模型后缀登记表，未知 fail-open，去 `models/` 前缀/小写/去 `[1m]` 标记）；6 单测（fail-open、登记表规范化、未确认变体、显式覆盖、settings 多形态、模态列表回落）。
   - `rectify_anthropic`：图像降级模式（Drop/TextPlaceholder）下，确认仅文本模型同时剥离 `file`/`document`/`input_audio`/`input_file` 媒体块；非仅文本模型保留；新增单测 `strips_non_image_media_for_text_only_models`。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **446 通过/0 失败**。
+
+- 2026-12-31（续135）：**阶跃 Step Plan（Stepcode）套餐用量查询**（对齐 cc-switch `services/stepcode_account/quota.rs`）。
+  - 新增 `crates/ns-usage/src/step_plan.rs`（`lib.rs` 注册）：`step_plan_usage_url`（`api.stepfun.ai` 子域 → 海外端点，否则国内 `api.stepfun.com/step_plan/v1/usage`）、`is_stepfun_base_url`（host 精确/子域匹配，防伪造后缀）、`parse_step_plan_usage`（校验 `schema_version==1`；`plan.family`：`coding` 取 `quota.windows[]` 中 `limited` 的 `five_hour`/`weekly` 已用百分比（取最高档）、`token` 聚合 `credit_buckets` 的 `subscription` 优先（无则 `topup`）计算已用百分比并在来源标注加量包占比、`none` 返回原因、未知类型报错）、`query_step_plan_usage`（curl GET Bearer + Accept，12s 超时，401/403/404/429 分别提示）；4 单测（端点解析、coding 窗口、token 积分+加量包、none/非法 schema/未知 family 拒绝）。
+  - `SwitchApp::query_usage` 新增 StepFun 主机分支（无自定义脚本时后台查询并写入 `Usage`，失败写「Step Plan 配额查询失败: …」）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **450 通过/0 失败**。
