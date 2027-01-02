@@ -507,6 +507,9 @@ pub struct SwitchApp {
     pub(crate) session_search: gpui::Entity<crate::text_field::TextField>,
     /// 待确认删除的会话路径（None = 无）。
     pub(crate) session_delete: Option<String>,
+    /// 会话多选：已选会话路径集合 + 批量删除确认列表。
+    pub(crate) session_selected: std::collections::BTreeSet<String>,
+    pub(crate) session_batch_delete: Option<Vec<String>>,
     /// 会话加载中。
     pub(crate) sessions_loading: bool,
     /// 会话来源工具（Claude/Codex）。
@@ -813,6 +816,8 @@ impl SwitchApp {
             sessions: Vec::new(),
             session_search: cx.new(|cx| crate::text_field::TextField::new("搜索会话…", cx)),
             session_delete: None,
+            session_selected: std::collections::BTreeSet::new(),
+            session_batch_delete: None,
             sessions_loading: false,
             session_tool: ns_sessions::SessionTool::Claude,
             session_viewing: None,
@@ -5108,6 +5113,7 @@ impl SwitchApp {
             this.update(cx, |this, cx| {
                 this.sessions = sessions;
                 this.sessions_loading = false;
+                this.session_selected.clear();
                 cx.notify();
             })
             .ok();
@@ -5790,6 +5796,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.mcp.sync_targets_open = None;
         } else if self.mcp.dialog_open {
             self.mcp.dialog_open = false;
+        } else if self.session_batch_delete.is_some() {
+            self.session_batch_delete = None;
+        } else if self.session_delete.is_some() {
+            self.session_delete = None;
         } else if self.annual_open {
             self.annual_open = false;
         } else if self.pi_res_open {
@@ -13132,7 +13142,27 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 cx.listener(|this, _, _, cx| {
                                     this.load_sessions(cx);
                                 }),
-                            )),
+                            ))
+                            .when(!self.session_selected.is_empty(), |el| {
+                                el.child(widgets::ghost_button(
+                                    ("sessions-clear-selected", 0usize),
+                                    format!("清空选择（{}）", self.session_selected.len()),
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.session_selected.clear();
+                                    cx.notify();
+                                })))
+                                .child(widgets::danger_button(
+                                    ("sessions-delete-selected", 0usize),
+                                    format!("删除选中（{}）", self.session_selected.len()),
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.session_batch_delete = Some(
+                                        this.session_selected.iter().cloned().collect(),
+                                    );
+                                    cx.notify();
+                                })))
+                            }),
                     ),
             
             )
@@ -13253,6 +13283,27 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.open_session_view(path.clone(), cx);
                                     }))
+                                    .child({
+                                        let checked = self.session_selected.contains(&s.path);
+                                        let sp = s.path.clone();
+                                        div()
+                                            .id(("session-check", gi * 1000 + si))
+                                            .w(px(18.))
+                                            .text_size(px(13.))
+                                            .text_color(if checked {
+                                                theme::accent()
+                                            } else {
+                                                theme::text_faint()
+                                            })
+                                            .cursor_pointer()
+                                            .child(if checked { "☑" } else { "☐" })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                if !this.session_selected.remove(&sp) {
+                                                    this.session_selected.insert(sp.clone());
+                                                }
+                                                cx.notify();
+                                            }))
+                                    })
                                     .child(
                                         div()
                                             .flex_1()
@@ -13298,7 +13349,72 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             }))
                     }))
             })
-            .child(if let Some(path) = delete_confirm {
+            .child(if let Some(paths) = self.session_batch_delete.clone() {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(theme::alpha(0x000000, 0.55))
+                    .child(
+                        div()
+                            .w(px(400.))
+                            .p(px(16.))
+                            .rounded(px(12.))
+                            .bg(theme::panel())
+                            .border_1()
+                            .border_color(theme::danger_a(0.4))
+                            .flex_col()
+                            .gap(px(12.))
+                            .child(
+                                div()
+                                    .text_size(px(14.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme::text())
+                                    .child(format!("删除 {} 个会话？", paths.len())),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(theme::text_dim())
+                                    .child("该操作不可撤销：将直接删除所选会话文件（不经过废纸篓）。"),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .justify_end()
+                                    .gap(px(8.))
+                                    .child(
+                                        widgets::ghost_button("session-batch-cancel", "取消")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.session_batch_delete = None;
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        widgets::danger_button(
+                                            "session-batch-confirm",
+                                            "确认删除",
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(list) =
+                                                this.session_batch_delete.clone()
+                                            {
+                                                for p in &list {
+                                                    let _ = ns_sessions::delete_session(
+                                                        std::path::Path::new(p),
+                                                    );
+                                                }
+                                                this.session_batch_delete = None;
+                                                this.session_selected.clear();
+                                                this.load_sessions(cx);
+                                            }
+                                        })),
+                                    ),
+                            ),
+                    )
+            } else if let Some(path) = delete_confirm {
                 div()
                     .absolute()
                     .inset_0()

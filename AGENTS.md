@@ -909,3 +909,8 @@
   - `ns-usage::provider_stats`：`ProviderStatRow { provider, requests, success, failed, avg_elapsed_ms, models, tools }` + `success_rate()`；`aggregate_provider_stats(&[ProxyLogRow])`（空供应商记「（未知）」，按请求数降序/名称升序）；单测 `aggregates_by_provider`。
   - 用量页新增「代理请求统计（按供应商）」区块（`render_provider_stats_section`：供应商/请求/成功率（≥95% 玉、≥80% 金、否则朱）/平均耗时/模型数/工具数，取前 50，空态提示）；数据源为本地路由 `RequestLog` 快照。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **385 通过/0 失败**。
+
+- 2026-12-31（续113）：**会话多选批量删除**（对比 cc-switch 会话多选与批量删除）。
+  - `SwitchApp` 新增 `session_selected: BTreeSet<String>`（已选会话路径）与 `session_batch_delete: Option<Vec<String>>`（批量删除确认列表）；`load_sessions` 刷新时清空选择。
+  - 会话行左侧新增多选勾选（☐/☑）；页头在有选中时显示「清空选择（N）」「删除选中（N）」；批量确认浮层（400 宽：「删除 N 个会话？」+ 不可撤销说明 + 取消/确认删除，确认后逐个 `delete_session`、清空选择并刷新）；Esc 关闭单删/批删确认浮层。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **385 通过/0 失败**。
