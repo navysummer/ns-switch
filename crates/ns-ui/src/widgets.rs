@@ -15,11 +15,17 @@ pub fn brand_mark(size: f32) -> Div {
         .justify_center()
         .bg(theme::gold_gradient())
         .border_1()
-        .border_color(theme::alpha(0xffe6b8, 0.55))
+        .border_color(theme::alpha(0xffebc8, 0.45))
         .text_color(theme::dark_text())
         .font_family(theme::SERIF_FONT)
         .font_weight(FontWeight::BOLD)
         .text_size(px(size * 0.42))
+        .shadow(vec![gpui::BoxShadow {
+            color: theme::alpha(0xc9a25f, 0.55),
+            offset: gpui::point(gpui::px(0.), gpui::px(6.)),
+            blur_radius: gpui::px(18.),
+            spread_radius: gpui::px(-4.),
+        }])
         .child("切")
 }
 
@@ -37,9 +43,17 @@ pub fn primary_button(
         .justify_center()
         .rounded(px(6.))
         .bg(theme::action_background())
+        .border_1()
+        .border_color(theme::alpha(0xffebc8, 0.35))
         .text_color(theme::dark_text())
         .font_weight(FontWeight::SEMIBOLD)
         .text_size(px(13.))
+        .shadow(vec![gpui::BoxShadow {
+            color: theme::alpha(0xc9a25f, 0.45),
+            offset: gpui::point(gpui::px(0.), gpui::px(6.)),
+            blur_radius: gpui::px(20.),
+            spread_radius: gpui::px(-6.),
+        }])
         .cursor_pointer()
         .hover(|style| style.opacity(0.92))
         .active(|style| style.opacity(0.85))

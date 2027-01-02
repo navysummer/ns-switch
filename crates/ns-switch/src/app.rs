@@ -23191,6 +23191,7 @@ impl Render for SwitchApp {
             .flex()
             .flex_col()
             .bg(theme::app_background_for(mode))
+            .child(theme::classical_backdrop(mode))
             .font_family(theme::UI_FONT)
             .text_color(rgb(pal.text))
             .track_focus(&self.focus_handle)

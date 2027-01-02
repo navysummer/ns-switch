@@ -1087,3 +1087,10 @@
   - 新增 `crates/ns-switch/src/speedtest.rs`（对齐 cc-switch `services/speedtest.rs`）：`EndpointLatency`、`sanitize_timeout`（默认 8，钳 2–30）、`validate_url`（仅 http/https + 主机）、`probe_one`（curl `-w "%{http_code} %{time_total}" -I --max-time`，可选供应商代理环境）、`test_endpoints`（线程并发、保序）、`latency_label`（`HTTP 200 · 120 ms` / `失败：…`）；4 单测。
   - 对话框「测试连接」改走 `speedtest::test_endpoints`（显示 HTTP 码 + 延迟 ms）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **462 通过/0 失败**。
+
+- 2026-12-31（续143）：**界面风格改古风暖墨金**（参照 navysummer/MusicPlayer `src/style.css`）。
+  - **主题令牌**（`ns-ui::theme`）：深色改暖墨金 `--bg-0 #0f0d0a / bg-1 #17130d / bg-2 #211a11 / panel #201a11 / text #f0e6d2 / dim #b8a98c / faint #8a7c63 / accent #c9a25f / accent-2 #a57a3d / accent-3 #d8b97f / jade #6f9b8a / cinnabar #b0564a / danger #cf6b5e`；浅色改宣纸米色（bg #f6efe0、surface #fffaf0、accent #a57a3d、玉/朱语义色）；模式色改玉/金/朱（直连玉、路由金、聚合朱），软底色/描边/路由与聚合文字同步暖化。
+  - **字体**：`UI_FONT` / `SERIF_FONT` 均改 `Songti SC`（宋体古风），全应用根节点继承宋体；品牌徽标「切」保持宋体。
+  - **古风背景层**：`theme::classical_backdrop(mode)` 在根背景叠加三团柔光晕（右上金 / 左侧玉 / 底部朱，带大半径投影柔化）+ 6 处彩色星点（对应 MusicPlayer `body::before` 墨脉星点），位于内容之下。
+  - **主按钮与品牌**：`action_background()` 改鎏金渐变（accent-3 → accent-2，135°），深字 `#221407`；`primary_button` 加亮金描边与金色柔光投影；`brand_mark` 加金色投影与亮描边。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` 通过；实机截图 `/tmp/ns_gufeng3.png`（宋体、暖墨金底色、右上金光晕、鎏金「添加供应商」按钮、金色「切」印章徽标）。

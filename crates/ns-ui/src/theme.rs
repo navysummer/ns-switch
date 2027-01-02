@@ -2,62 +2,63 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use gpui::{Background, Hsla, linear_color_stop, linear_gradient, rgb};
+use gpui::{Background, BoxShadow, Div, Hsla, linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgb};
 
-// cc-switch v7 设计 token（对比源：src/index.css `:root` / `.dark`）。
-pub const BG_0: u32 = 0x1c1c1e;
-pub const BG_1: u32 = 0x161618;
-pub const BG_2: u32 = 0x26262a;
-pub const PANEL_SOLID: u32 = 0x2e2e33;
-pub const TEXT: u32 = 0xe4e4e7;
-pub const TEXT_DIM: u32 = 0xababb3;
-pub const TEXT_FAINT: u32 = 0x9a9aa2;
-pub const ACCENT: u32 = 0xfb923c;
-pub const ACCENT_2: u32 = 0xea580c;
-pub const ACCENT_3: u32 = 0xf97316;
-pub const JADE: u32 = 0x4ade80;
-pub const CINNABAR: u32 = 0xfbbf24;
-pub const DANGER: u32 = 0xf87171;
-pub const STROKE: u32 = 0x3d3d43;
-pub const DARK_TEXT: u32 = 0xffffff;
-/// 实心操作按钮底色（深色 `--action-bg`）。
-pub const ACTION_DARK: u32 = 0xea580c;
-/// 实心操作按钮底色（浅色 `--action-bg`）。
-pub const ACTION_LIGHT: u32 = 0xf97316;
+// 古风暖墨金设计 token（参照 navysummer/MusicPlayer `src/style.css` `:root`）。
+pub const BG_0: u32 = 0x0f0d0a;
+pub const BG_1: u32 = 0x17130d;
+pub const BG_2: u32 = 0x211a11;
+pub const PANEL_SOLID: u32 = 0x201a11;
+pub const TEXT: u32 = 0xf0e6d2;
+pub const TEXT_DIM: u32 = 0xb8a98c;
+pub const TEXT_FAINT: u32 = 0x8a7c63;
+pub const ACCENT: u32 = 0xc9a25f;
+pub const ACCENT_2: u32 = 0xa57a3d;
+pub const ACCENT_3: u32 = 0xd8b97f;
+pub const JADE: u32 = 0x6f9b8a;
+pub const CINNABAR: u32 = 0xb0564a;
+pub const DANGER: u32 = 0xcf6b5e;
+pub const STROKE: u32 = 0x3a3024;
+/// 金色按钮上的深色文字（MusicPlayer 主按钮深字 `#221407`）。
+pub const DARK_TEXT: u32 = 0x221407;
+/// 实心操作按钮底色（保留常量名，古风主按钮为鎏金渐变）。
+pub const ACTION_DARK: u32 = ACCENT;
+/// 实心操作按钮底色（浅色主题同为鎏金）。
+pub const ACTION_LIGHT: u32 = 0xa57a3d;
 
 // ===========================================================================
-// 浅色主题令牌（cc-switch v7 `:root`）。
+// 浅色主题令牌（宣纸米色古风）。
 // ===========================================================================
-pub const LIGHT_BG_0: u32 = 0xffffff;
-pub const LIGHT_BG_1: u32 = 0xf5f5f7;
-pub const LIGHT_BG_2: u32 = 0xefeff2;
-pub const LIGHT_PANEL: u32 = 0xffffff;
-pub const LIGHT_TEXT: u32 = 0x18181b;
-pub const LIGHT_TEXT_DIM: u32 = 0x52525b;
-pub const LIGHT_TEXT_FAINT: u32 = 0x65656e;
-pub const LIGHT_ACCENT: u32 = 0xc2410c;
-pub const LIGHT_ACCENT_2: u32 = 0xea620a;
-pub const LIGHT_ACCENT_3: u32 = 0xf97316;
-pub const LIGHT_STROKE: u32 = 0xe4e4e7;
-/// cc-switch 浅色语义色（`--success` / `--warning` / `--danger`）。
-pub const LIGHT_JADE: u32 = 0x16a34a;
-pub const LIGHT_CINNABAR: u32 = 0xd97706;
-pub const LIGHT_DANGER: u32 = 0xdc2626;
-/// cc-switch 深色语义底（成功/告警/危险软色）。
-pub const DARK_SUCCESS_SOFT: u32 = 0x0f2b1a;
-pub const DARK_WARNING_SOFT: u32 = 0x33260a;
-pub const DARK_DANGER_SOFT: u32 = 0x3a1414;
-/// cc-switch 浅色语义底。
-pub const LIGHT_SUCCESS_SOFT: u32 = 0xe8f7ee;
-pub const LIGHT_WARNING_SOFT: u32 = 0xfef3c7;
-pub const LIGHT_DANGER_SOFT: u32 = 0xfee2e2;
-/// 模式色（cc-switch `--direct-*` / `--route-*` / `--stack-*`）。
-pub const DIRECT_FILL: u32 = 0x4a8fd9;
-pub const ROUTE_FILL: u32 = 0x2a9d8f;
-pub const STACK_FILL: u32 = 0xa78bfa;
-pub const LIGHT_DIRECT_FILL: u32 = 0x0a84ff;
-pub const LIGHT_ROUTE_FILL: u32 = 0x0d9488;
-pub const LIGHT_STACK_FILL: u32 = 0x7c3aed;
+pub const LIGHT_BG_0: u32 = 0xf6efe0;
+pub const LIGHT_BG_1: u32 = 0xefe5d0;
+pub const LIGHT_BG_2: u32 = 0xe8dcc4;
+pub const LIGHT_PANEL: u32 = 0xfbf5e8;
+pub const LIGHT_TEXT: u32 = 0x2b2118;
+pub const LIGHT_TEXT_DIM: u32 = 0x6b5a45;
+pub const LIGHT_TEXT_FAINT: u32 = 0x8a7c63;
+pub const LIGHT_ACCENT: u32 = 0xa57a3d;
+pub const LIGHT_ACCENT_2: u32 = 0x8a6b35;
+pub const LIGHT_ACCENT_3: u32 = 0xc9a25f;
+pub const LIGHT_STROKE: u32 = 0xd8c7a8;
+/// 浅色语义色（玉/朱/危险）。
+pub const LIGHT_JADE: u32 = 0x4f7d6c;
+pub const LIGHT_CINNABAR: u32 = 0xa8473b;
+pub const LIGHT_DANGER: u32 = 0xb23b30;
+/// 深色语义软底（玉/金/朱）。
+pub const DARK_SUCCESS_SOFT: u32 = 0x1b2a22;
+pub const DARK_WARNING_SOFT: u32 = 0x33260f;
+pub const DARK_DANGER_SOFT: u32 = 0x3a1a16;
+/// 浅色语义软底。
+pub const LIGHT_SUCCESS_SOFT: u32 = 0xe3efe8;
+pub const LIGHT_WARNING_SOFT: u32 = 0xf8ecd2;
+pub const LIGHT_DANGER_SOFT: u32 = 0xf6e0da;
+/// 模式色（直连/路由/聚合，古风配色：玉/金/朱）。
+pub const DIRECT_FILL: u32 = 0x6f9b8a;
+pub const ROUTE_FILL: u32 = 0xc9a25f;
+pub const STACK_FILL: u32 = 0xb0564a;
+pub const LIGHT_DIRECT_FILL: u32 = 0x4f7d6c;
+pub const LIGHT_ROUTE_FILL: u32 = 0xa57a3d;
+pub const LIGHT_STACK_FILL: u32 = 0xa8473b;
 
 /// 主题模式（设置页切换）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,8 +202,8 @@ impl Palette {
             bg_1: BG_1,
             bg_2: BG_2,
             panel: PANEL_SOLID,
-            surface: 0x2e2e33,
-            surface_alt: 0x313136,
+            surface: 0x261d12,
+            surface_alt: 0x2e2417,
             text: TEXT,
             text_dim: TEXT_DIM,
             text_faint: TEXT_FAINT,
@@ -220,8 +221,8 @@ impl Palette {
             bg_1: LIGHT_BG_1,
             bg_2: LIGHT_BG_2,
             panel: LIGHT_PANEL,
-            surface: 0xffffff,
-            surface_alt: 0xe4e4ea,
+            surface: 0xfffaf0,
+            surface_alt: 0xf2e8d4,
             text: LIGHT_TEXT,
             text_dim: LIGHT_TEXT_DIM,
             text_faint: LIGHT_TEXT_FAINT,
@@ -284,21 +285,21 @@ pub enum ModeColor {
 }
 /// 路由/聚合软底与文字（cc-switch `--route-soft` / `--route-text` / `--stack-soft` / `--stack-text`）。
 pub fn route_soft() -> Hsla {
-    if is_light() { color(0xe7f6f4) } else { alpha(0x2a9d8f, 0.12) }
+    if is_light() { color(0xf4ead4) } else { alpha(0xc9a25f, 0.14) }
 }
 pub fn route_text() -> Hsla {
-    color(if is_light() { 0x06726b } else { 0x7cc4ba })
+    color(if is_light() { 0x8a6b35 } else { 0xd8b97f })
 }
 pub fn stack_soft() -> Hsla {
-    if is_light() { color(0xf2ecfe) } else { alpha(0x8b74d6, 0.12) }
+    if is_light() { color(0xf3e0dc) } else { alpha(0xb0564a, 0.16) }
 }
 pub fn stack_text() -> Hsla {
-    color(if is_light() { 0x6d28d9 } else { 0xb5a6e3 })
+    color(if is_light() { 0xa8473b } else { 0xd98f84 })
 }
 
 /// 强描边（cc-switch `--border-strong`）。
 pub fn border_strong() -> Hsla {
-    color(if is_light() { 0xcfcfd6 } else { 0x4a4a52 })
+    color(if is_light() { 0xd8c7a8 } else { 0x5a4a32 })
 }
 
 /// 卡片表面（cc-switch `--bg-card`）。
@@ -355,7 +356,86 @@ pub fn app_background_for(mode: ThemeMode) -> Background {
     )
 }
 
-pub const UI_FONT: &str = "-apple-system";
+/// 古风背景装饰层（参照 MusicPlayer：三团径向光晕 + 星点墨脉，置于内容之下）。
+///
+/// 返回绝对定位、铺满父容器的装饰 div（含柔光金/玉/朱光晕与 6 处彩色星点）。
+pub fn classical_backdrop(mode: ThemeMode) -> Div {
+    let light = mode.effective() == ThemeMode::Light;
+    let (accent3, jade, cinnabar) = if light {
+        (LIGHT_ACCENT_3, LIGHT_JADE, LIGHT_CINNABAR)
+    } else {
+        (ACCENT_3, JADE, CINNABAR)
+    };
+    let glow = |hex: u32, opacity: f32, blur: f32| -> Vec<BoxShadow> {
+        vec![BoxShadow {
+            color: alpha(hex, opacity),
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(blur),
+            spread_radius: px(0.),
+        }]
+    };
+    // 6 处星点（MusicPlayer `body::before` 的 380px 周期纹理）。
+    let stars: [(f32, f32, u32, f32); 6] = [
+        (0.12, 0.18, accent3, 1.4),
+        (0.68, 0.32, jade, 1.2),
+        (0.30, 0.74, cinnabar, 1.6),
+        (0.85, 0.60, accent3, 1.2),
+        (0.52, 0.12, accent3, 1.4),
+        (0.08, 0.48, jade, 1.2),
+    ];
+    let star_opacity = if light { 0.18 } else { 0.28 };
+    let mut el = gpui::div()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        // 右上金色光晕（对应 MusicPlayer 88% -12% 金晕）。
+        .child(
+            gpui::div()
+                .absolute()
+                .top(px(-160.))
+                .right(px(-120.))
+                .size(px(560.))
+                .rounded_full()
+                .bg(alpha(accent3, if light { 0.05 } else { 0.025 }))
+                .shadow(glow(accent3, if light { 0.10 } else { 0.14 }, 260.)),
+        )
+        // 左侧玉色光晕（-12% 16%）。
+        .child(
+            gpui::div()
+                .absolute()
+                .top(px(40.))
+                .left(px(-180.))
+                .size(px(460.))
+                .rounded_full()
+                .bg(alpha(jade, if light { 0.035 } else { 0.015 }))
+                .shadow(glow(jade, if light { 0.07 } else { 0.09 }, 220.)),
+        )
+        // 底部朱色光晕（50% 110%）。
+        .child(
+            gpui::div()
+                .absolute()
+                .bottom(px(-180.))
+                .left(px(260.))
+                .size(px(420.))
+                .rounded_full()
+                .bg(alpha(cinnabar, if light { 0.025 } else { 0.01 }))
+                .shadow(glow(cinnabar, if light { 0.05 } else { 0.06 }, 200.)),
+        );
+    for (x, y, hex, size) in stars {
+        el = el.child(
+            gpui::div()
+                .absolute()
+                .left(relative(x))
+                .top(relative(y))
+                .size(px(size))
+                .rounded_full()
+                .bg(alpha(hex, star_opacity)),
+        );
+    }
+    el
+}
+
+pub const UI_FONT: &str = "Songti SC";
 pub const SERIF_FONT: &str = "Songti SC";
 pub const MONO_FONT: &str = "Menlo";
 
@@ -377,10 +457,19 @@ pub fn app_background() -> Background {
     )
 }
 
-/// 实心操作按钮底色（cc-switch `bg-action`；深色 #ea580c，浅色 #f97316）。
+/// 实心操作按钮底色（古风鎏金渐变 `--grad`：亮金 → 金 → 暗金）。
 pub fn action_background() -> Background {
-    let hex = if active_palette().bg_0 == LIGHT_BG_0 { ACTION_LIGHT } else { ACTION_DARK };
-    color(hex).into()
+    let (a3, a, a2) = if is_light() {
+        (LIGHT_ACCENT_3, LIGHT_ACCENT, LIGHT_ACCENT_2)
+    } else {
+        (ACCENT_3, ACCENT, ACCENT_2)
+    };
+    let _ = a;
+    linear_gradient(
+        135.,
+        linear_color_stop(color(a3), 0.),
+        linear_color_stop(color(a2), 1.),
+    )
 }
 
 /// 主实心按钮背景（沿用旧名，语义已对齐 cc-switch 的 `--action-bg`）。
