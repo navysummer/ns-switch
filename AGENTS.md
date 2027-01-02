@@ -1081,3 +1081,9 @@
   - **云同步加密**：新增 `crates/ns-store/src/sync_crypto.rs`（对齐 cc-switch `services/sync_crypto.rs`）：AES-256-GCM + PBKDF2-HMAC-SHA256（600,000 轮），格式 `CCSWITCH ENC v2 || SALT(16) || NONCE(12) || CIPHERTEXT+TAG`（与 cc-switch 产物互通）；`encrypt`/`decrypt`/`is_encrypted`/`compute_key_check`/`verify_key_check` + `KeyCheckResult`；3 单测（roundtrip/错口令/格式校验/密钥校验）。`ns-store` 新增 `ring = "0.17"` 依赖。
   - **同步配置加密接线**：`SyncConfig.encryption_password`（`#[serde(default)]` 向后兼容）；`sync_push`（WebDAV/S3）在口令非空时加密为 `config.json.enc` 上传（临时文件清理），`sync_pull` 对应拉取并解密（解密失败明确报错）；设置页云同步分区新增「加密口令」输入框。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **457 通过/0 失败**（ns-store 新增 3 项）。
+
+- 2026-12-31（续142）：**环境变量删除备份 + 端点测速（对齐 env_manager / speedtest）**。
+  - `envcheck` 新增 `EnvBackupInfo`、`env_backup_dir`（`~/.ns-switch/backups/env`）、`delete_env_vars`（先写 `env-backup-<ts>.json` 备份，再自底向上删行避免行号偏移；失败保留备份并报错）+ `civil_from_days` 时间戳换算；`EnvConflict` 加 Serialize/Deserialize；app 层 `confirm_remove_env_conflict` 改走批量删除并显示备份路径；新增 `delete_env_vars_backs_up_and_removes_bottom_up` 单测。
+  - 新增 `crates/ns-switch/src/speedtest.rs`（对齐 cc-switch `services/speedtest.rs`）：`EndpointLatency`、`sanitize_timeout`（默认 8，钳 2–30）、`validate_url`（仅 http/https + 主机）、`probe_one`（curl `-w "%{http_code} %{time_total}" -I --max-time`，可选供应商代理环境）、`test_endpoints`（线程并发、保序）、`latency_label`（`HTTP 200 · 120 ms` / `失败：…`）；4 单测。
+  - 对话框「测试连接」改走 `speedtest::test_endpoints`（显示 HTTP 码 + 延迟 ms）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **462 通过/0 失败**。

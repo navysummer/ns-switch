@@ -22328,18 +22328,15 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         let Some((tool, c)) = self.env_remove_pending.take() else {
             return;
         };
-        let r = crate::envcheck::remove_line(
-            std::path::Path::new(&c.source_path),
-            &c.var_name,
-            c.line_no,
-        );
+        let r = crate::envcheck::delete_env_vars(std::slice::from_ref(&c));
         self.env_conflict_status = match r {
-            Ok(()) => format!(
-                "已删除 {}（{}）：{}:{}（已留 .bak 备份）",
+            Ok(info) => format!(
+                "已删除 {}（{}）：{}:{}（已备份到 {}）",
                 c.var_name,
                 tool.label(),
                 c.source_path,
-                c.line_no
+                c.line_no,
+                info.backup_path
             ),
             Err(e) => format!("删除失败：{e}"),
         };

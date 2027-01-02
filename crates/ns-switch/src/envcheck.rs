@@ -8,9 +8,10 @@
 use std::path::{Path, PathBuf};
 
 use ns_presets::Tool;
+use serde::{Deserialize, Serialize};
 
 /// 一条环境变量冲突。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnvConflict {
     /// 变量名（如 `ANTHROPIC_BASE_URL`）。
     pub var_name: String,
@@ -193,7 +194,7 @@ pub fn remove_line(path: &Path, var_name: &str, line_no: usize) -> std::io::Resu
 
 #[cfg(test)]
 mod tests {
-    use super::{conflicts_for_tool, parse_export, remove_line};
+    use super::*;
     use ns_presets::Tool;
 
     #[test]
@@ -266,4 +267,125 @@ mod tests {
         assert!(remove_line(&file, "ANTHROPIC_API_KEY", 2).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn delete_env_vars_backs_up_and_removes_bottom_up() {
+        let dir = std::env::temp_dir().join(format!("ns-env-del-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let rc = dir.join(".zshrc");
+        std::fs::write(
+            &rc,
+            "export ANTHROPIC_BASE_URL=https://a\nexport ANTHROPIC_API_KEY=k1\n",
+        )
+        .unwrap();
+        // 备份目录指向临时目录。
+        unsafe {
+            std::env::set_var("NS_SWITCH_HOME", dir.join("home"));
+        }
+        let conflicts = vec![
+            EnvConflict {
+                var_name: "ANTHROPIC_BASE_URL".into(),
+                var_value: "https://a".into(),
+                source_path: rc.to_string_lossy().into_owned(),
+                line_no: 1,
+            },
+            EnvConflict {
+                var_name: "ANTHROPIC_API_KEY".into(),
+                var_value: "k1".into(),
+                source_path: rc.to_string_lossy().into_owned(),
+                line_no: 2,
+            },
+        ];
+        let info = delete_env_vars(&conflicts).expect("delete");
+        assert!(std::path::Path::new(&info.backup_path).is_file());
+        let left = std::fs::read_to_string(&rc).unwrap();
+        assert!(!left.contains("ANTHROPIC_BASE_URL"));
+        assert!(!left.contains("ANTHROPIC_API_KEY"));
+        let bak = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .any(|e| e.file_name().to_string_lossy().contains(".bak"));
+        assert!(bak, "删除前应留 .bak 备份");
+        unsafe {
+            std::env::remove_var("NS_SWITCH_HOME");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// 删除环境变量前的备份信息（对齐 cc-switch `env_manager::BackupInfo`）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnvBackupInfo {
+    pub backup_path: String,
+    pub timestamp: String,
+    pub conflicts: Vec<EnvConflict>,
+}
+
+/// 环境变量备份目录（`<NS_SWITCH_HOME|~/.ns-switch>/backups/env`）。
+pub fn env_backup_dir() -> PathBuf {
+    let home = std::env::var_os("NS_SWITCH_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".ns-switch")))
+        .unwrap_or_else(|| PathBuf::from(".ns-switch"));
+    home.join("backups").join("env")
+}
+
+/// 批量删除环境变量冲突（先写备份，再自底向上删行避免行号偏移）。
+///
+/// 对齐 cc-switch `env_manager::delete_env_vars`：删除失败时保留备份并返回错误。
+pub fn delete_env_vars(conflicts: &[EnvConflict]) -> Result<EnvBackupInfo, String> {
+    let dir = env_backup_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建备份目录失败: {e}"))?;
+    let timestamp = {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        // YYYYMMDD_HHMMSS（UTC，简单换算）。
+        let days = secs / 86400;
+        let rem = secs % 86400;
+        let (y, m, d) = civil_from_days(days as i64);
+        format!(
+            "{y:04}{m:02}{d:02}_{:02}{:02}{:02}",
+            rem / 3600,
+            (rem % 3600) / 60,
+            rem % 60
+        )
+    };
+    let backup_file = dir.join(format!("env-backup-{timestamp}.json"));
+    let info = EnvBackupInfo {
+        backup_path: backup_file.to_string_lossy().to_string(),
+        timestamp,
+        conflicts: conflicts.to_vec(),
+    };
+    let json = serde_json::to_string_pretty(&info).map_err(|e| format!("序列化备份失败: {e}"))?;
+    std::fs::write(&backup_file, json).map_err(|e| format!("写入备份失败: {e}"))?;
+
+    let mut ordered: Vec<&EnvConflict> = conflicts.iter().collect();
+    ordered.sort_by_key(|c| {
+        std::cmp::Reverse((c.source_path.clone(), c.line_no))
+    });
+    for c in ordered {
+        if let Err(e) = remove_line(Path::new(&c.source_path), &c.var_name, c.line_no) {
+            return Err(format!(
+                "删除环境变量失败: {e}. 备份已保存到: {}",
+                info.backup_path
+            ));
+        }
+    }
+    Ok(info)
+}
+
+/// 公历天数（自 1970-01-01）→ (年, 月, 日)。
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (if m <= 2 { y + 1 } else { y }, m as u32, d as u32)
 }

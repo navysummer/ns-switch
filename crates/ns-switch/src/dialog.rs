@@ -756,21 +756,25 @@ fn form_and_preview(
                                         let result = cx
                                             .background_executor()
                                             .spawn(async move {
-                                                std::process::Command::new("curl")
-                                                    .args(["-sS", "-o", "/dev/null", "-m", "8", "-w", "%{http_code}", "-I", &test_url])
-                                                    .output()
+                                                crate::speedtest::test_endpoints(
+                                                    vec![test_url],
+                                                    Some(8),
+                                                    None,
+                                                )
+                                                .into_iter()
+                                                .next()
                                             })
                                             .await;
                                         let msg = match result {
-                                            Ok(o) => {
-                                                let code = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                                                if o.status.success() || (!code.is_empty() && code != "000") {
-                                                    format!("HTTP {code} · {url}")
+                                            Some(r) => {
+                                                let label = crate::speedtest::latency_label(&r);
+                                                if r.status.is_some() {
+                                                    format!("{label} · {url}")
                                                 } else {
-                                                    format!("无法连接 · {url}")
+                                                    format!("无法连接（{label}） · {url}")
                                                 }
                                             }
-                                            Err(e) => format!("执行 curl 失败: {e}"),
+                                            None => format!("无法连接 · {url}"),
                                         };
                                         this.update(cx, |this, cx| {
                                             this.status = format!("连通性测试：{msg}");
