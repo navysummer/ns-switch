@@ -5990,14 +5990,22 @@ impl SwitchApp {
         cx.notify();
         let sessions = self.sessions.clone();
         cx.spawn(async move |this, cx| {
-            let hits = cx
+            let result = cx
                 .background_executor()
-                .spawn(async move { ns_sessions::search_session_contents(&sessions, &query) })
+                .spawn(async move {
+                    let index_path = ns_sessions::default_index_path();
+                    ns_sessions::search_with_index(&sessions, &query, &index_path)
+                })
                 .await;
             this.update(cx, |this, cx| {
                 this.session_content_scanning = false;
-                this.session_content_msg = format!("正文命中 {} 个会话", hits.len());
-                this.session_content_hits = hits;
+                this.session_content_msg = format!(
+                    "正文命中 {} 个会话（索引复用 {}，更新 {}）",
+                    result.hits.len(),
+                    result.reused,
+                    result.updated
+                );
+                this.session_content_hits = result.hits;
                 cx.notify();
             })
             .ok();

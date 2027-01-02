@@ -7,6 +7,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+mod content_index;
+pub use content_index::*;
+
 /// 会话来源工具。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionTool {

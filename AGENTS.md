@@ -977,3 +977,8 @@
   - `ns-mcp::manager::scan_project_mcp(dir)`：扫描项目目录内 11 个工具的项目级 MCP 配置（Claude `.mcp.json`、Codex `.codex/config.toml`、Gemini `.gemini/settings.json`、OpenCode `opencode.json`、GrokBuild `.grok/config.toml`、Kimi `.kimi-code/config.toml`、OpenClaw `.openclaw/openclaw.json`、Hermes `.hermes/config.yaml`、Pi `.pi/mcp.json`、Mcode `.minimax/mcp.json`、Omp `.omp/mcp.json`），按 JSON/TOML/YAML 提取服务器名并排序，返回 `(Tool, 路径, 服务器名)`；单测 `scan_project_mcp_finds_multiple_tools`。
   - MCP 页「项目作用域」读取改为调用 `scan_project_mcp`，结果按工具分行显示（`工具 · 相对路径：服务器列表`）与总数；移除仅 Claude/Codex 的旧实现及 `codex_project_mcp_names`（相关 2 旧单测由新单测覆盖）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **412 通过/0 失败**。
+
+- 2026-12-31（续124）：**会话正文搜索增量索引**（对比 cc-switch 会话内容搜索体验增强）。
+  - 新增 `crates/ns-sessions/src/content_index.rs`（`lib.rs` 注册）：`ContentIndex`/`IndexEntry`（`mtime_ms` + `size` + `text_lower`，版本号 `INDEX_VERSION`）、`default_index_path`（`NS_SWITCH_HOME` 优先，否则 `~/.ns-switch/session-index.json`）、`load_index`/`save_index`（原子写）、`IndexSearchResult{hits,reused,updated}`、`search_with_index`（按 mtime+大小判断缓存失效，未变更复用、变更重读、不在会话列表的条目清理并写回）；2 单测（复用/失效/清理往返、默认路径文件名）。
+  - 应用层 `search_session_contents` 改用 `search_with_index`，状态消息显示「正文命中 N 个会话（索引复用 X，更新 Y）」。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **414 通过/0 失败**。
