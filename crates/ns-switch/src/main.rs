@@ -31,6 +31,7 @@ mod ip_diag;
 mod logging;
 mod assets;
 mod claude_accounts;
+mod tool_probe;
 mod reachability;
 mod codex_history;
 mod codex_workspaces;

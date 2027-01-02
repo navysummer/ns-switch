@@ -565,6 +565,12 @@ pub struct SwitchApp {
     pub(crate) claude_accounts: Vec<crate::claude_accounts::ClaudeAccount>,
     pub(crate) claude_accounts_current: Option<String>,
     pub(crate) claude_accounts_msg: String,
+    /// 应用页工具探测结果 / 上次检查时间 / 检查中 / 状态消息 / 正在安装升级的工具。
+    pub(crate) apps_probe: Vec<(Tool, Option<crate::tool_probe::ToolProbe>)>,
+    pub(crate) apps_checked_at: Option<i64>,
+    pub(crate) apps_checking: bool,
+    pub(crate) apps_msg: String,
+    pub(crate) apps_busy: Option<String>,
     /// Codex workspace（组织）名称查询结果与状态。
     pub(crate) codex_workspaces: Vec<(String, Option<String>)>,
     pub(crate) codex_workspaces_msg: String,
@@ -903,6 +909,11 @@ impl SwitchApp {
             claude_accounts: Vec::new(),
             claude_accounts_current: None,
             claude_accounts_msg: String::new(),
+            apps_probe: Vec::new(),
+            apps_checked_at: None,
+            apps_checking: false,
+            apps_msg: String::new(),
+            apps_busy: None,
             codex_workspaces: Vec::new(),
             codex_workspaces_msg: String::new(),
             sessions: Vec::new(),
@@ -1597,6 +1608,9 @@ impl SwitchApp {
         }
         self.page = page;
         // 进入设置页刷新 Codex 会话目录占用。
+        if page == Page::Apps && self.apps_probe.is_empty() {
+            self.refresh_apps_probe(cx);
+        }
         if page == Page::Accounts {
             self.refresh_claude_accounts();
         }
@@ -19924,11 +19938,328 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
 
 
     /// 渲染应用管理页：受管 CLI 工具应用清单（能力/当前供应商/配置路径）。
-    fn render_apps_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let (providers, current) = {
+    /// 后台探测全部工具的安装路径与版本（应用页）。
+    fn refresh_apps_probe(&mut self, cx: &mut Context<Self>) {
+        if self.apps_checking {
+            return;
+        }
+        self.apps_checking = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let probes = cx
+                .background_executor()
+                .spawn(async move { crate::tool_probe::probe_all() })
+                .await;
+            this.update(cx, |this, cx| {
+                this.apps_probe = probes;
+                this.apps_checking = false;
+                this.apps_checked_at = Some(
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs() as i64)
+                        .unwrap_or(0),
+                );
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 安装/升级某工具：后台执行安装命令，完成后刷新探测。
+    fn run_app_install(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        let cmd = crate::tool_probe::install_command(tool).to_string();
+        if cmd.starts_with("请参考") || cmd.starts_with("从 http") {
+            self.apps_msg = format!("{}：{}", tool.label(), cmd);
+            cx.notify();
+            return;
+        }
+        self.apps_busy = Some(tool.id_str().to_string());
+        self.apps_msg = format!("正在执行：{cmd}");
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    std::process::Command::new("sh")
+                        .args(["-lc", &cmd])
+                        .output()
+                        .map(|o| (o.status.success(), String::from_utf8_lossy(&o.stderr).to_string()))
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.apps_busy = None;
+                match result {
+                    Ok((true, _)) => {
+                        this.apps_msg = format!("{} 安装/升级完成", tool.label());
+                    }
+                    Ok((false, err)) => {
+                        let brief: String = err.trim().chars().take(160).collect();
+                        this.apps_msg = format!("{} 安装失败：{brief}", tool.label());
+                    }
+                    Err(e) => {
+                        this.apps_msg = format!("{} 安装失败：{e}", tool.label());
+                    }
+                }
+                this.apps_checking = false;
+                this.refresh_apps_probe(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 切换应用显示状态：启用 → 隐藏 → 禁用 → 启用（对齐 cc-switch 三态下拉）。
+    fn cycle_app_state(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        let (enabled, visible) = {
             let store = self.store.read().expect("store lock");
-            let cfg = store.config();
-            (cfg.clone(), cfg.current.clone())
+            (store.tool_enabled(tool), store.tool_visible(tool))
+        };
+        let state = if !enabled {
+            "禁用"
+        } else if !visible {
+            "隐藏"
+        } else {
+            "启用"
+        };
+        let r = {
+            let mut store = self.store.write().expect("store lock");
+            match state {
+                "启用" => {
+                    store.set_tool_visible(tool, false)
+                }
+                "隐藏" => {
+                    let _ = store.set_tool_visible(tool, true);
+                    store.set_tool_enabled(tool, false)
+                }
+                _ => store.set_tool_enabled(tool, true),
+            }
+        };
+        self.apps_msg = match r {
+            Ok(()) => match state {
+                "启用" => format!("{} 已隐藏（侧栏不显示）", tool.label()),
+                "隐藏" => format!("{} 已禁用（不再读写其客户端配置）", tool.label()),
+                _ => format!("{} 已启用", tool.label()),
+            },
+            Err(e) => format!("保存失败：{e}"),
+        };
+        cx.notify();
+    }
+
+    fn render_apps_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let installed: Vec<Tool> = self
+            .apps_probe
+            .iter()
+            .filter(|(_, p)| p.is_some())
+            .map(|(t, _)| *t)
+            .collect();
+        let not_installed: Vec<Tool> = self
+            .apps_probe
+            .iter()
+            .filter(|(_, p)| p.is_none())
+            .map(|(t, _)| *t)
+            .collect();
+        let probe_of = |tool: Tool| -> Option<crate::tool_probe::ToolProbe> {
+            self.apps_probe
+                .iter()
+                .find(|(t, _)| *t == tool)
+                .and_then(|(_, p)| p.clone())
+        };
+        let icon_id = |tool: Tool| -> &'static str {
+            match tool {
+                Tool::Claude | Tool::ClaudeDesktop => "anthropic",
+                Tool::Codex => "openai",
+                Tool::Gemini => "google",
+                Tool::GrokBuild => "grok",
+                Tool::Opencode => "code",
+                Tool::Openclaw => "claw",
+                Tool::Hermes => "hermes",
+                Tool::Pi => "pi",
+                Tool::Mcode => "mini",
+                Tool::Kimi => "kimi",
+                Tool::Agy => "flow",
+                Tool::Omp => "omp",
+            }
+        };
+        let last_checked = self
+            .apps_checked_at
+            .map(|_| {
+                let hm = std::process::Command::new("date")
+                    .arg("+%H:%M")
+                    .output()
+                    .ok()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "--:--".into());
+                format!("上次检查 {hm}")
+            })
+            .unwrap_or_else(|| "尚未检查".to_string());
+        let updatable = installed
+            .iter()
+            .filter(|t| {
+                !crate::tool_probe::install_command(**t).starts_with("请参考")
+                    && !crate::tool_probe::install_command(**t).starts_with("从 http")
+            })
+            .count();
+        let menu_open = self.open_menu.as_deref() == Some("apps-more");
+        let row = |tool: Tool, idx: usize, last: bool| -> gpui::AnyElement {
+            let probe = probe_of(tool);
+            let state = {
+                let store = self.store.read().expect("store lock");
+                if !store.tool_enabled(tool) {
+                    "禁用"
+                } else if !store.tool_visible(tool) {
+                    "隐藏"
+                } else {
+                    "启用"
+                }
+            };
+            let busy = self.apps_busy.as_deref() == Some(tool.id_str());
+            let label = if probe.is_some() { "升级" } else { "安装" };
+            let color = theme::text_dim();
+            div()
+                .id(("app-row", idx))
+                .h(px(64.))
+                .px(px(16.))
+                .flex()
+                .items_center()
+                .gap(px(16.))
+                .when(!last, |el| el.border_b_1().border_color(theme::stroke()))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .size(px(32.))
+                                .flex_shrink_0()
+                                .rounded(px(8.))
+                                .border_1()
+                                .border_color(theme::stroke())
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_color(color)
+                                .child(match crate::assets::icon_svg_path(icon_id(tool)) {
+                                    Some(path) => gpui::svg()
+                                        .path(path)
+                                        .size(px(18.))
+                                        .text_color(color)
+                                        .into_any_element(),
+                                    None => div()
+                                        .text_size(px(14.))
+                                        .text_color(color)
+                                        .child(tool.glyph())
+                                        .into_any_element(),
+                                }),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .child(
+                                            div()
+                                                .text_size(px(15.))
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .text_color(theme::text())
+                                                .child(tool.label()),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(13.))
+                                                .text_color(theme::text_faint())
+                                                .child("›"),
+                                        )
+                                        .child(widgets::pill(
+                                            crate::tool_probe::runtime_kind(tool),
+                                            theme::text_dim(),
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(theme::text_faint())
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .child(match &probe {
+                                            Some(p) => p.path.clone(),
+                                            None => format!(
+                                                "{} · {}",
+                                                tool.id_str(),
+                                                if tool.is_switch() { "切换类" } else { "共存类" }
+                                            ),
+                                        }),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(120.))
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_end()
+                        .child(match &probe {
+                            Some(p) => div()
+                                .text_size(px(13.))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(theme::text())
+                                .child(p.version.clone().unwrap_or_else(|| "已检测到".into()))
+                                .into_any_element(),
+                            None => div()
+                                .text_size(px(12.))
+                                .text_color(theme::text_dim())
+                                .child("未检测到")
+                                .into_any_element(),
+                        }),
+                )
+                .child(
+                    div()
+                        .w(px(96.))
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_center()
+                        .child(if busy {
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text_dim())
+                                .child("安装中…")
+                                .into_any_element()
+                        } else {
+                            widgets::ghost_button(("app-install", idx), label)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.run_app_install(tool, cx);
+                                }))
+                                .into_any_element()
+                        }),
+                )
+                .child(
+                    div()
+                        .w(px(120.))
+                        .flex_shrink_0()
+                        .flex()
+                        .justify_end()
+                        .child(
+                            widgets::ghost_button(
+                                ("app-state", idx),
+                                format!("{state} ▾"),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.cycle_app_state(tool, cx);
+                            })),
+                        ),
+                )
+                .into_any_element()
         };
         div()
             .flex_1()
@@ -19937,16 +20268,32 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .flex_col()
             .min_h_0()
             .child(
-
                 div()
-                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .relative()
+                    .h(px(52.))
+                    .flex_shrink_0()
+                    .pl(px(24.))
+                    .pr(px(16.))
+                    .border_b_1()
+                    .border_color(theme::stroke())
                     .flex()
                     .items_center()
-                    .justify_between()
+                    .gap(px(20.))
                     .child(
                         div()
-                            .flex_col()
-                            .gap(px(2.))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .child(
+                                div()
+                                    .size(px(20.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(15.))
+                                    .text_color(theme::text())
+                                    .child("▦"),
+                            )
                             .child(
                                 div()
                                     .text_size(px(18.))
@@ -19956,54 +20303,146 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             )
                             .child(
                                 div()
-                                    .text_size(px(13.))
+                                    .size(px(16.))
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(theme::stroke())
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(10.))
                                     .text_color(theme::text_faint())
-                                    .child("受管 AI 编程助手 CLI 应用清单"),
+                                    .child("?"),
                             ),
+                    )
+                    .child(div().flex_1())
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_faint())
+                            .child(last_checked),
+                    )
+                    .when(updatable > 0, |el| {
+                        el.child(
+                            widgets::ghost_button(
+                                ("apps-upgrade-all", 0usize),
+                                format!("全部升级（{updatable}）"),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let list: Vec<Tool> = this
+                                    .apps_probe
+                                    .iter()
+                                    .filter(|(t, p)| {
+                                        p.is_some()
+                                            && !crate::tool_probe::install_command(*t)
+                                                .starts_with("请参考")
+                                            && !crate::tool_probe::install_command(*t)
+                                                .starts_with("从 http")
+                                    })
+                                    .map(|(t, _)| *t)
+                                    .collect();
+                                if let Some(t) = list.first().copied() {
+                                    this.run_app_install(t, cx);
+                                }
+                            })),
+                        )
+                    })
+                    .child(
+                        widgets::ghost_button(
+                            ("apps-check-updates", 0usize),
+                            if self.apps_checking { "检查中…" } else { "检查更新" },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.apps_checking = false;
+                            this.refresh_apps_probe(cx);
+                        })),
                     )
                     .child(
                         div()
+                            .id("apps-more-btn")
+                            .cursor_pointer()
+                            .size(px(32.))
+                            .rounded(px(6.))
                             .flex()
                             .items_center()
-                            .gap(px(8.))
-                            .child(
-                                widgets::ghost_button("apps-goto-tools", "工具管理").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.page = Page::Tools;
-                                        cx.notify();
+                            .justify_center()
+                            .text_size(px(15.))
+                            .text_color(theme::text_dim())
+                            .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
+                            .child("⋯")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_menu = if this.open_menu.as_deref() == Some("apps-more") {
+                                    None
+                                } else {
+                                    Some("apps-more".into())
+                                };
+                                cx.notify();
+                            })),
+                    )
+                    .when(menu_open, |el| {
+                        el.child(
+                            div()
+                                .absolute()
+                                .top(px(44.))
+                                .right(px(16.))
+                                .w(px(180.))
+                                .p(px(4.))
+                                .rounded(px(10.))
+                                .bg(theme::color(theme::PANEL_SOLID))
+                                .border_1()
+                                .border_color(theme::stroke())
+                                .flex()
+                                .flex_col()
+                                .children(
+                                    [
+                                        ("工具管理", Page::Tools),
+                                        ("项目快照", Page::Projects),
+                                        ("工具配置", Page::ToolConfig),
+                                        ("通用供应商", Page::Universal),
+                                    ]
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(i, (label, page))| {
+                                        div()
+                                            .id(("apps-menu-item", i))
+                                            .h(px(28.))
+                                            .px(px(8.))
+                                            .rounded(px(6.))
+                                            .flex()
+                                            .items_center()
+                                            .cursor_pointer()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text())
+                                            .hover(|s| s.bg(theme::subtle()))
+                                            .child(label)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.open_menu = None;
+                                                this.page = page;
+                                                cx.notify();
+                                            }))
                                     }),
+                                )
+                                .child(
+                                    div()
+                                        .id("apps-menu-install-cmds")
+                                        .h(px(28.))
+                                        .px(px(8.))
+                                        .rounded(px(6.))
+                                        .flex()
+                                        .items_center()
+                                        .cursor_pointer()
+                                        .text_size(px(13.))
+                                        .text_color(theme::text())
+                                        .hover(|s| s.bg(theme::subtle()))
+                                        .child("安装命令")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.open_menu = None;
+                                            this.install_cmds_open = true;
+                                            cx.notify();
+                                        })),
                                 ),
-                            )
-                            .child(
-                                widgets::ghost_button("apps-goto-projects", "项目快照").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.page = Page::Projects;
-                                        cx.notify();
-                                    }),
-                                ),
-                            )
-                            .child(
-                                widgets::ghost_button("apps-goto-toolconfig", "工具配置").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.page = Page::ToolConfig;
-                                        cx.notify();
-                                    }),
-                                ),
-                            )
-                            .child(
-                                widgets::ghost_button("apps-goto-universal", "通用供应商").on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        this.page = Page::Universal;
-                                        cx.notify();
-                                    }),
-                                ),
-                            )
-                            .child(widgets::pill(
-                                format!("{} 个应用", Tool::ALL.len()),
-                                theme::accent(),
-                            )),
-                    ),
-            
+                        )
+                    }),
             )
             .child(
                 div()
@@ -20017,108 +20456,78 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .px(px(24.))
                     .pt(px(16.))
                     .pb(px(48.))
-            .child(
-                div()
-                    .flex_col()
-                    .gap(px(8.))
-                    .children(Tool::ALL.iter().map(|&tool| {
-                        let cur = current.get(tool).and_then(|id| providers.providers.get(id));
-                        let prov_count = providers.providers_for(tool).len();
-                        let route_on = providers.settings.routing_for(tool).enabled;
-                        div()
-                            .id(("app-card", tool as usize))
-                            .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .p(px(12.))
-                            .rounded(px(10.))
-                            .border_1()
-                            .border_color(theme::stroke_a(0.12))
-                            .bg(theme::bg_1().opacity(0.55))
-                            .child(
-                                div()
-                                    .w(px(30.))
-                                    .h(px(30.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(px(8.))
-                                    .bg(theme::accent_a(0.14))
-                                    .text_size(px(14.))
-                                    .text_color(theme::accent())
-                                    .child(tool.glyph()),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex_col()
-                                    .gap(px(3.))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.))
-                                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .text_color(theme::text())
-                                            .child(tool.label()),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.))
-                                            .text_color(theme::text_faint())
-                                            .child(format!(
-                                                "{} · {} 个供应商 · {}",
-                                                tool.id_str(),
-                                                prov_count,
-                                                if cur.is_some() {
-                                                    format!("当前：{}", cur.unwrap().name)
-                                                } else {
-                                                    "未设置".to_string()
-                                                }
-                                            )),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .child(if tool.is_switch() {
-                                        widgets::pill("切换", theme::jade())
-                                    } else {
-                                        widgets::pill("共存", theme::accent())
-                                    })
-                                    .child(if tool.supports_routing() {
-                                        widgets::pill(
-                                            if route_on { "路由中" } else { "路由" },
-                                            if route_on {
-                                                theme::jade()
-                                            } else {
-                                                theme::text_dim()
-                                            },
-                                        )
-                                    } else {
-                                        div()
-                                    })
-                                    .child(if tool.supports_aggregation() {
-                                        widgets::pill("聚合", theme::color(theme::ACCENT_2))
-                                    } else {
-                                        div()
-                                    }),
-                            )
-                            .child(
-                                widgets::ghost_button(("app-open", tool as usize), "查看供应商")
-                                    .on_click({
-                                        let t = tool;
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.select_tool(t, cx);
-                                            this.select_page(Page::Providers, cx);
-                                        })
-                                    }),
-                            )
-                    })),
-            )
+                    .when(!self.apps_msg.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(theme::text_dim())
+                                .child(self.apps_msg.clone()),
+                        )
+                    })
+                    .when(self.apps_checking && self.apps_probe.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text_dim())
+                                .child("正在探测本机工具…"),
+                        )
+                    })
+                    .when(!installed.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .flex_col()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(theme::text_dim())
+                                        .child(format!("已安装（{}）", installed.len())),
+                                )
+                                .child(
+                                    div()
+                                        .rounded(px(10.))
+                                        .border_1()
+                                        .border_color(theme::stroke())
+                                        .bg(theme::surface())
+                                        .overflow_hidden()
+                                        .flex_col()
+                                        .children(installed.iter().enumerate().map(|(i, &t)| {
+                                            row(t, i, i + 1 == installed.len())
+                                        })),
+                                ),
+                        )
+                    })
+                    .when(!not_installed.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .flex_col()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_color(theme::text_dim())
+                                        .child(format!("未安装 · {}", not_installed.len())),
+                                )
+                                .child(
+                                    div()
+                                        .rounded(px(10.))
+                                        .border_1()
+                                        .border_color(theme::stroke())
+                                        .bg(theme::surface())
+                                        .overflow_hidden()
+                                        .flex_col()
+                                        .children(
+                                            not_installed.iter().enumerate().map(|(i, &t)| {
+                                                row(t, 100 + i, i + 1 == not_installed.len())
+                                            }),
+                                        ),
+                                ),
+                        )
+                    }),
             )
     }
-
 
     /// 切换某工具的路由模式：启用 → 启动代理 + 写 live 配置；停用 → 停止代理。
     fn toggle_routing(&mut self, tool: Tool, cx: &mut Context<Self>) {

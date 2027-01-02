@@ -1055,3 +1055,9 @@
   - `model_fetch.rs` 新增 `CODEX_OAUTH_MODELS_URL`（`chatgpt.com/backend-api/codex/models`）、`CODEX_OAUTH_CLIENT_VERSION="0.169.0"`、`CODEX_OAUTH_ORIGINATOR="codex_cli_rs"`、`parse_codex_oauth_models`（支持 `data`/`models`/`items`/顶层数组 + 对象映射，`slug/id/model/name` 提取、去重排序）、`fetch_codex_oauth_models`（curl 带 `Authorization: Bearer` / `originator` / `version` / `chatgpt-account-id` 头 + `client_version` 查询参数，15s 超时，401 单独提示）；2 单测（目录解析、客户端身份常量）。
   - 供应商对话框「拉取模型」：`active_tool == Codex` 且密钥为空时自动走 Codex OAuth 模型目录（读 `~/.codex/auth.json` 的 token + account_id）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **452 通过/0 失败**。
+
+- 2026-12-31（续138）：**应用页按 cc-switch 结构重写**（对齐 `components/apps/AppsPage.tsx`）。
+  - 新增 `crates/ns-switch/src/tool_probe.rs`（`main.rs` 注册）：`ToolProbe{path,version}`、`runtime_kind`（curl/CLI 标签）、`tool_bin`、`install_command`、`parse_version_line`（从 `--version` 输出提取版本号）、`probe_tool`（`sh -c command -v <bin>` + 带 2.5s 超时的版本探测；Claude Desktop 检查 `/Applications/Claude.app` + Info.plist 版本）、`probe_all`（线程并行探测 13 工具）；2 单测。
+  - `SwitchApp` 新增 `apps_probe`/`apps_checked_at`/`apps_checking`/`apps_msg`/`apps_busy`；方法 `refresh_apps_probe`（后台探测）、`run_app_install`（后台 `sh -lc` 执行安装/升级命令后刷新探测）、`cycle_app_state`（启用 → 隐藏 → 禁用 三态循环，写 `visible_apps`/`disabled_apps`）；进入应用页自动探测。
+  - `render_apps_page` 重写为 cc-switch 结构：页头（▦ 图标 + 应用 18/600 + ? 提示 + 右侧「上次检查 HH:MM」/「全部升级（N）」/「检查更新」/ ⋯ 菜单含 工具管理/项目快照/工具配置/通用供应商/安装命令）；正文「已安装（N）」「未安装 · N」分组卡片，行高 64（品牌图标 32×32 + 名称 15/600 + › + runtime 胶囊 + 路径/工具 id 副标题 + 版本列 120 + 安装/升级按钮 + 启用▾ 三态按钮）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **454 通过/0 失败**；实机启动截图核对（`/tmp/ns_apps3.png`：已安装（12）分组、版本 2.1.358/0.180.0/0.74.1/1.0.122/2.7.0/2026.12.25/1.1.2/1.12.0、升级与启用▾ 按钮）。
