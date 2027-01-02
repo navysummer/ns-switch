@@ -29,7 +29,8 @@ pub fn runtime_kind(tool: Tool) -> &'static str {
         | Tool::Workbuddy
         | Tool::Codebuddy
         | Tool::Zcode
-        | Tool::Qoder => "curl",
+        | Tool::Qoder
+        | Tool::Dsh => "curl",
         Tool::Opencode | Tool::Openclaw | Tool::Hermes | Tool::Pi => "CLI",
     }
 }
@@ -56,6 +57,7 @@ pub fn tool_bin(tool: Tool) -> Option<&'static str> {
         Tool::Codebuddy => Some("codebuddy"),
         Tool::Zcode => Some("zcode"),
         Tool::Qoder => Some("qoder"),
+        Tool::Dsh => Some("dsh"),
     }
 }
 
@@ -80,7 +82,8 @@ pub fn install_command(tool: Tool) -> &'static str {
         | Tool::Workbuddy
         | Tool::Codebuddy
         | Tool::Zcode
-        | Tool::Qoder => {
+        | Tool::Qoder
+        | Tool::Dsh => {
             "请参考官方文档安装（安装后刷新应用页）"
         }
     }

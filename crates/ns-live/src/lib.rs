@@ -10,7 +10,7 @@ mod patch;
 mod project;
 mod switcher;
 mod yaml;
-pub use yaml::{YamlClearScope, YamlListRemove, YamlListUpsert, YamlPatch};
+pub use yaml::{YamlClearScope, YamlListRemove, YamlListSet, YamlListUpsert, YamlPatch};
 
 pub use desktop::*;
 pub use dotenv::EnvPatch;

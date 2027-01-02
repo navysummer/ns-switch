@@ -548,6 +548,65 @@ pub fn qoder_patch(id: &str, settings_config: &Value) -> JsonPatch {
     patch
 }
 
+/// Dsh：`cordis.patch.yml` 顶层序列里 `id: llm-pi-ai` 条目的 `config.providers.<id>`。
+///
+/// 对照 cc-switch `dsh_config.rs`：provider 节点 `{displayName, baseURL, apiKeyEnv,
+/// models[]}`；密钥写进 `~/.dsh/.credentials.yaml` 的 `refs.<REF>`（见
+/// [`dsh_credentials_patch`]）。
+pub fn dsh_provider_patch(id: &str, settings_config: &Value) -> YamlPatch {
+    let (base_url, api_key, model) = json_tool_fields(settings_config);
+    let key_ref = dsh_key_ref(id);
+    let mut node = serde_json::json!({
+        "displayName": if model.is_empty() { id } else { &model },
+        "baseURL": base_url,
+        "models": [{
+            "id": model,
+            "name": model,
+            "contextWindow": 200000,
+            "maxTokens": 8192,
+        }],
+    });
+    if !api_key.is_empty() {
+        node["apiKeyEnv"] = serde_json::Value::String(key_ref);
+    }
+    let mut patch = YamlPatch::default();
+    patch.list_set.push(crate::YamlListSet {
+        parent: KeyPath(Vec::new()),
+        match_field: "id",
+        match_value: "llm-pi-ai".into(),
+        seed: serde_yaml::to_value(serde_json::json!({
+            "id": "llm-pi-ai",
+            "config": {"providers": {}},
+        }))
+        .expect("seed yaml"),
+        path: KeyPath(vec!["config".into(), "providers".into(), id.into()]),
+        value: serde_yaml::to_value(node).expect("node yaml"),
+    });
+    patch
+}
+
+/// Dsh 密钥引用名（`CC_SWITCH_DSH_<ID>`）。
+pub fn dsh_key_ref(id: &str) -> String {
+    format!("CC_SWITCH_DSH_{}", id.replace('-', "_").to_ascii_uppercase())
+}
+
+/// Dsh：`~/.dsh/.credentials.yaml` 的 `version: 1` + `refs.<REF>`。
+pub fn dsh_credentials_patch(id: &str, settings_config: &Value) -> YamlPatch {
+    let (_, api_key, _) = json_tool_fields(settings_config);
+    let mut patch = YamlPatch::default();
+    patch.set.push((
+        KeyPath::from("version"),
+        serde_yaml::Value::Number(1.into()),
+    ));
+    if !api_key.is_empty() {
+        patch.set.push((
+            KeyPath(vec!["refs".into(), dsh_key_ref(id)]),
+            serde_yaml::Value::String(api_key),
+        ));
+    }
+    patch
+}
+
 /// Hermes：`custom_providers` 列表按 `name` upsert（`base_url`/`api_key`/`model`）。
 pub fn hermes_patch(id: &str, settings_config: &Value) -> YamlPatch {
     let (base_url, api_key, model) = json_tool_fields(settings_config);

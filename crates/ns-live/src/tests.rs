@@ -314,3 +314,55 @@ fn json_list_upsert_replaces_and_appends_by_match_field() {
     assert_eq!(arr[1]["name"], "New");
     assert_eq!(arr[2]["id"], "p2");
 }
+
+#[test]
+fn dsh_patch_writes_provider_into_root_sequence_and_credentials() {
+    let cfg = serde_json::json!({
+        "baseUrl": "https://api.example.com/v1",
+        "apiKey": "sk-dsh",
+        "model": "deepseek-chat"
+    });
+    let mut doc = serde_yaml::Value::Mapping(serde_yaml::Mapping::new());
+    let patch = crate::dsh_provider_patch("dsh-fncheck", &cfg);
+    patch
+        .apply_to(std::path::Path::new("cordis.patch.yml"), &mut doc)
+        .unwrap();
+    let seq = doc.as_sequence().expect("root sequence");
+    assert_eq!(seq.len(), 1);
+    let entry = &seq[0];
+    assert_eq!(entry["id"].as_str(), Some("llm-pi-ai"));
+    let node = &entry["config"]["providers"]["dsh-fncheck"];
+    assert_eq!(node["baseURL"].as_str(), Some("https://api.example.com/v1"));
+    assert_eq!(node["apiKeyEnv"].as_str(), Some("CC_SWITCH_DSH_DSH_FNCHECK"));
+    assert_eq!(node["models"][0]["id"].as_str(), Some("deepseek-chat"));
+
+    // 幂等：重复应用不追加第二条 llm-pi-ai。
+    patch
+        .apply_to(std::path::Path::new("cordis.patch.yml"), &mut doc)
+        .unwrap();
+    assert_eq!(doc.as_sequence().unwrap().len(), 1);
+
+    // 保留同一 entry 里的其它 provider。
+    let mut doc2 = doc.clone();
+    let patch2 = crate::dsh_provider_patch("other", &serde_json::json!({ "baseUrl": "https://x", "apiKey": "k", "model": "m" }));
+    patch2
+        .apply_to(std::path::Path::new("cordis.patch.yml"), &mut doc2)
+        .unwrap();
+    let providers = doc2.as_sequence().unwrap()[0]["config"]["providers"]
+        .as_mapping()
+        .unwrap();
+    assert!(providers.contains_key(serde_yaml::Value::String("dsh-fncheck".into())));
+    assert!(providers.contains_key(serde_yaml::Value::String("other".into())));
+
+    // 凭据文件：version + refs。
+    let mut creds = serde_yaml::Value::Mapping(serde_yaml::Mapping::new());
+    let cpatch = crate::dsh_credentials_patch("dsh-fncheck", &cfg);
+    cpatch
+        .apply_to(std::path::Path::new(".credentials.yaml"), &mut creds)
+        .unwrap();
+    assert_eq!(creds["version"].as_u64(), Some(1));
+    assert_eq!(
+        creds["refs"]["CC_SWITCH_DSH_DSH_FNCHECK"].as_str(),
+        Some("sk-dsh")
+    );
+}

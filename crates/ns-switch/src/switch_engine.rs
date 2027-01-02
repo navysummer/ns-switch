@@ -195,6 +195,37 @@ pub fn plan_for_tool_in_result_opts(
             file: LiveFile::new("qoder", dir.join("settings.json"), true),
             patch: Patch::Json(ns_live::qoder_patch(&provider.id, cfg)),
         }],
+        Tool::Dsh => {
+            let mut plans = Vec::new();
+            let profiles = dir.join("profiles");
+            for name in ["web", "desktop"] {
+                plans.push(LivePlan {
+                    file: LiveFile::new(
+                        "dsh",
+                        profiles.join(name).join("cordis.patch.yml"),
+                        true,
+                    ),
+                    patch: Patch::Yaml(ns_live::dsh_provider_patch(&provider.id, cfg)),
+                });
+            }
+            for name in ["headless", "acp"] {
+                if profiles.join(name).exists() {
+                    plans.push(LivePlan {
+                        file: LiveFile::new(
+                            "dsh",
+                            profiles.join(name).join("cordis.patch.yml"),
+                            true,
+                        ),
+                        patch: Patch::Yaml(ns_live::dsh_provider_patch(&provider.id, cfg)),
+                    });
+                }
+            }
+            plans.push(LivePlan {
+                file: LiveFile::new("dsh", dir.join(".credentials.yaml"), true),
+                patch: Patch::Yaml(ns_live::dsh_credentials_patch(&provider.id, cfg)),
+            });
+            plans
+        }
         // Agy 卡只开终端，不写 live 文件。
         Tool::Agy => Vec::new(),
     };

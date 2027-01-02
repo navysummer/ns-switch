@@ -28,6 +28,7 @@ pub const ICONS: &[(&str, &str, char)] = &[
     ("codebuddy", "CodeBuddy", '◫'),
     ("zcode", "ZCode", '◧'),
     ("qoder", "Qoder", '❖'),
+    ("dsh", "DeepSeek Harness", '⌬'),
 ];
 
 /// 图标配色预设：`(十六进制, 名称)`。

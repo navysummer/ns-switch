@@ -1182,3 +1182,11 @@
   - **MCP**：ZCode `~/.zcode/cli/config.json`（复用 MiniMax 适配器：显式 `type` + `enabled`）；Qoder `~/.qoder/settings.json`（复用 Claude `mcpServers` 投影）；`MCP_TOOLS` 扩为 18。
   - **工具枚举/路径**：`Tool` 新增 `Zcode` / `Qoder`（Qoder 目录按 `QODERCN_CONFIG_DIR`/`QODER_CONFIG_DIR` 或 `~/.qoder`、`~/.qoder-cn` 择一）；新增品牌图标 `zcode.svg`/`qoder.svg`；每个工具 3 个预设（官方 + DeepSeek + OpenRouter）；`tool_probe` 加可执行名。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **489 通过/0 失败**。
+
+- 2026-12-31（续157）：**新增工具 DeepSeek Harness（20 工具，与 cc-switch 应用集对齐）**（对照 cc-switch `dsh_config.rs`）。
+  - **YAML 补丁新原语**：`ns_live::YamlListSet { parent, match_field, match_value, seed, path, value }`（`YamlPatch.list_set`）：在列表（空路径 = 顶层序列）中按字段定位元素、缺失用 `seed` 追加，再在元素内按 `path` 写入（保留元素其它字段）；空底 + 顶层序列补丁时文档按序列起。
+  - **live 切换**：`dsh_provider_patch`（`~/.dsh/profiles/{web,desktop,headless,acp}/cordis.patch.yml` 顶层序列 `id: llm-pi-ai` 条目内 `config.providers.<id>`，节点含 `displayName`/`baseURL`/`apiKeyEnv`/`models[]`）、`dsh_credentials_patch`（`~/.dsh/.credentials.yaml` 的 `version: 1` + `refs.CC_SWITCH_DSH_<ID>`）；`switch_engine` 写 web/desktop 总是、headless/acp 仅在存在时写，另加凭据文件。
+  - **工具枚举/路径/预设/图标**：`Tool::Dsh`（label `DeepSeek Harness`、目录 `$DSH_HOME` 或 `~/.dsh`、主配置 `cordis.patch.yml`）；新增 `dsh.svg` 图标；3 个预设（DeepSeek Official / OpenRouter / 88API）；`tool_probe` 加 `dsh`。
+  - **MCP 边界**：Dsh 的 MCP 条目在 `cordis.patch.yml` 嵌套 `insert` 序列里，`read_tool` 返回空、`write_tool` 明确报「暂未支持」，不加入 `MCP_TOOLS`。
+  - 测试：新增 `dsh_patch_writes_provider_into_root_sequence_and_credentials`（根序列写入/幂等/保留其它 provider/凭据 refs）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **490 通过/0 失败**（20 工具全部通过 `every_preset_switches_through_engine`）。

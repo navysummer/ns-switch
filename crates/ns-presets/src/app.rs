@@ -26,10 +26,11 @@ pub enum Tool {
     Codebuddy,
     Zcode,
     Qoder,
+    Dsh,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 19] = [
+    pub const ALL: [Tool; 20] = [
         Tool::Claude,
         Tool::ClaudeDesktop,
         Tool::Codex,
@@ -49,6 +50,7 @@ impl Tool {
         Tool::Codebuddy,
         Tool::Zcode,
         Tool::Qoder,
+        Tool::Dsh,
     ];
 
     /// 界面显示名。
@@ -73,6 +75,7 @@ impl Tool {
             Tool::Codebuddy => "CodeBuddy",
             Tool::Zcode => "ZCode",
             Tool::Qoder => "Qoder",
+            Tool::Dsh => "DeepSeek Harness",
         }
     }
 
@@ -98,6 +101,7 @@ impl Tool {
             Tool::Codebuddy => "◫",
             Tool::Zcode => "◧",
             Tool::Qoder => "❖",
+            Tool::Dsh => "⌬",
         }
     }
 
@@ -176,6 +180,11 @@ impl Tool {
             Tool::Workbuddy => home.join(".workbuddy"),
             Tool::Codebuddy => home.join(".codebuddy"),
             Tool::Zcode => home.join(".zcode"),
+            Tool::Dsh => {
+                std::env::var_os("DSH_HOME")
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| home.join(".dsh"))
+            }
             Tool::Qoder => {
                 if let Some(d) = std::env::var_os("QODERCN_CONFIG_DIR")
                     .or_else(|| std::env::var_os("QODER_CONFIG_DIR"))
@@ -213,6 +222,7 @@ impl Tool {
             Tool::Codebuddy => "models.json",
             Tool::Zcode => "provider_config.json",
             Tool::Qoder => "settings.json",
+            Tool::Dsh => "cordis.patch.yml",
         })
     }
 
@@ -238,6 +248,7 @@ impl Tool {
             Tool::Codebuddy => "codebuddy",
             Tool::Zcode => "zcode",
             Tool::Qoder => "qoder",
+            Tool::Dsh => "dsh",
         }
     }
 }

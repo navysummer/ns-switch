@@ -223,6 +223,7 @@ impl McpPaths {
             Tool::Copilot => Some(self.copilot_mcp()),
             Tool::Zcode => Some(self.zcode_mcp()),
             Tool::Qoder => Some(self.qoder_mcp()),
+            Tool::Dsh => None,
         }
     }
 }

@@ -35,6 +35,20 @@ pub struct YamlListRemove {
     pub match_value: String,
 }
 
+/// 列表内嵌套字段写入：在 `parent` 列表（空路径 = 顶层序列）里按 `match_field` 定位元素，
+/// 缺失时用 `seed` 追加；再在元素内部按 `path` 写入 `value`（保留元素其它字段）。
+///
+/// 用于 Dsh 的 `cordis.patch.yml`（顶层序列 + `llm-pi-ai` 条目内 `config.providers.<id>`）。
+#[derive(Clone)]
+pub struct YamlListSet {
+    pub parent: KeyPath,
+    pub match_field: &'static str,
+    pub match_value: String,
+    pub seed: Value,
+    pub path: KeyPath,
+    pub value: Value,
+}
+
 #[derive(Clone, Default)]
 pub struct YamlPatch {
     /// 先清空的关键字段。目标值里也有的键不删，留给 `set` 原位改值。
@@ -47,12 +61,20 @@ pub struct YamlPatch {
     pub list_upsert: Vec<YamlListUpsert>,
     /// 列表删除。
     pub list_remove: Vec<YamlListRemove>,
+    /// 列表元素内嵌套字段写入。
+    pub list_set: Vec<YamlListSet>,
 }
 
 impl YamlPatch {
     pub fn apply_to(&self, path: &Path, doc: &mut Value) -> Result<(), LiveWriteError> {
-        if !doc.is_mapping() {
+        if !doc.is_mapping() && !doc.is_sequence() {
             *doc = Value::Mapping(Mapping::new());
+        }
+        // 空底 + 顶层序列补丁（Dsh 的 cordis.patch.yml）：按序列起文档。
+        if doc.as_mapping().is_some_and(|m| m.is_empty())
+            && self.list_set.iter().any(|r| r.parent.0.is_empty())
+        {
+            *doc = Value::Sequence(Vec::new());
         }
 
         let targets: Vec<&KeyPath> = self.set.iter().map(|(k, _)| k).collect();
@@ -121,6 +143,71 @@ impl YamlPatch {
             } else {
                 seq.push(upsert.entry.clone());
             }
+        }
+
+        for rule in &self.list_set {
+            let seq: &mut Vec<Value> = if rule.parent.0.is_empty() {
+                match doc {
+                    Value::Sequence(seq) => seq,
+                    _ => {
+                        return Err(LiveWriteError::Shape {
+                            path: path.to_path_buf(),
+                            key_path: rule.parent.clone(),
+                            expected: "序列",
+                        });
+                    }
+                }
+            } else {
+                let (parent, list_key) = split(&rule.parent);
+                let map = ensure_mapping_mut(doc, &parent, path)?;
+                let list_key = if list_key.is_empty() {
+                    rule.parent.0.last().cloned().unwrap_or_default()
+                } else {
+                    list_key
+                };
+                match map.get_mut(&Value::String(list_key.clone())) {
+                    Some(Value::Sequence(seq)) => seq,
+                    Some(_) => {
+                        return Err(LiveWriteError::Shape {
+                            path: path.to_path_buf(),
+                            key_path: rule.parent.clone(),
+                            expected: "序列",
+                        });
+                    }
+                    None => {
+                        map.insert(Value::String(list_key.clone()), Value::Sequence(Vec::new()));
+                        match map.get_mut(&Value::String(list_key)) {
+                            Some(Value::Sequence(seq)) => seq,
+                            _ => unreachable!(),
+                        }
+                    }
+                }
+            };
+            let match_field = rule.match_field;
+            let idx = match seq.iter().position(|item| {
+                item.get(match_field).and_then(Value::as_str)
+                    == Some(rule.match_value.as_str())
+            }) {
+                Some(i) => i,
+                None => {
+                    seq.push(rule.seed.clone());
+                    seq.len() - 1
+                }
+            };
+            let item = &mut seq[idx];
+            if !item.is_mapping() {
+                return Err(LiveWriteError::NotObject {
+                    path: path.to_path_buf(),
+                    key_path: rule.path.clone(),
+                });
+            }
+            let (prefix, last) = {
+                let mut segs = rule.path.0.clone();
+                let last = segs.pop().unwrap_or_default();
+                (segs, last)
+            };
+            let map = ensure_mapping_mut(item, &prefix, path)?;
+            map.insert(Value::String(last), rule.value.clone());
         }
 
         for remove in &self.list_remove {

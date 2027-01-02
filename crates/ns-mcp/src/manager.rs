@@ -36,6 +36,8 @@ pub fn read_tool(tool: Tool, paths: &McpPaths) -> Result<Vec<McpServer>, String>
         Tool::Copilot => copilot::load(&paths.copilot_mcp()),
         Tool::Zcode => minimax::load(&paths.zcode_mcp()),
         Tool::Qoder => claude::load(&paths.qoder_mcp(), None),
+        // Dsh 的 MCP 条目在 `cordis.patch.yml` 的嵌套 `insert` 序列里，暂未支持读写。
+        Tool::Dsh => Ok(Vec::new()),
     }
 }
 
@@ -354,6 +356,7 @@ pub fn write_tool(
             }
             Ok(changed)
         }
+        Tool::Dsh => Err("DeepSeek Harness 的 MCP 条目格式（cordis.patch.yml 嵌套 insert）暂未支持".into()),
     }
 }
 
