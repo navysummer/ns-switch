@@ -1027,3 +1027,8 @@
   - 新增 `crates/ns-switch/src/reachability.rs`（`main.rs` 注册）：`NetworkErrorKind{Timeout,Dns,ConnectionRefused,Tls,Other}`（label）、`HealthStatus{Operational,Degraded,Failed}`（正常/较慢/不可达）、`ReachabilityConfig{timeout_secs:8,max_retries:1,degraded_threshold_ms:6000}`、`ReachabilityResult{status,success,message,response_time_ms,http_status,tested_at,retry_count,error_kind}`；`classify_exit`（curl 退出码 28/6/7/35… 映射）；`evaluate_curl` 纯函数判定（任意 HTTP 响应即可达，TTFB > 6000ms 降级；无响应按网络错误分类并附 stderr 摘要）；`probe_once`（curl `-I` 读响应头）/`check_with_retry`（仅超时类失败重试）/`check`；3 单测（HTTP 判定与降级、网络错误分类、退出码映射）。
   - 应用层 `test_provider_connectivity` 改用 `reachability::check`：状态栏与健康芯片显示「HTTP 码 · ms · 正常/较慢/不可达（+重试次数）」，成功/失败分别设置 `StatusTone::Success/Error`。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **437 通过/0 失败**。
+
+- 2026-12-31（续133）：**Codex Workspace 名称查询**（对齐 cc-switch `services/codex_workspaces.rs`）。
+  - 新增 `crates/ns-switch/src/codex_workspaces.rs`（`main.rs` 注册）：`parse_workspace_names`（解析 `wham/accounts/check` 的 `accounts[].{id,name}`，个人空间/空白名称归 `None`，缺失 `accounts` 报错）、`read_codex_oauth`（`~/.codex/auth.json` 的 `tokens.access_token` + `tokens.account_id`）、`fetch_workspace_names`（curl GET，带 `Authorization: Bearer` / `ChatGPT-Account-Id` / `User-Agent: codex-cli` / `Accept: application/json`，15s 超时，HTTP 码校验）、`query_codex_workspaces`；2 单测。
+  - UI：账号页新增「Codex Workspace 名称」卡片（查询按钮 + 结果列表 `名称 / id` + 状态消息，后台查询）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **439 通过/0 失败**。

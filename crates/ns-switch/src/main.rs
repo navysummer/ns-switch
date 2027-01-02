@@ -33,6 +33,7 @@ mod assets;
 mod claude_accounts;
 mod reachability;
 mod codex_history;
+mod codex_workspaces;
 mod model_fetch;
 mod codex_session;
 mod copilot_vscode;

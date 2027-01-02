@@ -565,6 +565,9 @@ pub struct SwitchApp {
     pub(crate) claude_accounts: Vec<crate::claude_accounts::ClaudeAccount>,
     pub(crate) claude_accounts_current: Option<String>,
     pub(crate) claude_accounts_msg: String,
+    /// Codex workspace（组织）名称查询结果与状态。
+    pub(crate) codex_workspaces: Vec<(String, Option<String>)>,
+    pub(crate) codex_workspaces_msg: String,
     /// M10 会话列表。
     pub(crate) sessions: Vec<ns_sessions::SessionMeta>,
     /// 会话页搜索输入。
@@ -900,6 +903,8 @@ impl SwitchApp {
             claude_accounts: Vec::new(),
             claude_accounts_current: None,
             claude_accounts_msg: String::new(),
+            codex_workspaces: Vec::new(),
+            codex_workspaces_msg: String::new(),
             sessions: Vec::new(),
             session_search: cx.new(|cx| crate::text_field::TextField::new("搜索会话…", cx)),
             session_delete: None,
@@ -8457,6 +8462,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 div()
             })
             .child(self.render_claude_accounts_card(cx))
+            .child(self.render_codex_workspaces_card(cx))
             )
     }
 
@@ -8704,6 +8710,125 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         .text_size(px(11.))
                         .text_color(theme::text_dim())
                         .child(self.claude_accounts_msg.clone()),
+                )
+            })
+    }
+
+    /// 查询本机 Codex 登录可见的 ChatGPT workspace 名称（后台）。
+    fn query_codex_workspaces_now(&mut self, cx: &mut Context<Self>) {
+        let home = crate::claude_accounts::home_dir();
+        self.codex_workspaces_msg = "正在查询 workspace 名称…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    crate::codex_workspaces::query_codex_workspaces(&home)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(map) => {
+                        this.codex_workspaces = map.into_iter().collect();
+                        this.codex_workspaces_msg = format!(
+                            "查询到 {} 个 workspace",
+                            this.codex_workspaces.len()
+                        );
+                        this.status = this.codex_workspaces_msg.clone();
+                        this.status_tone = StatusTone::Success;
+                    }
+                    Err(e) => {
+                        this.codex_workspaces.clear();
+                        this.codex_workspaces_msg = format!("查询失败: {e}");
+                        this.status = this.codex_workspaces_msg.clone();
+                        this.status_tone = StatusTone::Error;
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 账号页「Codex Workspace 名称」卡片。
+    fn render_codex_workspaces_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let workspaces = self.codex_workspaces.clone();
+        div()
+            .flex_col()
+            .gap(px(8.))
+            .pt(px(8.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(widgets::section_label("Codex Workspace 名称"))
+                    .child(div().flex_1())
+                    .child(
+                        widgets::ghost_button("codex-ws-query", "查询 Workspace").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.query_codex_workspaces_now(cx);
+                            }),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme::text_faint())
+                    .child("读取本机 Codex 登录（~/.codex/auth.json）并查询可见的 ChatGPT 组织/个人空间名称"),
+            )
+            .child(if workspaces.is_empty() {
+                div()
+                    .px(px(14.))
+                    .py(px(12.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .text_size(px(12.))
+                    .text_color(theme::text_faint())
+                    .child("尚未查询（点击「查询 Workspace」）")
+            } else {
+                div()
+                    .flex_col()
+                    .gap(px(4.))
+                    .children(workspaces.into_iter().enumerate().map(|(i, (id, name))| {
+                        let label = name.unwrap_or_else(|| "个人空间".into());
+                        div()
+                            .id(("codex-ws-row", i))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .px(px(14.))
+                            .py(px(8.))
+                            .rounded(px(10.))
+                            .bg(theme::surface())
+                            .border_1()
+                            .border_color(theme::stroke())
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(theme::text())
+                                    .child(label),
+                            )
+                            .child(div().flex_1())
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_faint())
+                                    .child(id),
+                            )
+                    }))
+            })
+            .when(!self.codex_workspaces_msg.is_empty(), |el| {
+                el.child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(theme::text_dim())
+                        .child(self.codex_workspaces_msg.clone()),
                 )
             })
     }
