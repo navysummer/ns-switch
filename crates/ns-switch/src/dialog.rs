@@ -203,6 +203,9 @@ pub fn add_dialog(
     editing: bool,
     fields: &DialogFields,
     inputs: &DialogInputs,
+    models: &[String],
+    models_msg: &str,
+    models_loading: bool,
     cx: &mut Context<crate::app::SwitchApp>,
 ) -> Div {
     div()
@@ -225,7 +228,10 @@ pub fn add_dialog(
                 .child(dialog_header(tool, editing, cx))
                 .child(search_box(inputs, cx))
                 .child(if let Some(preset) = selected {
-                    form_and_preview(preset, fields, inputs, editing, cx).into_any_element()
+                    form_and_preview(
+                        preset, fields, inputs, models, models_msg, models_loading, editing, cx,
+                    )
+                    .into_any_element()
                 } else {
                     preset_grid(tool, inputs, cx).into_any_element()
                 }),
@@ -669,6 +675,9 @@ fn form_and_preview(
     preset: &'static Preset,
     fields: &DialogFields,
     inputs: &DialogInputs,
+    models: &[String],
+    models_msg: &str,
+    models_loading: bool,
     editing: bool,
     cx: &mut Context<crate::app::SwitchApp>,
 ) -> Div {
@@ -757,6 +766,68 @@ fn form_and_preview(
                 )
                 .child(field_input("API 密钥", &inputs.key, cx))
                 .child(field_input("模型", &inputs.model, cx))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            widgets::ghost_button(
+                                "dlg-fetch-models",
+                                if models_loading { "拉取中…" } else { "拉取模型" },
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.fetch_dialog_models(cx);
+                            })),
+                        )
+                        .when(!models_msg.is_empty(), |el| {
+                            el.child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_dim())
+                                    .child(models_msg.to_string()),
+                            )
+                        }),
+                )
+                .when(!models.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .id("dlg-models-list")
+                            .max_h(px(110.))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(6.))
+                            .children(models.iter().take(80).enumerate().map(|(i, m)| {
+                                let model_name = m.clone();
+                                div()
+                                    .id(("dlg-model-chip", i))
+                                    .px(px(8.))
+                                    .py(px(3.))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(if *m == model {
+                                        theme::accent()
+                                    } else {
+                                        theme::stroke()
+                                    })
+                                    .text_size(px(11.))
+                                    .text_color(if *m == model {
+                                        theme::text()
+                                    } else {
+                                        theme::text_dim()
+                                    })
+                                    .cursor_pointer()
+                                    .child(m.clone())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.dialog_inputs
+                                            .model
+                                            .update(cx, |f, _| f.set_text(&model_name));
+                                        cx.notify();
+                                    }))
+                            })),
+                    )
+                })
                 .child(api_format_selector(&live_fields.api_format, cx))
                 .child(field_input("用量脚本路径", &inputs.usage_script, cx))
                 .child(

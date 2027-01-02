@@ -31,6 +31,7 @@ mod ip_diag;
 mod logging;
 mod assets;
 mod codex_history;
+mod model_fetch;
 mod codex_session;
 mod copilot_vscode;
 

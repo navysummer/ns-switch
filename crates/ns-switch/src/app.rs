@@ -555,6 +555,12 @@ pub struct SwitchApp {
     pub(crate) codex_history_buckets: Vec<(String, usize)>,
     /// Codex 会话历史迁移状态消息。
     pub(crate) codex_history_status: String,
+    /// 供应商对话框：拉取到的模型列表。
+    pub(crate) dialog_models: Vec<String>,
+    /// 供应商对话框：模型拉取状态消息。
+    pub(crate) dialog_models_msg: String,
+    /// 供应商对话框：模型拉取中。
+    pub(crate) dialog_models_loading: bool,
     /// M10 会话列表。
     pub(crate) sessions: Vec<ns_sessions::SessionMeta>,
     /// 会话页搜索输入。
@@ -884,6 +890,9 @@ impl SwitchApp {
             copilot_vscode_status: String::new(),
             codex_history_buckets: Vec::new(),
             codex_history_status: String::new(),
+            dialog_models: Vec::new(),
+            dialog_models_msg: String::new(),
+            dialog_models_loading: false,
             sessions: Vec::new(),
             session_search: cx.new(|cx| crate::text_field::TextField::new("搜索会话…", cx)),
             session_delete: None,
@@ -21217,6 +21226,9 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         self.edit_id = None;
         self.dialog_preset = None;
         self.dialog_fields = dialog::DialogFields::default();
+        self.dialog_models.clear();
+        self.dialog_models_msg.clear();
+        self.dialog_models_loading = false;
         let name = self.dialog_inputs.name.clone();
         let endpoint = self.dialog_inputs.endpoint.clone();
         let key = self.dialog_inputs.key.clone();
@@ -21232,6 +21244,9 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     fn open_edit_dialog(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.dialog_models.clear();
+        self.dialog_models_msg.clear();
+        self.dialog_models_loading = false;
         let provider = {
             let store = self.store.read().expect("store lock");
             store.config().providers.get(id).cloned()
@@ -21366,6 +21381,40 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(hint)
     }
 
+    /// 供应商对话框：按当前接口地址与密钥拉取模型列表（后台）。
+    pub(crate) fn fetch_dialog_models(&mut self, cx: &mut Context<Self>) {
+        let endpoint = self.dialog_inputs.endpoint.read(cx).text();
+        let key = self.dialog_inputs.key.read(cx).text();
+        let api_format = self.dialog_fields.api_format.clone();
+        self.dialog_models_loading = true;
+        self.dialog_models_msg = "正在拉取模型列表…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    crate::model_fetch::fetch_models(&endpoint, &key, &api_format)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.dialog_models_loading = false;
+                match result {
+                    Ok(models) => {
+                        this.dialog_models_msg = format!("已获取 {} 个模型", models.len());
+                        this.dialog_models = models.into_iter().map(|m| m.id).collect();
+                    }
+                    Err(e) => {
+                        this.dialog_models_msg = format!("拉取失败: {e}");
+                        this.dialog_models.clear();
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn render_add_dialog(&self, cx: &mut Context<Self>) -> Div {
         let selected = self
             .dialog_preset
@@ -21381,6 +21430,9 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.edit_id.is_some(),
             &self.dialog_fields,
             &self.dialog_inputs,
+            &self.dialog_models,
+            &self.dialog_models_msg,
+            self.dialog_models_loading,
             cx,
         )
     }

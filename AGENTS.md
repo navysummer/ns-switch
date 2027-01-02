@@ -982,3 +982,8 @@
   - 新增 `crates/ns-sessions/src/content_index.rs`（`lib.rs` 注册）：`ContentIndex`/`IndexEntry`（`mtime_ms` + `size` + `text_lower`，版本号 `INDEX_VERSION`）、`default_index_path`（`NS_SWITCH_HOME` 优先，否则 `~/.ns-switch/session-index.json`）、`load_index`/`save_index`（原子写）、`IndexSearchResult{hits,reused,updated}`、`search_with_index`（按 mtime+大小判断缓存失效，未变更复用、变更重读、不在会话列表的条目清理并写回）；2 单测（复用/失效/清理往返、默认路径文件名）。
   - 应用层 `search_session_contents` 改用 `search_with_index`，状态消息显示「正文命中 N 个会话（索引复用 X，更新 Y）」。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **414 通过/0 失败**。
+
+- 2026-12-31（续125）：**供应商模型列表拉取**（对比 cc-switch `services/model_fetch.rs` 核心能力）。
+  - 新增 `crates/ns-switch/src/model_fetch.rs`（`main.rs` 注册）：`FetchedModel{id,owned_by}`、`parse_models_response`（兼容 `data[].id` 与 `models[].slug`/`id`，去重排序，识别 `error.message`）、`models_url`（剥离 `/chat/completions`/`/responses`/`/messages`/`/models` 后缀，末段非版本段补 `/v1` 再拼 `/models`）、`fetch_models`（curl `-sS -m 15`，Anthropic 端点用 `x-api-key` + `anthropic-version`，其余 `Authorization: Bearer`；分离 HTTP 状态码并给出 401/403/404 提示；空列表报错）；2 单测（URL 规则、响应解析）。
+  - 供应商添加/编辑对话框：模型输入下方新增「拉取模型」按钮（后台调用 `fetch_models`，状态消息），拉取结果以可滚动模型芯片列表展示（前 80 个，当前模型高亮），点击即回填模型字段；打开新建/编辑对话框时清空结果与消息。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **416 通过/0 失败**。
