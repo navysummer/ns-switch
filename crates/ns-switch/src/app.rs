@@ -551,6 +551,10 @@ pub struct SwitchApp {
     pub(crate) usage_auto_fetching: bool,
     /// Copilot VS Code 同步状态消息。
     pub(crate) copilot_vscode_status: String,
+    /// Codex 会话历史桶分布（provider → 线程数）。
+    pub(crate) codex_history_buckets: Vec<(String, usize)>,
+    /// Codex 会话历史迁移状态消息。
+    pub(crate) codex_history_status: String,
     /// M10 会话列表。
     pub(crate) sessions: Vec<ns_sessions::SessionMeta>,
     /// 会话页搜索输入。
@@ -878,6 +882,8 @@ impl SwitchApp {
             usage_display_status: String::new(),
             usage_auto_fetching: false,
             copilot_vscode_status: String::new(),
+            codex_history_buckets: Vec::new(),
+            codex_history_status: String::new(),
             sessions: Vec::new(),
             session_search: cx.new(|cx| crate::text_field::TextField::new("搜索会话…", cx)),
             session_delete: None,
@@ -1575,6 +1581,10 @@ impl SwitchApp {
             self.codex_session_usage = Some(crate::codex_session::sessions_disk_usage(
                 &path.parent().map(|p| p.to_path_buf()).unwrap_or_default(),
             ));
+            let home = std::env::var_os("HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::path::PathBuf::from("."));
+            self.codex_history_buckets = crate::codex_history::bucket_counts(&home);
         }
         // 进入插件页即自动加载（CLI 驱动，后台线程执行）。
         if page == Page::Plugins && !self.plugins.loaded {
@@ -2937,7 +2947,14 @@ impl SwitchApp {
         let cdirs = self.config_dirs();
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let home = home.as_deref().unwrap_or_else(|| std::path::Path::new("/"));
-        match crate::switch_engine::switch_to_in_dirs(tool, provider, &backup_dir, home, &cdirs) {
+        let unify_codex = self
+            .store
+            .read()
+            .map(|s| s.config().settings.unify_codex_session_history)
+            .unwrap_or(false);
+        match crate::switch_engine::switch_to_in_dirs_opts(
+            tool, provider, &backup_dir, home, &cdirs, unify_codex,
+        ) {
             Ok(outcome) => {
                 let result = {
                     let mut store = self.store.write().expect("store lock");
@@ -12756,6 +12773,227 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     )
             })
             .child(self.render_copilot_vscode_card(cx))
+            .child(self.render_codex_history_card(cx))
+    }
+
+    fn home_dir() -> std::path::PathBuf {
+        std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("."))
+    }
+
+    fn codex_history_backup_root(&self) -> std::path::PathBuf {
+        self.store
+            .read()
+            .map(|s| s.backups_dir().join("codex-history-unify"))
+            .unwrap_or_else(|_| Self::home_dir().join(".ns-switch/backups/codex-history-unify"))
+    }
+
+    /// 迁移既有 Codex 会话历史到统一桶（后台，先备份）。
+    fn migrate_codex_history_now(&mut self, cx: &mut Context<Self>) {
+        let backup = self.codex_history_backup_root();
+        let home = Self::home_dir();
+        self.codex_history_status = "正在迁移…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { crate::codex_history::migrate_codex_history(&home, &backup) })
+                .await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(out) => {
+                        this.codex_history_status = format!(
+                            "已迁移 {} 个会话文件 / {} 条线程记录（来源桶：{}）",
+                            out.jsonl_files,
+                            out.db_rows,
+                            if out.providers.is_empty() {
+                                "无".to_string()
+                            } else {
+                                out.providers.join("、")
+                            }
+                        );
+                        this.status = this.codex_history_status.clone();
+                        this.status_tone = StatusTone::Success;
+                        this.codex_history_buckets =
+                            crate::codex_history::bucket_counts(&Self::home_dir());
+                    }
+                    Err(e) => {
+                        this.codex_history_status = format!("迁移失败: {e}");
+                        this.status = this.codex_history_status.clone();
+                        this.status_tone = StatusTone::Error;
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 从备份还原 Codex 会话历史（后台）。
+    fn restore_codex_history_now(&mut self, cx: &mut Context<Self>) {
+        let backup = self.codex_history_backup_root();
+        let home = Self::home_dir();
+        self.codex_history_status = "正在还原…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let codex_dir = crate::codex_history::codex_dir(&home);
+                    crate::codex_history::restore_codex_history(&codex_dir, &backup)
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(n) => {
+                        this.codex_history_status = format!("已从备份还原 {n} 个文件");
+                        this.status = this.codex_history_status.clone();
+                        this.status_tone = StatusTone::Success;
+                        this.codex_history_buckets =
+                            crate::codex_history::bucket_counts(&Self::home_dir());
+                    }
+                    Err(e) => {
+                        this.codex_history_status = format!("还原失败: {e}");
+                        this.status = this.codex_history_status.clone();
+                        this.status_tone = StatusTone::Error;
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 设置 → 应用配置：「Codex 统一会话历史」卡片。
+    fn render_codex_history_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let enabled = self
+            .store
+            .read()
+            .map(|s| s.config().settings.unify_codex_session_history)
+            .unwrap_or(false);
+        let has_backup = crate::codex_history::has_backup(&self.codex_history_backup_root());
+        let buckets_text = if self.codex_history_buckets.is_empty() {
+            "未检测到 Codex state DB 线程分桶".to_string()
+        } else {
+            self.codex_history_buckets
+                .iter()
+                .map(|(p, n)| format!("{p}（{n}）"))
+                .collect::<Vec<_>>()
+                .join(" · ")
+        };
+        div()
+            .flex_col()
+            .gap(px(8.))
+            .pt(px(8.))
+            .child(widgets::section_label("Codex 统一会话历史"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .min_h(px(28.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(theme::text())
+                                    .child("固定 provider 桶"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_faint())
+                                    .child("开启后 Codex 切换始终写入 ns-switch 桶，不同供应商共享同一份会话历史；需重新切换一次供应商以改写 live 配置"),
+                            ),
+                    )
+                    .child(widgets::pill(
+                        if enabled { "已开启" } else { "关闭" },
+                        if enabled { theme::jade() } else { theme::text_dim() },
+                    ))
+                    .child(
+                        widgets::ghost_button("codex-history-toggle", "切换").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                let cur = this
+                                    .store
+                                    .read()
+                                    .map(|s| s.config().settings.unify_codex_session_history)
+                                    .unwrap_or(false);
+                                let next = !cur;
+                                match this
+                                    .store
+                                    .write()
+                                    .expect("store lock")
+                                    .set_unify_codex_session_history(next)
+                                {
+                                    Ok(()) => {
+                                        this.status = format!(
+                                            "Codex 统一会话历史：{}",
+                                            if next { "开启" } else { "关闭" }
+                                        );
+                                        this.status_tone = StatusTone::Success;
+                                    }
+                                    Err(e) => {
+                                        this.status = format!("写入失败: {e}");
+                                        this.status_tone = StatusTone::Error;
+                                    }
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme::text_faint())
+                    .child(format!("当前会话分桶：{buckets_text}")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        widgets::ghost_button("codex-history-migrate", "迁移已有会话").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.migrate_codex_history_now(cx);
+                            }),
+                        ),
+                    )
+                    .child(
+                        widgets::ghost_button("codex-history-restore", "从备份还原").on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                if has_backup {
+                                    this.restore_codex_history_now(cx);
+                                } else {
+                                    this.codex_history_status = "暂无迁移备份".into();
+                                    cx.notify();
+                                }
+                            }),
+                        ),
+                    )
+                    .when(!self.codex_history_status.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(theme::text_dim())
+                                .child(self.codex_history_status.clone()),
+                        )
+                    }),
+            )
     }
 
     /// 同步 Copilot CLI 供应商注册表到所选 VS Code profile（后台）。

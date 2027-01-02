@@ -30,6 +30,7 @@ mod custom_icons;
 mod ip_diag;
 mod logging;
 mod assets;
+mod codex_history;
 mod codex_session;
 mod copilot_vscode;
 

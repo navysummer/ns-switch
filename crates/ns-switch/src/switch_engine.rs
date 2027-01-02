@@ -70,6 +70,20 @@ pub fn plan_for_tool_in_result(
     home: &std::path::Path,
     config_dirs: &ConfigDirs,
 ) -> Result<Vec<LivePlan>, LiveWriteError> {
+    plan_for_tool_in_result_opts(tool, provider, home, config_dirs, false)
+}
+
+/// Codex 统一会话历史使用的固定 provider 桶 id。
+pub const CODEX_UNIFIED_PROVIDER_ID: &str = "ns-switch";
+
+/// 带选项的 live 计划：`unify_codex` 为真时 Codex 写入统一 provider 桶。
+pub fn plan_for_tool_in_result_opts(
+    tool: Tool,
+    provider: &Provider,
+    home: &std::path::Path,
+    config_dirs: &ConfigDirs,
+    unify_codex: bool,
+) -> Result<Vec<LivePlan>, LiveWriteError> {
     let cfg = &provider.settings_config;
     let dir = tool_base_dir(tool, home, config_dirs);
     let plans = match tool {
@@ -80,7 +94,11 @@ pub fn plan_for_tool_in_result(
         Tool::ClaudeDesktop => desktop_plans(tool, provider, home, config_dirs)?,
         Tool::Codex => vec![LivePlan {
             file: LiveFile::new("codex", dir.join("config.toml"), true),
-            patch: Patch::Toml(codex_patch(cfg)),
+            patch: Patch::Toml(if unify_codex {
+                ns_live::codex_patch_unified(cfg, CODEX_UNIFIED_PROVIDER_ID)
+            } else {
+                codex_patch(cfg)
+            }),
         }],
         Tool::Gemini => {
             let mut plans = vec![LivePlan {
@@ -583,7 +601,19 @@ pub fn switch_to_in_dirs(
     home: &std::path::Path,
     config_dirs: &ConfigDirs,
 ) -> Result<SwitchOutcome, LiveWriteError> {
-    let plans = plan_for_tool_in_result(tool, provider, home, config_dirs)?;
+    switch_to_in_dirs_opts(tool, provider, backup_dir, home, config_dirs, false)
+}
+
+/// 带选项的切换：`unify_codex` 为真时 Codex 写入统一 provider 桶。
+pub fn switch_to_in_dirs_opts(
+    tool: Tool,
+    provider: &Provider,
+    backup_dir: &std::path::Path,
+    home: &std::path::Path,
+    config_dirs: &ConfigDirs,
+    unify_codex: bool,
+) -> Result<SwitchOutcome, LiveWriteError> {
+    let plans = plan_for_tool_in_result_opts(tool, provider, home, config_dirs, unify_codex)?;
     if plans.is_empty() {
         return Ok(SwitchOutcome {
             written: 0,
@@ -1411,5 +1441,45 @@ model = "grok-4.5"
         let backups: Vec<_> = std::fs::read_dir(&backup).unwrap().collect();
         assert!(!backups.is_empty(), "应有首写备份");
         let _ = std::fs::remove_dir_all(&base);
+    }
+    #[test]
+    fn codex_unified_bucket_writes_fixed_provider() {
+        let home = std::env::temp_dir().join(format!(
+            "ns-switch-codex-unify-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&home).unwrap();
+        let backup = home.join("backups");
+        let mut p = Provider::with_id(
+            "codex-custom".into(),
+            "Custom".into(),
+            serde_json::json!({
+                "config": {
+                    "model": "gpt-5",
+                    "model_provider": "custom",
+                    "model_providers": { "custom": { "name": "Custom", "base_url": "https://api.example.com/v1", "wire_api": "chat" } }
+                },
+                "auth": { "OPENAI_API_KEY": "sk-x" }
+            }),
+        );
+        p.meta = Some(ns_presets::ProviderMeta {
+            template_type: Some("codex".into()),
+            ..Default::default()
+        });
+        switch_to_in_dirs_opts(Tool::Codex, &p, &backup, &home, &ConfigDirs::new(), true).unwrap();
+        let text = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
+        assert!(text.contains("model_provider = \"ns-switch\""), "{text}");
+        assert!(text.contains("[model_providers.ns-switch]"), "{text}");
+        assert!(text.contains("api.example.com"), "{text}");
+        assert!(!text.contains("[model_providers.custom]"), "{text}");
+        // 关闭统一后写回原 provider id
+        switch_to_in_dirs_opts(Tool::Codex, &p, &backup, &home, &ConfigDirs::new(), false).unwrap();
+        let text = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
+        assert!(text.contains("model_provider = \"custom\""), "{text}");
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

@@ -964,3 +964,11 @@
   - 新增 `crates/ns-usage/src/poster.rs`：`render_annual_poster_svg(report)` 生成自包含 SVG 海报（900×1200 墨金配色：标题/6 项统计卡片/12 月 Token 柱状图/6 项关键洞察/年度徽章胶囊/时段分布，XML 转义、千分位）；`export_annual_poster(report, dir)` 写 `ns-switch-annual-<year>.svg`；2 单测（字段与转义、写文件）。
   - `SwitchApp` 新增 `annual_status` 与 `export_annual_poster_now(year, cx)`；年度报告对话框头部新增「导出海报」按钮（导出到桌面目录，不存在则 home），对话框显示导出结果状态。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **408 通过/0 失败**。
+
+- 2026-12-31（续122）：**Codex 统一会话历史**（对比 cc-switch `codex_history_migration.rs` 核心语义）。
+  - `ns-live::codex_patch_unified(settings_config, unified_id)`：把 Codex 补丁改写为固定 provider 桶（`model_provider = "<unified>"`，`model_providers` 表仅保留重命名后的单条，保留 base_url/wire_api/requires_openai_auth；官方默认补 `requires_openai_auth` + `api.openai.com`）；2 单测。
+  - `switch_engine` 新增 `plan_for_tool_in_result_opts(..., unify_codex)` / `switch_to_in_dirs_opts(..., unify_codex)`（旧入口委托 `false`）；`CODEX_UNIFIED_PROVIDER_ID = "ns-switch"`；`apply_switch` 读取 `Settings.unify_codex_session_history` 传参；新增 `codex_unified_bucket_writes_fixed_provider` 单测（统一写 ns-switch、关闭写回 custom）。
+  - 新增 `crates/ns-switch/src/codex_history.rs`（`main.rs` 注册）：`codex_dir`（`CODEX_HOME` 优先）、`bucket_counts`（sqlite3 CLI 查询 `threads.model_provider` 分布）、`migrate_jsonl`（rollout jsonl `session_meta.payload.model_provider` 改写，首次改写前按相对路径备份）、`migrate_dbs`（state DB `threads` 表 UPDATE，首次备份 db 文件）、`migrate_codex_history`（合并两路，返回文件/行/来源桶）、`has_backup`、`restore_codex_history`（还原 jsonl/db 并清理 WAL/SHM）；2 单测（jsonl 迁移/幂等/还原；sqlite 迁移与还原，sqlite3 缺失时跳过）。
+  - `Settings.unify_codex_session_history` + `Store::set_unify_codex_session_history`。
+  - 设置 → 应用配置新增「Codex 统一会话历史」卡片：固定桶开关、当前会话分桶分布（进入设置页时读取）、「迁移已有会话」「从备份还原」按钮（后台执行，备份根 `backups/codex-history-unify`）与状态消息。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **413 通过/0 失败**。

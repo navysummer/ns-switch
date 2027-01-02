@@ -239,3 +239,43 @@ fn claude_floor_keeps_user_keys() {
 }
 
 
+
+#[test]
+fn codex_patch_unified_rewrites_bucket() {
+    let cfg = serde_json::json!({
+        "config": {
+            "model": "gpt-5",
+            "model_provider": "custom",
+            "model_providers": { "custom": { "name": "X", "base_url": "https://api.example.com", "wire_api": "chat" } }
+        },
+        "auth": { "OPENAI_API_KEY": "k" }
+    });
+    let patch = crate::codex_patch_unified(&cfg, "ns-switch");
+    let text = toml_edit::DocumentMut::new().to_string();
+    let mut doc = text.parse::<toml_edit::DocumentMut>().unwrap();
+    for (path, item) in &patch.set {
+        doc[path.to_string().as_str()] = item.clone();
+    }
+    let out = doc.to_string();
+    assert!(out.contains("model_provider = \"ns-switch\""), "{out}");
+    assert!(out.contains("[model_providers.ns-switch]"), "{out}");
+    assert!(out.contains("base_url = \"https://api.example.com\""), "{out}");
+    assert!(out.contains("wire_api = \"chat\""), "{out}");
+    assert!(!out.contains("[model_providers.custom]"), "{out}");
+    assert!(out.contains("gpt-5"), "{out}");
+}
+
+#[test]
+fn codex_patch_unified_official_defaults() {
+    let cfg = serde_json::json!({ "config": { "model": "gpt-5" } });
+    let patch = crate::codex_patch_unified(&cfg, "ns-switch");
+    let mut doc = toml_edit::DocumentMut::new();
+    for (path, item) in &patch.set {
+        doc[path.to_string().as_str()] = item.clone();
+    }
+    let out = doc.to_string();
+    assert!(out.contains("model_provider = \"ns-switch\""), "{out}");
+    assert!(out.contains("[model_providers.ns-switch]"), "{out}");
+    assert!(out.contains("requires_openai_auth = true"), "{out}");
+    assert!(out.contains("api.openai.com"), "{out}");
+}

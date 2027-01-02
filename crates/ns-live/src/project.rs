@@ -78,6 +78,80 @@ pub fn codex_patch(settings_config: &Value) -> TomlPatch {
     patch
 }
 
+/// Codex 统一会话历史：把补丁的 `model_provider` 改写为固定桶 `unified_id`，
+/// `model_providers` 表只保留指向同一上游的 `[model_providers.<unified_id>]` 条目。
+/// 这样不同供应商切换后新会话仍记在同一个 provider 桶，历史不断裂。
+pub fn codex_patch_unified(settings_config: &Value, unified_id: &str) -> TomlPatch {
+    let base = codex_patch(settings_config);
+    let mut patch = TomlPatch::default();
+    let mut provider_item: Option<toml_edit::Item> = None;
+    let mut base_url = String::new();
+    let mut wire_api = String::from("chat");
+    let mut requires_auth = false;
+    for (path, item) in &base.set {
+        let key = path.to_string();
+        match key.as_str() {
+            "model_provider" => {
+                // 丢弃原 model_provider（后面统一写 unified_id）
+            }
+            "model_providers" => {
+                // 从旧表取第一个 provider 条目（保留 base_url/wire_api/env_key 等）
+                if let Some(tbl) = item.as_table() {
+                    if let Some((_, entry)) = tbl.iter().next() {
+                        let mut entry = entry.clone();
+                        if let Some(t) = entry.as_table_mut() {
+                            if let Some(b) = t.get("base_url").and_then(|v| v.as_str()) {
+                                base_url = b.to_string();
+                            }
+                            if let Some(w) = t.get("wire_api").and_then(|v| v.as_str()) {
+                                wire_api = w.to_string();
+                            }
+                            requires_auth = t
+                                .get("requires_openai_auth")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false);
+                            t.remove("name");
+                        }
+                        provider_item = Some(entry);
+                    }
+                }
+            }
+            _ => patch.set.push((path.clone(), item.clone())),
+        }
+    }
+    // 移除旧表（先删后写）
+    patch.remove.push(KeyPath::from("model_providers"));
+    let mut entry = provider_item.unwrap_or_else(|| {
+        item_from_json(&serde_json::json!({
+            "base_url": if base_url.is_empty() { "https://api.openai.com/v1" } else { &base_url },
+            "wire_api": wire_api,
+        }))
+    });
+    if let Some(t) = entry.as_table_mut() {
+        t.insert("name", toml_edit::value("ns-switch"));
+        if requires_auth || base_url.is_empty() {
+            t.insert("requires_openai_auth", toml_edit::value(true));
+        }
+        if t.get("base_url").is_none() {
+            t.insert("base_url", toml_edit::value("https://api.openai.com/v1"));
+        }
+        if t.get("wire_api").is_none() {
+            t.insert("wire_api", toml_edit::value("responses"));
+        }
+    }
+    let mut tbl = toml_edit::Table::new();
+    tbl.insert(unified_id, entry);
+    patch.set.push((
+        KeyPath::from("model_providers"),
+        toml_edit::Item::Table(tbl),
+    ));
+    patch.set.push((
+        KeyPath::from("model_provider"),
+        toml_edit::value(unified_id),
+    ));
+    patch
+}
+
 fn codex_floor(key: &str) -> bool {
     matches!(
         key,

@@ -316,6 +316,9 @@ pub struct Settings {
     /// 同步目标（目标文件路径；空 = 全部已发现 profile）。
     #[serde(default)]
     pub copilot_vscode_targets: Vec<String>,
+    /// Codex 统一会话历史：切换时固定写同一 provider 桶（ns-switch）。
+    #[serde(default)]
+    pub unify_codex_session_history: bool,
 }
 
 fn default_skill_storage_location() -> String {
@@ -489,6 +492,7 @@ impl Default for Settings {
             enable_failover_toggle: false,
             copilot_vscode_sync: false,
             copilot_vscode_targets: Vec::new(),
+            unify_codex_session_history: false,
         }
     }
 }
@@ -1275,6 +1279,12 @@ impl Store {
     pub fn set_copilot_vscode_sync(&mut self, enabled: bool, targets: Vec<String>) -> Result<()> {
         self.config.settings.copilot_vscode_sync = enabled;
         self.config.settings.copilot_vscode_targets = targets;
+        self.save()
+    }
+
+    /// Codex 统一会话历史开关（保存）。
+    pub fn set_unify_codex_session_history(&mut self, enabled: bool) -> Result<()> {
+        self.config.settings.unify_codex_session_history = enabled;
         self.save()
     }
 
