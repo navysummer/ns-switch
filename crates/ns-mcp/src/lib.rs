@@ -4,6 +4,7 @@
 //! Codex `config.toml`、Gemini CLI `settings.json`）。本 crate 提供统一
 //! 的 [`McpServer`] 模型与每工具的读写适配器，供 M7 统一 MCP 面板使用。
 
+pub mod connectivity;
 pub mod manager;
 pub mod model;
 pub mod tools;

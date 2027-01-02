@@ -987,3 +987,12 @@
   - 新增 `crates/ns-switch/src/model_fetch.rs`（`main.rs` 注册）：`FetchedModel{id,owned_by}`、`parse_models_response`（兼容 `data[].id` 与 `models[].slug`/`id`，去重排序，识别 `error.message`）、`models_url`（剥离 `/chat/completions`/`/responses`/`/messages`/`/models` 后缀，末段非版本段补 `/v1` 再拼 `/models`）、`fetch_models`（curl `-sS -m 15`，Anthropic 端点用 `x-api-key` + `anthropic-version`，其余 `Authorization: Bearer`；分离 HTTP 状态码并给出 401/403/404 提示；空列表报错）；2 单测（URL 规则、响应解析）。
   - 供应商添加/编辑对话框：模型输入下方新增「拉取模型」按钮（后台调用 `fetch_models`，状态消息），拉取结果以可滚动模型芯片列表展示（前 80 个，当前模型高亮），点击即回填模型字段；打开新建/编辑对话框时清空结果与消息。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **416 通过/0 失败**。
+
+- 2026-12-31（续126）：**MCP 服务器连通性测试**（对比 cc-switch `services/mcp_connectivity.rs`）。
+  - 新增 `crates/ns-mcp/src/connectivity.rs`（`lib.rs` 注册）：`ConnectivityStatus{Connected{protocol,tools},AuthRequired,Failed}`（`label()`/`is_ok()`）、`test_server`/`test_server_with_timeout`：
+    - Stdio：spawn 子进程（args/env），写入 initialize + `notifications/initialized` + `tools/list`，读线程 + 超时收集响应，解析协议版本与工具数，结束时 kill；
+    - HTTP/SSE：curl POST initialize（`Mcp-Session-Id` 头捕获）→ 401/403 判需鉴权 → 解析 JSON 或 SSE `data:` 行 → 带会话再 POST `tools/list` 统计工具数；
+    - WebSocket：curl HTTP Upgrade 握手（101 成功 / 401·403 需鉴权 / 其他失败）；
+    - 5 单测（RPC/状态标签、SSE/JSON 提取、缺命令/URL 明确失败、python3 伪服务器 stdio 握手、不存在命令失败）。
+  - `McpPanel` 新增 `connectivity` map + `test_connection(name)` / `test_all_connections()`（后台执行）；MCP 页头新增「测试全部」按钮，每行新增「测试」按钮与连通性状态 pill（玉=已连接 / 金=需鉴权 / 朱=失败）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **421 通过/0 失败**。

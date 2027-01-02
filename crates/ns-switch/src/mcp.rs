@@ -70,6 +70,8 @@ pub struct McpPanel {
     pub discover_msg: String,
     /// 跨工具矩阵：服务器名 → 各 MCP 工具是否配置（按 `MCP_TOOLS` 顺序）。
     pub matrix: Vec<(String, Vec<bool>)>,
+    /// 连通性测试结果（服务器名 → 状态）。
+    pub connectivity: BTreeMap<String, ns_mcp::connectivity::ConnectivityStatus>,
 }
 
 impl McpPanel {
@@ -94,6 +96,7 @@ impl McpPanel {
             discover_query: cx.new(|cx| TextField::new("搜索服务器名或来源工具", cx)),
             discover_msg: String::new(),
             matrix: Vec::new(),
+            connectivity: BTreeMap::new(),
         }
     }
 
@@ -222,6 +225,61 @@ impl McpPanel {
         self.scope_open = true;
         self.scope_result = String::new();
         cx.notify();
+    }
+
+    /// 测试单个 MCP 服务器连通性（后台）。
+    pub fn test_connection(&mut self, name: &str, cx: &mut Context<crate::app::SwitchApp>) {
+        let Some(server) = self.servers.iter().find(|s| s.name == name).cloned() else {
+            return;
+        };
+        let key = name.to_string();
+        cx.spawn(async move |this, cx| {
+            let status = cx
+                .background_executor()
+                .spawn(async move { ns_mcp::connectivity::test_server(&server) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.mcp.connectivity.insert(key.clone(), status);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 测试全部 MCP 服务器连通性（后台串行）。
+    pub fn test_all_connections(&mut self, cx: &mut Context<crate::app::SwitchApp>) {
+        let servers = self.servers.clone();
+        if servers.is_empty() {
+            self.write_msg = "没有可测试的服务器".into();
+            cx.notify();
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let results = cx
+                .background_executor()
+                .spawn(async move {
+                    servers
+                        .into_iter()
+                        .map(|s| {
+                            let st = ns_mcp::connectivity::test_server(&s);
+                            (s.name, st)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                let total = results.len();
+                let ok = results.iter().filter(|(_, st)| st.is_ok()).count();
+                for (name, st) in results {
+                    this.mcp.connectivity.insert(name, st);
+                }
+                this.mcp.write_msg = format!("连通性测试：{ok}/{total} 个服务器已连接");
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// 读取指定项目目录的项目作用域 MCP（`.mcp.json`，Claude Code 约定）。

@@ -15918,6 +15918,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         let mcp_tools = crate::mcp::MCP_TOOLS;
         let tool = self.mcp.tool;
         let servers = self.mcp.servers.clone();
+        let connectivity = self.mcp.connectivity.clone();
         let status = self.mcp.status.clone();
         let write_msg = self.mcp.write_msg.clone();
         let confirm_delete = self.mcp.confirm_delete.clone();
@@ -15986,6 +15987,12 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 widgets::ghost_button(("mcp-scope", 0usize), "项目作用域")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.mcp.open_scope(cx);
+                                    })),
+                            )
+                            .child(
+                                widgets::ghost_button(("mcp-test-all", 0usize), "测试全部")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.mcp.test_all_connections(cx);
                                     })),
                             )
                             .child(
@@ -16220,6 +16227,17 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                         widgets::pill("启用", theme::jade())
                                     } else {
                                         widgets::pill("停用", theme::text_dim())
+                                    })
+                                    .when(connectivity.get(&s.name).is_some(), |el| {
+                                        let st = connectivity.get(&s.name).unwrap();
+                                        let color = if st.is_ok() {
+                                            theme::jade()
+                                        } else if matches!(st, ns_mcp::connectivity::ConnectivityStatus::AuthRequired) {
+                                            theme::accent()
+                                        } else {
+                                            theme::danger()
+                                        };
+                                        el.child(widgets::pill(st.label(), color))
                                     }),
                             )
                             .child(
@@ -16227,6 +16245,14 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .flex()
                                     .items_center()
                                     .gap(px(6.))
+                                    .child(
+                                        widgets::ghost_button(("mcp-test", i), "测试").on_click({
+                                            let sn = sname.clone();
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.mcp.test_connection(&sn, cx);
+                                            })
+                                        }),
+                                    )
                                     .child(
                                         widgets::ghost_button(("mcp-toggle", i), if s.enabled {
                                             "停用"
