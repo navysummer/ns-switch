@@ -38,6 +38,76 @@ pub fn read_tool(tool: Tool, paths: &McpPaths) -> Result<Vec<McpServer>, String>
 /// 返回 `(server, 发现它的工具列表)`（同名服务器合并工具列表）。
 /// 跨工具 MCP 矩阵：服务器名 → 各工具是否已配置（按 `tools` 顺序的布尔列）。
 /// 用于 MCP 页「跨工具矩阵」视图（对齐 cc-switch `AppMatrix`）。
+/// 项目级 MCP 配置来源（工具、相对路径、格式、键名）。
+const PROJECT_MCP_SOURCES: &[(Tool, &str, &str, &str)] = &[
+    (Tool::Claude, ".mcp.json", "json", "mcpServers"),
+    (Tool::Codex, ".codex/config.toml", "toml", "mcp_servers"),
+    (Tool::Gemini, ".gemini/settings.json", "json", "mcpServers"),
+    (Tool::Opencode, "opencode.json", "json", "mcp"),
+    (Tool::GrokBuild, ".grok/config.toml", "toml", "mcp_servers"),
+    (Tool::Kimi, ".kimi-code/config.toml", "toml", "mcp_servers"),
+    (Tool::Openclaw, ".openclaw/openclaw.json", "json", "mcpServers"),
+    (Tool::Hermes, ".hermes/config.yaml", "yaml", "mcp_servers"),
+    (Tool::Pi, ".pi/mcp.json", "json", "mcpServers"),
+    (Tool::Mcode, ".minimax/mcp.json", "json", "mcpServers"),
+    (Tool::Omp, ".omp/mcp.json", "json", "mcpServers"),
+];
+
+fn json_keys(text: &str, key: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Vec::new();
+    };
+    v.get(key)
+        .and_then(|s| s.as_object())
+        .map(|o| o.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+fn toml_keys(text: &str, key: &str) -> Vec<String> {
+    let Ok(doc) = text.parse::<toml_edit::DocumentMut>() else {
+        return Vec::new();
+    };
+    doc.get(key)
+        .and_then(|i| i.as_table())
+        .map(|t| t.iter().map(|(k, _)| k.to_string()).collect())
+        .unwrap_or_default()
+}
+
+fn yaml_keys(text: &str, key: &str) -> Vec<String> {
+    let Ok(v) = serde_yaml::from_str::<serde_yaml::Value>(text) else {
+        return Vec::new();
+    };
+    v.get(key)
+        .and_then(|m| m.as_mapping())
+        .map(|m| {
+            m.keys()
+                .filter_map(|k| k.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 扫描某项目目录内各工具的**项目级** MCP 配置，返回
+/// `(工具, 配置文件路径, 服务器名列表)`（仅返回文件存在且解析成功的来源）。
+pub fn scan_project_mcp(dir: &std::path::Path) -> Vec<(Tool, std::path::PathBuf, Vec<String>)> {
+    let mut out = Vec::new();
+    for (tool, rel, fmt, key) in PROJECT_MCP_SOURCES {
+        let path = dir.join(rel);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let mut names = match *fmt {
+            "json" => json_keys(&text, key),
+            "toml" => toml_keys(&text, key),
+            "yaml" => yaml_keys(&text, key),
+            _ => Vec::new(),
+        };
+        names.sort();
+        out.push((*tool, path, names));
+    }
+    out
+}
+
 pub fn matrix(tools: &[Tool], paths: &McpPaths) -> Vec<(String, Vec<bool>)> {
     let mut names: Vec<String> = Vec::new();
     let mut per_tool: Vec<Vec<String>> = Vec::new();
@@ -480,4 +550,38 @@ mod tests {
         assert_eq!(m[0].1, vec![true, false, true]);
         let _ = std::fs::remove_dir_all(&base);
     }
+}
+
+#[test]
+fn scan_project_mcp_finds_multiple_tools() {
+    let dir = std::env::temp_dir().join(format!(
+        "ns-mcp-project-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(dir.join(".codex")).unwrap();
+    std::fs::create_dir_all(dir.join(".gemini")).unwrap();
+    std::fs::create_dir_all(dir.join(".hermes")).unwrap();
+    std::fs::write(dir.join(".mcp.json"), r#"{"mcpServers":{"a":{},"b":{}}}"#).unwrap();
+    std::fs::write(
+        dir.join(".codex/config.toml"),
+        "[mcp_servers.zeta]\ncommand = \"npx\"\n[mcp_servers.alpha]\ncommand = \"npx\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join(".gemini/settings.json"), r#"{"mcpServers":{"g1":{}}}"#).unwrap();
+    std::fs::write(dir.join(".hermes/config.yaml"), "mcp_servers:\n  h1:\n    command: x\n").unwrap();
+    let found = scan_project_mcp(&dir);
+    let claude = found.iter().find(|(t, _, _)| *t == Tool::Claude).unwrap();
+    assert_eq!(claude.2, vec!["a", "b"]);
+    let codex = found.iter().find(|(t, _, _)| *t == Tool::Codex).unwrap();
+    assert_eq!(codex.2, vec!["alpha", "zeta"]);
+    let gemini = found.iter().find(|(t, _, _)| *t == Tool::Gemini).unwrap();
+    assert_eq!(gemini.2, vec!["g1"]);
+    let hermes = found.iter().find(|(t, _, _)| *t == Tool::Hermes).unwrap();
+    assert_eq!(hermes.2, vec!["h1"]);
+    assert!(!found.iter().any(|(t, _, _)| *t == Tool::Kimi));
+    let _ = std::fs::remove_dir_all(&dir);
 }

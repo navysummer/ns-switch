@@ -233,70 +233,34 @@ impl McpPanel {
             cx.notify();
             return;
         }
-        // Claude 项目级 `.mcp.json`（mcpServers 对象）优先；Codex 项目级
-        // `.codex/config.toml`（[mcp_servers.<name>] 节）为备选。
+        // 扫描项目目录内各工具的项目级 MCP 配置（Claude/Codex/Gemini/OpenCode/
+        // Grok/Kimi/OpenClaw/Hermes/Pi/MiniMax/Omp）。
         let base = std::path::Path::new(&path);
-        let mcp_file = base.join(".mcp.json");
-        let codex_file = base.join(".codex").join("config.toml");
-        if !mcp_file.exists() && !codex_file.exists() {
+        let found = ns_mcp::manager::scan_project_mcp(base);
+        if found.is_empty() {
             self.scope_result = format!(
-                "未找到项目级 MCP 配置（{} / {}）",
-                mcp_file.display(),
-                codex_file.display()
+                "未找到项目级 MCP 配置（{} 下无 .mcp.json / .codex/config.toml 等）",
+                base.display()
             );
             cx.notify();
             return;
         }
-        if mcp_file.exists() {
-            match std::fs::read_to_string(&mcp_file) {
-                Ok(text) => {
-                    let parsed: Result<serde_json::Value, _> = serde_json::from_str(&text);
-                    match parsed {
-                        Ok(v) => {
-                            let servers = v
-                                .get("mcpServers")
-                                .and_then(|s| s.as_object())
-                                .map(|o| o.keys().cloned().collect::<Vec<_>>())
-                                .unwrap_or_default();
-                            self.scope_result = if servers.is_empty() {
-                                format!("已读取 {}（无 mcpServers 条目）", mcp_file.display())
-                            } else {
-                                format!(
-                                    "{}：{} 个项目作用域服务器",
-                                    mcp_file.display(),
-                                    servers.join(", ")
-                                )
-                            };
-                        }
-                        Err(e) => {
-                            self.scope_result = format!("{} 解析失败: {e}", mcp_file.display());
-                        }
-                    }
+        let lines: Vec<String> = found
+            .iter()
+            .map(|(tool, file, servers)| {
+                let rel = file
+                    .strip_prefix(base)
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|_| file.display().to_string());
+                if servers.is_empty() {
+                    format!("{} · {}：无服务器条目", tool.label(), rel)
+                } else {
+                    format!("{} · {}：{}", tool.label(), rel, servers.join(", "))
                 }
-                Err(e) => {
-                    self.scope_result = format!("读取失败: {e}");
-                }
-            }
-        } else {
-            // Codex 项目级 `[mcp_servers.<name>]` 节名扫描。
-            match std::fs::read_to_string(&codex_file) {
-                Ok(text) => {
-                    let servers = codex_project_mcp_names(&text);
-                    self.scope_result = if servers.is_empty() {
-                        format!("已读取 {}（无 mcp_servers 条目）", codex_file.display())
-                    } else {
-                        format!(
-                            "{}：{} 个项目作用域服务器",
-                            codex_file.display(),
-                            servers.join(", ")
-                        )
-                    };
-                }
-                Err(e) => {
-                    self.scope_result = format!("读取失败: {e}");
-                }
-            }
-        }
+            })
+            .collect();
+        let total: usize = found.iter().map(|(_, _, s)| s.len()).sum();
+        self.scope_result = format!("共 {total} 个项目作用域服务器\n{}", lines.join("\n"));
         cx.notify();
     }
 
@@ -613,27 +577,6 @@ impl McpPanel {
     }
     }
 
-/// 从 Codex 项目级 `config.toml` 文本提取 `[mcp_servers.<name>]` 节名。
-///
-/// 纯函数（不读文件），供 `read_scope` 与测试复用。
-pub fn codex_project_mcp_names(text: &str) -> Vec<String> {
-    let mut servers = Vec::new();
-    for line in text.lines() {
-        let t = line.trim();
-        if let Some(rest) = t.strip_prefix("[mcp_servers.") {
-            if let Some(name) = rest.strip_suffix(']') {
-                let name = name.trim().trim_matches('"').trim();
-                if !name.is_empty() {
-                    servers.push(name.to_string());
-                }
-            }
-        }
-    }
-    servers.sort();
-    servers.dedup();
-    servers
-}
-
 /// 从同步目标勾选表筛出目标工具（排除当前源工具、未勾选项）。
 pub fn selected_targets(current: Tool, selected: &BTreeMap<String, bool>) -> Vec<Tool> {
     MCP_TOOLS
@@ -645,7 +588,7 @@ pub fn selected_targets(current: Tool, selected: &BTreeMap<String, bool>) -> Vec
 
 #[cfg(test)]
 mod tests {
-    use super::{codex_project_mcp_names, selected_targets, MCP_TOOLS};
+    use super::{selected_targets, MCP_TOOLS};
     use ns_presets::Tool;
     use std::collections::BTreeMap;
 
@@ -667,31 +610,7 @@ mod tests {
         assert!(selected_targets(Tool::Claude, &BTreeMap::new()).is_empty());
     }
 
-    #[test]
-    fn extracts_codex_project_mcp_names() {
-        let text = r#"
-[model_providers.anthropic]
-name = "Anthropic"
 
-[mcp_servers.fs]
-command = "npx"
-args = ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
 
-[mcp_servers."my server"]
-command = "uvx"
-args = ["mcp-server-fetch"]
 
-[other]
-x = 1
-"#;
-        let names = codex_project_mcp_names(text);
-        assert_eq!(names, vec!["fs", "my server"]);
-    }
-
-    #[test]
-    fn codex_project_mcp_names_empty() {
-        assert!(codex_project_mcp_names("model_provider = \"openai\"").is_empty());
-    }
 }
-
-
