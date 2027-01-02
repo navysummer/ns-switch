@@ -3250,6 +3250,65 @@ impl SwitchApp {
                 }
             }
         }
+        // xAI Grok 官方订阅：读本机 Grok CLI OAuth 凭据查 gRPC-web 配额。
+        if script.is_none() {
+            let is_grok = {
+                let store = self.store.read().expect("store lock");
+                let cfg = store.config();
+                cfg.current
+                    .get(tool)
+                    .and_then(|id| cfg.providers.get(id))
+                    .map(|p| {
+                        let name = p.name.to_lowercase();
+                        let id = p.id.to_lowercase();
+                        let base = Self::provider_endpoint(p)
+                            .unwrap_or_default()
+                            .to_lowercase();
+                        name.contains("grok")
+                            || id.contains("grok")
+                            || base.contains("x.ai")
+                    })
+                    .unwrap_or(false)
+            };
+            if is_grok {
+                if let Some(token) = ns_usage::read_grok_token() {
+                    self.usage_loading
+                        .insert(tool.id_str().to_string(), true);
+                    cx.notify();
+                    let tool_id = tool.id_str().to_string();
+                    cx.spawn(async move |this, cx| {
+                        let result = ns_usage::query_grok_quota(&token);
+                        this.update(cx, |this, cx| {
+                            match result {
+                                Ok(q) => {
+                                    this.usage.insert(
+                                        tool_id.clone(),
+                                        ns_usage::grok_quota_to_usage(
+                                            &q,
+                                            "Grok 订阅配额（OAuth）",
+                                        ),
+                                    );
+                                }
+                                Err(e) => {
+                                    this.usage.insert(
+                                        tool_id.clone(),
+                                        ns_usage::Usage {
+                                            source: format!("Grok 配额查询失败: {e}"),
+                                            ..Default::default()
+                                        },
+                                    );
+                                }
+                            }
+                            this.usage_loading.remove(&tool_id);
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .detach();
+                    return;
+                }
+            }
+        }
         // 编程套餐（Kimi / 智谱 / MiniMax / ZenMux）：按 base_url 识别并自动查套餐额度。
         if script.is_none() {
             if let Some((base, key)) = base_and_key {

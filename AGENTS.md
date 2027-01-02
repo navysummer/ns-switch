@@ -943,3 +943,8 @@
   - 供应商页：关闭 `show_provider_search` 时隐藏页头搜索图标与列表搜索框（⌘F 仍可聚焦）；开启 `enable_failover_toggle` 且当前工具支持路由时，页头显示「故障转移：开/关」按钮，点击直接改写该工具 `RoutingConfig.failover` 并在状态栏反馈。
   - 设置 → 通用新增两项开关行（供应商页搜索按钮 / 主页面单独显示故障转移开关）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **396 通过/0 失败**。
+
+- 2026-12-31（续119）：**xAI Grok 官方订阅配额查询**（对比 cc-switch `src-tauri/src/services/subscription_grok.rs`）。
+  - 新增 `crates/ns-usage/src/grok.rs`：`grok_auth_path`（`~/.grok/auth.json`，`GROK_HOME` 覆盖）、`parse_grok_auth_json`（OIDC scope `https://auth.x.ai::*` 优先、legacy `https://accounts.x.ai/sign-in` 兜底，取 `key`/`access_token`）、`read_grok_token`；gRPC-web data/trailer 帧解析、通用 protobuf 扫描（varint/fixed32/len 递归 depth<4）、`parse_billing_payload`（百分比路径末段 1 且 0-100 取最浅最早；重置时间优先 `[1,5,1]` 否则最近未来时间；零用量特判 `[1,6,*]`/`[1,8,1]` 周期标记 → 0%）、`grpc_status_message`（16/7 认证失败提示 `grok login`）、`query_grok_quota`（curl POST 空 gRPC-web 帧，头/trailer 读 grpc-status，临时文件清理）、`grok_quota_to_usage`；5 单测（auth 解析、百分比+重置、零用量+裸 protobuf+空响应错误、trailer 与错误文案、Usage 映射）。
+  - `query_usage` 在无自定义脚本时按供应商名/ID 含 grok 或 base_url 含 x.ai 识别，读取本机 token 自动查询并写入 `usage`。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **400 通过/0 失败**。
