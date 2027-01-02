@@ -6464,6 +6464,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.usage_export_open = false;
         } else if self.usage_display_open {
             self.usage_display_open = false;
+        } else if self.skills.storage_confirm {
+            self.skills.storage_confirm = false;
+        } else if self.skills.storage_open {
+            self.skills.storage_open = false;
         } else if self.skills.backup_open {
             self.skills.backup_open = false;
         } else if self.prompts.copy_open {
@@ -16085,6 +16089,20 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     })),
                             )
                             .child(
+                                widgets::ghost_button(("skills-storage", 0usize), "存储与同步")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let (loc, sync) = {
+                                            let store = this.store.read().expect("store lock");
+                                            let st = &store.config().settings;
+                                            (
+                                                st.skill_storage_location.clone(),
+                                                st.skill_sync_method.clone(),
+                                            )
+                                        };
+                                        this.skills.open_storage(loc, sync, cx);
+                                    })),
+                            )
+                            .child(
                                 widgets::ghost_button(("skills-repo", 0usize), "仓库")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.open_skills_repo(cx);
@@ -16505,6 +16523,16 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div().into_any_element()
             })
+            .child(if self.skills.storage_open {
+                self.render_skills_storage_dialog(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.skills.storage_confirm {
+                self.render_skills_storage_confirm(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
             .child(if self.usage_export_open {
                 self.render_usage_export_dialog(cx).into_any_element()
             } else {
@@ -16772,6 +16800,376 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
 
     /// Skills 删除确认浮层。
     /// 渲染 Skills「从备份恢复」对话框（对齐 cc-switch `SkillRestoreDialog`）。
+    /// 保存 Skills 同步方式（位置不变）。
+    fn skills_save_sync_method(&mut self, cx: &mut Context<Self>) {
+        let loc = self
+            .store
+            .read()
+            .map(|s| s.config().settings.skill_storage_location.clone())
+            .unwrap_or_else(|_| "per_tool".into());
+        let sync = self.skills.storage_sync.clone();
+        let res = self
+            .store
+            .write()
+            .expect("store lock")
+            .set_skill_storage(&loc, &sync);
+        match res {
+            Ok(()) => {
+                self.skills.strategy = match sync.as_str() {
+                    "symlink" => ns_skills::model::SyncStrategy::Symlink,
+                    "copy" => ns_skills::model::SyncStrategy::Copy,
+                    _ => ns_skills::model::SyncStrategy::Auto,
+                };
+                self.skills.storage_msg = "已保存同步方式".into();
+            }
+            Err(e) => self.skills.storage_msg = format!("保存失败: {e}"),
+        }
+        cx.notify();
+    }
+
+    /// 迁移 Skills 存储位置并切换（对齐 cc-switch `migrateStorage`）。
+    fn skills_migrate_storage(&mut self, target: &str, cx: &mut Context<Self>) {
+        let sync = self.skills.storage_sync.clone();
+        let res = self
+            .store
+            .write()
+            .expect("store lock")
+            .set_skill_storage(target, &sync);
+        match res {
+            Ok(()) => {
+                self.skills.shared = target == "unified";
+                self.skills.migrate_storage_to(target, cx);
+            }
+            Err(e) => {
+                self.skills.storage_msg = format!("保存设置失败: {e}");
+                cx.notify();
+            }
+        }
+    }
+
+    /// 打开当前 Skills 存储目录。
+    fn skills_open_storage_dir(&mut self, cx: &mut Context<Self>) {
+        let mut paths = ns_skills::model::SkillPaths::from_env();
+        paths.shared = self.skills.storage_location == "unified";
+        let dir = ns_skills::tools::skills_dir(self.skills.tool, &paths);
+        let _ = std::fs::create_dir_all(&dir);
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else if cfg!(target_os = "windows") {
+            "explorer"
+        } else {
+            "xdg-open"
+        };
+        match std::process::Command::new(opener).arg(&dir).spawn() {
+            Ok(_) => self.skills.storage_msg = format!("已打开 {}", dir.display()),
+            Err(e) => self.skills.storage_msg = format!("打开目录失败: {e}"),
+        }
+        cx.notify();
+    }
+
+    /// 「存储与同步」对话框（对齐 cc-switch `SkillsStorageSheet`）。
+    fn render_skills_storage_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let saved_loc = self
+            .store
+            .read()
+            .map(|s| s.config().settings.skill_storage_location.clone())
+            .unwrap_or_else(|_| "per_tool".into());
+        let draft_loc = self.skills.storage_location.clone();
+        let draft_sync = self.skills.storage_sync.clone();
+        let installed = self.skills.skills.len();
+        let can_move = draft_loc != saved_loc;
+        let target_dir = if draft_loc == "unified" {
+            "~/.agents/skills".to_string()
+        } else {
+            format!(
+                "各工具目录（Claude: {} · Gemini: {}）",
+                ns_skills::model::SkillPaths::from_env()
+                    .claude_skills()
+                    .display(),
+                ns_skills::model::SkillPaths::from_env()
+                    .gemini_skills()
+                    .display()
+            )
+        };
+        div()
+            .id("skills-storage-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(560.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(24.))
+                    .flex_col()
+                    .gap(px(14.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child("存储与同步"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(theme::text_faint())
+                            .child("主副本放在哪、怎么同步到各应用；切换位置会迁移已有技能。"),
+                    )
+                    // 存储位置
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(widgets::section_label("存储位置"))
+                            .children(
+                                [
+                                    ("per_tool", "各工具目录（默认）"),
+                                    ("unified", "统一目录 ~/.agents/skills"),
+                                ]
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, (key, label))| {
+                                    let on = draft_loc == key;
+                                    let key_s = key.to_string();
+                                    div()
+                                        .id(("skills-loc", i))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .px(px(10.))
+                                        .py(px(8.))
+                                        .rounded(px(8.))
+                                        .cursor_pointer()
+                                        .border_1()
+                                        .border_color(if on {
+                                            theme::accent_a(0.5)
+                                        } else {
+                                            theme::stroke_a(0.12)
+                                        })
+                                        .when(on, |el| el.bg(theme::accent_a(0.1)))
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.skills.storage_location = key_s.clone();
+                                            cx.notify();
+                                        }))
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .text_color(if on {
+                                                    theme::accent()
+                                                } else {
+                                                    theme::text_dim()
+                                                })
+                                                .child(if on { "●" } else { "○" }),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(12.))
+                                                .text_color(theme::text())
+                                                .child(label),
+                                        )
+                                }),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_faint())
+                                    .child(format!(
+                                        "当前选择：{} · 已安装 {installed} 个技能",
+                                        target_dir
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .child(
+                                        widgets::primary_button(
+                                            ("skills-storage-move", 0usize),
+                                            "移动并切换…",
+                                        )
+                                        .when(!can_move, |b| b.opacity(0.45))
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if this.skills.storage_location
+                                                == this
+                                                    .store
+                                                    .read()
+                                                    .map(|s| {
+                                                        s.config()
+                                                            .settings
+                                                            .skill_storage_location
+                                                            .clone()
+                                                    })
+                                                    .unwrap_or_default()
+                                            {
+                                                return;
+                                            }
+                                            if this.skills.skills.is_empty() {
+                                                let target =
+                                                    this.skills.storage_location.clone();
+                                                this.skills_migrate_storage(&target, cx);
+                                            } else {
+                                                this.skills.storage_confirm = true;
+                                                cx.notify();
+                                            }
+                                        })),
+                                    )
+                                    .child(
+                                        widgets::ghost_button(
+                                            ("skills-storage-open", 0usize),
+                                            "打开目录",
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.skills_open_storage_dir(cx);
+                                        })),
+                                    ),
+                            ),
+                    )
+                    // 同步方式
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(widgets::section_label("同步到各应用"))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(6.))
+                                    .children(
+                                        [
+                                            ("auto", "自动", "符号链接不可用时复制"),
+                                            ("symlink", "仅符号链接", "Windows 需开发者模式或管理员权限"),
+                                            ("copy", "仅复制", "独立副本，不随源更新"),
+                                        ]
+                                        .into_iter()
+                                        .enumerate()
+                                        .map(|(i, (key, label, _desc))| {
+                                            let on = draft_sync == key;
+                                            let key_s = key.to_string();
+                                            widgets::ghost_button(
+                                                gpui::ElementId::from(("skills-sync", i)),
+                                                format!("{} {}", if on { "●" } else { "○" }, label),
+                                            )
+                                            .when(on, |b| {
+                                                b.bg(theme::accent_a(0.18))
+                                                    .border_1()
+                                                    .border_color(theme::accent_a(0.5))
+                                            })
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.skills.storage_sync = key_s.clone();
+                                                this.skills_save_sync_method(cx);
+                                            }))
+                                        }),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_faint())
+                                    .child("自动：优先符号链接，不可用时复制；复制：各应用独立副本。"),
+                            ),
+                    )
+                    .when(!self.skills.storage_msg.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(theme::text_dim())
+                                .child(self.skills.storage_msg.clone()),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                widgets::ghost_button("skills-storage-close", "关闭").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.skills.storage_open = false;
+                                        this.skills.storage_confirm = false;
+                                        cx.notify();
+                                    }),
+                                ),
+                            ),
+                    ),
+            )
+    }
+
+    /// 「移动并切换」确认浮层。
+    fn render_skills_storage_confirm(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let target = self.skills.storage_location.clone();
+        let installed = self.skills.skills.len();
+        div()
+            .id("skills-storage-confirm")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.6))
+            .child(
+                div()
+                    .w(px(420.))
+                    .p(px(20.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::danger_a(0.4))
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child("移动并切换存储位置？"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .child(format!(
+                                "将迁移 {installed} 个技能到 {}，原目录中的技能会被移除（删除前自动备份到 ~/.ns-switch/backups/skills/）。",
+                                if target == "unified" {
+                                    "~/.agents/skills"
+                                } else {
+                                    "各工具目录"
+                                }
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                widgets::ghost_button("skills-storage-cancel", "取消").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.skills.storage_confirm = false;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::danger_button("skills-storage-confirm-go", "确认移动")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let target = this.skills.storage_location.clone();
+                                        this.skills_migrate_storage(&target, cx);
+                                    })),
+                            ),
+                    ),
+            )
+    }
+
     fn render_skill_backup_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let list = self.skills.backup_list.clone();
         div()

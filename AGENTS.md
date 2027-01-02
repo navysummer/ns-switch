@@ -925,3 +925,9 @@
   - `ns-usage::display`（新模块）：`DISPLAY_CURRENCIES` 8 币种、`default_exchange_rate`、`currency_symbol`、`MoneyDisplay`（`resolve` 自动/手填/兜底 + `format`/`compact`/`short` 千位分隔与日元韩元少两位、极小金额两位有效数字）、`resolve_sidebar_today`、`resolve_trend_chart_type`、`column_visible`、`should_refresh_rates`、`parse_er_api_rates`/`parse_floatrates_rates`/`fetch_auto_rates`（curl 主源 open.er-api.com 退 floatrates.com）、`format_tokens_compact`、`TodayStats`；6 单测。
   - 用量页头「显示设置」对话框（币种 pill / 汇率来源手动·自动 + 立即获取 / 手填汇率 / 侧栏今日最多 2 项 / 趋势图柱形·曲线面积 / 请求日志 4 列显隐）；金额统计按显示币种格式化；侧栏用量导航行尾注「今日」摘要（金额/Token/请求数/命中率，`sidebar_nav_row_trailing`）；请求明细按列显隐；趋势图支持面积图样式（无间隙填充 + 顶部描边）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **393 通过/0 失败**。
+
+- 2026-12-31（续116）：**Skills「存储与同步」对话框**（对比 cc-switch `src/components/skills/SkillsStorageSheet.tsx`）。
+  - `ns-store::Settings` 新增 `skill_storage_location`（per_tool / unified）+ `skill_sync_method`（auto / symlink / copy）+ `Store::set_skill_storage`（unified 时同步 `shared_skills`）；单测 `skill_storage_settings_roundtrip`。
+  - `ns-skills::manager::migrate_storage(target, paths, tools)`：unified → 各工具目录技能复制到 `~/.agents/skills` 并从原目录移除（同名去重；Codex 目录本身即统一目录故跳过）；per_tool → 统一目录技能复制到各工具目录并移除统一目录副本；单测 `migrate_storage_roundtrip_between_per_tool_and_unified`。
+  - `SkillsPanel` 新增 `storage_open`/`storage_location`/`storage_sync`/`storage_confirm`/`storage_msg` + `open_storage`/`migrate_storage_to`；Skills 页头新增「存储与同步」按钮；对话框（560 宽：存储位置单选 + 目标目录与已安装数 + 移动并切换/打开目录 + 同步方式单选即时保存 + 状态）；「移动并切换」确认浮层（420 宽：迁移数量、原目录移除与自动备份说明、取消/确认移动）；打开目录按平台调用 open/explorer/xdg-open；Esc 关闭确认/对话框。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **395 通过/0 失败**。

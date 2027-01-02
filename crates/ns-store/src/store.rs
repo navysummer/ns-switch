@@ -295,6 +295,19 @@ pub struct Settings {
     /// 用量趋势图样式（bar / area）。
     #[serde(default = "default_usage_trend_chart")]
     pub usage_trend_chart: String,
+    /// Skills 存储位置（per_tool = 各工具目录；unified = 统一 `~/.agents/skills`）。
+    #[serde(default = "default_skill_storage_location")]
+    pub skill_storage_location: String,
+    /// Skills 同步方式（auto / symlink / copy）。
+    #[serde(default = "default_skill_sync_method")]
+    pub skill_sync_method: String,
+}
+
+fn default_skill_storage_location() -> String {
+    "per_tool".into()
+}
+fn default_skill_sync_method() -> String {
+    "auto".into()
 }
 
 fn default_usage_currency() -> String {
@@ -454,6 +467,8 @@ impl Default for Settings {
             usage_sidebar_today: None,
             usage_request_columns: BTreeMap::new(),
             usage_trend_chart: default_usage_trend_chart(),
+            skill_storage_location: default_skill_storage_location(),
+            skill_sync_method: default_skill_sync_method(),
         }
     }
 }
@@ -1218,6 +1233,15 @@ impl Store {
         s.usage_auto_rates = rates;
         s.usage_rate_fetched_at = fetched_at_ms;
         s.usage_rate_source = "auto".into();
+        self.save()
+    }
+
+    /// 保存 Skills 存储位置与同步方式（位置为 unified 时同步 shared_skills 开关）。
+    pub fn set_skill_storage(&mut self, location: &str, sync_method: &str) -> Result<()> {
+        let s = &mut self.config.settings;
+        s.skill_storage_location = location.to_string();
+        s.skill_sync_method = sync_method.to_string();
+        s.shared_skills = location == "unified";
         self.save()
     }
 
@@ -2816,6 +2840,22 @@ mod app_toggle_tests {
         );
         assert_eq!(s.usage_trend_chart, "area");
         assert_eq!(s.usage_request_columns.get("tool"), Some(&false));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn skill_storage_settings_roundtrip() {
+        let base = std::env::temp_dir().join(format!("ns-store-ss-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let mut store = Store::open_at(base.clone()).unwrap();
+        assert_eq!(store.config().settings.skill_storage_location, "per_tool");
+        assert_eq!(store.config().settings.skill_sync_method, "auto");
+        store.set_skill_storage("unified", "symlink").unwrap();
+        let reopened = Store::open_at(base.clone()).unwrap();
+        let st = &reopened.config().settings;
+        assert_eq!(st.skill_storage_location, "unified");
+        assert_eq!(st.skill_sync_method, "symlink");
+        assert!(st.shared_skills);
         let _ = std::fs::remove_dir_all(&base);
     }
 }

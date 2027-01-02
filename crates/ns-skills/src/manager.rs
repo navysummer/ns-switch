@@ -49,6 +49,68 @@ pub fn remove_tool(tool: Tool, paths: &SkillPaths, name: &str) -> Result<(), Str
     tools::remove_tool(tool, paths, name)
 }
 
+/// 技能存储位置常量（对齐 cc-switch `SkillStorageLocation`）。
+pub const LOCATION_PER_TOOL: &str = "per_tool";
+pub const LOCATION_UNIFIED: &str = "unified";
+
+/// 迁移技能存储位置（对齐 cc-switch `skillsApi.migrateStorage`）：
+/// - `unified`：把各工具目录中的技能复制到统一目录 `~/.agents/skills`，再从原工具目录移除；
+/// - 其他：把统一目录中的技能复制到各工具目录，再移除统一目录中的副本。
+/// 返回（迁移数量，错误列表）。
+pub fn migrate_storage(target: &str, paths: &SkillPaths, tools: &[Tool]) -> (usize, Vec<String>) {
+    let shared = SkillPaths {
+        home: paths.home.clone(),
+        shared: true,
+    };
+    let shared_dir = tools::skills_dir(Tool::Claude, &shared);
+    // Codex 的目录本身就是 `~/.agents/skills`（统一目录），迁移时跳过以免自我覆盖。
+    let per_tool_tools: Vec<Tool> = tools
+        .iter()
+        .copied()
+        .filter(|t| tools::skills_dir(*t, paths) != shared_dir)
+        .collect();
+    let mut migrated = 0usize;
+    let mut errors: Vec<String> = Vec::new();
+    if target == LOCATION_UNIFIED {
+        let mut seen = std::collections::BTreeSet::new();
+        for &tool in &per_tool_tools {
+            let list = tools::read_tool(tool, paths).unwrap_or_default();
+            for skill in list {
+                if !seen.insert(skill.name.clone()) {
+                    // 同名技能已在统一目录写入，删掉本工具里的重复副本即可。
+                    let _ = tools::remove_tool(tool, paths, &skill.name);
+                    continue;
+                }
+                match tools::write_tool(tool, &shared, &skill) {
+                    Ok(_) => {
+                        migrated += 1;
+                        if let Err(e) = tools::remove_tool(tool, paths, &skill.name) {
+                            errors.push(format!("{}: {}", skill.name, e));
+                        }
+                    }
+                    Err(e) => errors.push(format!("{}: {}", skill.name, e)),
+                }
+            }
+        }
+    } else {
+        let list = tools::read_tool(Tool::Claude, &shared).unwrap_or_default();
+        for skill in list {
+            let mut ok = true;
+            for &tool in &per_tool_tools {
+                if let Err(e) = tools::write_tool(tool, paths, &skill) {
+                    errors.push(format!("{}: {}", skill.name, e));
+                    ok = false;
+                }
+            }
+            if ok {
+                let _ = tools::remove_tool(Tool::Claude, &shared, &skill.name);
+                migrated += 1;
+            }
+        }
+    }
+    (migrated, errors)
+}
+
 /// 技能备份条目（卸载/更新前自动留存，可从备份恢复）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillBackup {
@@ -763,6 +825,44 @@ mod tests {
         assert!(list_skill_backups().is_empty());
         // 非法 id 拒绝。
         assert!(restore_skill_backup("../x", &paths, &[Tool::Gemini]).is_err());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn migrate_storage_roundtrip_between_per_tool_and_unified() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let base = std::env::temp_dir().join(format!("ns-skill-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        unsafe {
+            std::env::set_var("NS_SWITCH_HOME", &base);
+        }
+        let paths = temp_paths();
+        let tools = [Tool::Claude, Tool::Codex, Tool::Gemini];
+        let skill = Skill {
+            name: "mig".into(),
+            description: "d".into(),
+            body: "body".into(),
+            enabled: true,
+            ..Default::default()
+        };
+        tools::write_tool(Tool::Claude, &paths, &skill).unwrap();
+        tools::write_tool(Tool::Gemini, &paths, &skill).unwrap();
+        // 迁移到统一目录：两个工具里的同名技能只迁一次，原目录清空。
+        let (n, errs) = migrate_storage(LOCATION_UNIFIED, &paths, &tools);
+        assert_eq!(n, 1, "{errs:?}");
+        assert!(errs.is_empty(), "{errs:?}");
+        let shared = SkillPaths { home: paths.home.clone(), shared: true };
+        assert_eq!(tools::read_tool(Tool::Claude, &shared).unwrap().len(), 1);
+        assert!(tools::read_tool(Tool::Claude, &paths).unwrap().is_empty());
+        assert!(tools::read_tool(Tool::Gemini, &paths).unwrap().is_empty());
+        // 迁回各工具目录：三个工具各有一份，统一目录清空。
+        let (n, errs) = migrate_storage(LOCATION_PER_TOOL, &paths, &tools);
+        assert_eq!(n, 1, "{errs:?}");
+        for t in [Tool::Claude, Tool::Gemini] {
+            assert_eq!(tools::read_tool(t, &paths).unwrap().len(), 1, "{t:?}");
+        }
+        assert!(tools::read_tool(Tool::Claude, &shared).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

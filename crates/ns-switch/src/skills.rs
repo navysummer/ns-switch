@@ -45,6 +45,12 @@ pub struct SkillsPanel {
     pub backup_open: bool,
     pub backup_list: Vec<manager::SkillBackup>,
     pub backup_msg: String,
+    /// 「存储与同步」对话框（对齐 cc-switch `SkillsStorageSheet`）。
+    pub storage_open: bool,
+    pub storage_location: String,
+    pub storage_sync: String,
+    pub storage_confirm: bool,
+    pub storage_msg: String,
 }
 
 /// Skills 安装来源（GitHub / 本地目录）。
@@ -96,7 +102,55 @@ impl SkillsPanel {
             backup_open: false,
             backup_list: Vec::new(),
             backup_msg: String::new(),
+            storage_open: false,
+            storage_location: "per_tool".into(),
+            storage_sync: "auto".into(),
+            storage_confirm: false,
+            storage_msg: String::new(),
         }
+    }
+
+    /// 打开「存储与同步」对话框（回填当前设置）。
+    pub fn open_storage(
+        &mut self,
+        location: String,
+        sync: String,
+        cx: &mut Context<crate::app::SwitchApp>,
+    ) {
+        self.storage_location = location;
+        self.storage_sync = sync;
+        self.storage_confirm = false;
+        self.storage_msg.clear();
+        self.storage_open = true;
+        cx.notify();
+    }
+
+    /// 迁移存储位置并重新加载（对齐 cc-switch `migrateStorage`）。
+    pub fn migrate_storage_to(
+        &mut self,
+        target: &str,
+        cx: &mut Context<crate::app::SwitchApp>,
+    ) {
+        let mut paths = SkillPaths::from_env();
+        paths.shared = false;
+        let tools = [Tool::Claude, Tool::Codex, Tool::Gemini];
+        let (n, errs) = manager::migrate_storage(target, &paths, &tools);
+        self.storage_location = target.to_string();
+        self.shared = target == "unified";
+        self.storage_confirm = false;
+        self.storage_msg = if errs.is_empty() {
+            format!(
+                "已迁移 {n} 个技能到{}",
+                if target == "unified" {
+                    " ~/.agents/skills"
+                } else {
+                    "各工具目录"
+                }
+            )
+        } else {
+            format!("已迁移 {n} 个技能，{} 个失败：{}", errs.len(), errs.join("；"))
+        };
+        self.load(cx);
     }
 
     pub fn set_tool(&mut self, tool: Tool, cx: &mut Context<crate::app::SwitchApp>) {
