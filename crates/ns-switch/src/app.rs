@@ -585,6 +585,8 @@ pub struct SwitchApp {
     /// 请求明细分页页码（0 起，每页 20 条）。
     pub(crate) usage_detail_page: usize,
     /// 按日统计（按工具拆分：key = tool id_str）。用于用量图表按工具筛选。
+    /// Agent 活动汇总（命令/提交/构建测试/MCP/Skill/子代理；年度报告「手艺」屏）。
+    pub(crate) activity_summary: ns_usage::ActivitySummary,
     pub(crate) usage_daily_by_tool: std::collections::BTreeMap<String, Vec<ns_usage::DailyCount>>,
     /// 用量图表包含的工具（key = tool id_str；空 = 全部）。
     pub(crate) usage_chart_tools: std::collections::BTreeMap<String, bool>,
@@ -946,6 +948,7 @@ impl SwitchApp {
             usage_daily: Vec::new(),
             usage_details: Vec::new(),
             usage_detail_page: 0,
+            activity_summary: Default::default(),
             usage_daily_by_tool: Default::default(),
             usage_chart_tools: Default::default(),
             usage_range_days: 30,
@@ -4191,6 +4194,82 @@ impl SwitchApp {
                                     .text_size(px(12.))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
+                                    .child("手艺（Agent 活动）"),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .gap(px(8.))
+                                    .child(stat(
+                                        "命令",
+                                        self.activity_summary.command.to_string(),
+                                    ))
+                                    .child(stat(
+                                        "Git 提交",
+                                        self.activity_summary.git_commit.to_string(),
+                                    ))
+                                    .child(stat(
+                                        "构建/测试",
+                                        self.activity_summary.build_test.to_string(),
+                                    ))
+                                    .child(stat(
+                                        "MCP 调用",
+                                        self.activity_summary.mcp.to_string(),
+                                    ))
+                                    .child(stat(
+                                        "Skill 调用",
+                                        self.activity_summary.skill.to_string(),
+                                    ))
+                                    .child(stat(
+                                        "子代理",
+                                        self.activity_summary.subagent.to_string(),
+                                    )),
+                            )
+                            .when(!self.activity_summary.mcp_names.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(theme::text_faint())
+                                        .child(format!(
+                                            "常用 MCP：{}",
+                                            self.activity_summary
+                                                .mcp_names
+                                                .iter()
+                                                .take(5)
+                                                .map(|(n, c)| format!("{n}（{c}）"))
+                                                .collect::<Vec<_>>()
+                                                .join("、")
+                                        )),
+                                )
+                            })
+                            .when(!self.activity_summary.skill_names.is_empty(), |el| {
+                                el.child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(theme::text_faint())
+                                        .child(format!(
+                                            "常用 Skill：{}",
+                                            self.activity_summary
+                                                .skill_names
+                                                .iter()
+                                                .take(5)
+                                                .map(|(n, c)| format!("{n}（{c}）"))
+                                                .collect::<Vec<_>>()
+                                                .join("、")
+                                        )),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme::text())
                                     .child("月度 Token 分布"),
                             )
                             .child(
@@ -4892,7 +4971,7 @@ impl SwitchApp {
         cx.spawn(async move |this, cx| {
             let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
 
-            let (stats, daily, details, by_tool) = match home.as_deref() {
+            let (stats, daily, details, by_tool, activity) = match home.as_deref() {
                 Some(h) => {
                     let mut s = ns_usage::scan_claude_sessions(h, 0);
                     // Codex 统计合并进同一列表（按模型聚合）。
@@ -5016,9 +5095,16 @@ impl SwitchApp {
                     for d in [pi_d, omp_d, oc_d, kimi_d, mc_d, gk_d, hm_d, agy_d] {
                         all_details = merge_details(all_details, d);
                     }
-                    (s, all_daily, all_details, by_tool)
+                    let activity = ns_usage::scan_activity(h);
+                    (s, all_daily, all_details, by_tool, activity)
                 }
-                None => (Vec::new(), Vec::new(), Vec::new(), Default::default()),
+                None => (
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    Default::default(),
+                    Default::default(),
+                ),
             };
             this.update(cx, |this, cx| {
                 this.session_stats = stats;
@@ -5026,6 +5112,7 @@ impl SwitchApp {
                 this.usage_details = details;
                 this.usage_detail_page = 0;
                 this.usage_daily_by_tool = by_tool;
+                this.activity_summary = activity;
                 // 首次扫描时默认全选。
                 if this.usage_chart_tools.is_empty() {
                     for k in [

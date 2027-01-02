@@ -1100,3 +1100,8 @@
   - 授权中心页新增「Pi 当前状态」卡片（`render_pi_state_card`：启用供应商数/列表、默认供应商/模型、配置文件路径）。
   - 新增 `crates/ns-switch/src/auto_sync.rs`：`DEBOUNCE_MS=1000`、`should_flush`（代数判定，纯函数）、`note_change(store)`（递增代数 → 1 秒后若未被更新一代取代且 `sync.enabled` 且有 URL → `sync_push`）；`apply_switch` 切换成功与对话框保存供应商后调用 `note_change`；1 单测。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **465 通过/0 失败**。
+
+- 2026-12-31（续145）：**Agent 活动统计（对齐 `services/agent_activity.rs`）**。
+  - 新增 `crates/ns-usage/src/activity.rs`（`lib.rs` 注册）：`ActivityKind{Command,GitCommit,BuildTest,Mcp,Skill,Subagent}`（含 `label()`）、`ActivitySummary{command,git_commit,build_test,mcp,skill,subagent,mcp_names,skill_names}`（`total()`/`count()`）、`is_build_test_command`（cargo build/test/check/clippy、npm/pnpm/yarn test/build、pytest、go test/build、make、mvn、gradle、tsc、vitest、jest）、`is_git_commit_command`、`classify_tool_use`（Bash/shell/exec_command/local_shell_call → Command + GitCommit/BuildTest；`mcp__<server>__*` → Mcp(server)；Skill → Skill(name)；Task/Agent/subagent → Subagent）、`scan_claude_activity`（`~/.claude/projects/**/*.jsonl` 的 assistant tool_use，按 tool_use id 去重）、`scan_codex_activity`（`~/.codex/sessions/**/*.jsonl` 的 function_call / local_shell_call）、`scan_activity`（合并两工具）；3 单测（分类、Claude 去重、Codex function_call）。
+  - app 层：`SwitchApp.activity_summary` 字段，`refresh_session_stats` 后台扫描时一并计算；年度报告对话框新增「手艺（Agent 活动）」分区（命令 / Git 提交 / 构建测试 / MCP / Skill / 子代理 六格统计 + 常用 MCP/Skill 前五）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **468 通过/0 失败**。

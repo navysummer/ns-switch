@@ -26,6 +26,8 @@ mod copilot;
 pub use copilot::*;
 mod annual;
 pub use annual::*;
+mod activity;
+pub use activity::*;
 mod provider_stats;
 pub use provider_stats::*;
 mod grok;
