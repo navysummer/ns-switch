@@ -135,6 +135,30 @@ fn run_version_with_timeout(path: &str, timeout: std::time::Duration) -> Option<
     }
 }
 
+/// 在当前 PATH 与登录 shell 环境中查找可执行文件（应用从 Finder/精简 PATH 启动时也能找到
+/// nvm/volta 等装进用户 profile 的 CLI）。
+fn find_bin(bin: &str) -> Option<String> {
+    let command = format!("command -v {bin} 2>/dev/null");
+    let mut attempts: Vec<(&str, Vec<&str>)> = vec![
+        ("sh", vec!["-c", command.as_str()]),
+        ("sh", vec!["-lc", command.as_str()]),
+    ];
+    #[cfg(target_os = "macos")]
+    attempts.push(("zsh", vec!["-lic", command.as_str()]));
+    for (shell, args) in attempts {
+        let found = std::process::Command::new(shell)
+            .args(&args)
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty());
+        if let Some(path) = found {
+            return Some(path);
+        }
+    }
+    None
+}
+
 /// 探测单个工具（PATH 查找 + `--version`；桌面版检查 `/Applications/Claude.app`）。
 pub fn probe_tool(tool: Tool) -> Option<ToolProbe> {
     if tool == Tool::ClaudeDesktop {
@@ -158,12 +182,7 @@ pub fn probe_tool(tool: Tool) -> Option<ToolProbe> {
         });
     }
     let bin = tool_bin(tool)?;
-    let path = std::process::Command::new("sh")
-        .args(["-c", &format!("command -v {bin} 2>/dev/null")])
-        .output()
-        .ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .filter(|s| !s.is_empty())?;
+    let path = find_bin(bin)?;
     let version = run_version_with_timeout(&path, std::time::Duration::from_millis(4000))
         .and_then(|out| parse_version_line(&out));
     Some(ToolProbe { path, version })

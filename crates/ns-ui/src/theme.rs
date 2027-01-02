@@ -396,8 +396,8 @@ pub fn classical_backdrop(mode: ThemeMode) -> Div {
                 .right(px(-120.))
                 .size(px(560.))
                 .rounded_full()
-                .bg(alpha(accent3, if light { 0.05 } else { 0.025 }))
-                .shadow(glow(accent3, if light { 0.10 } else { 0.14 }, 260.)),
+                .bg(alpha(accent3, if light { 0.012 } else { 0.018 }))
+                .shadow(glow(accent3, if light { 0.06 } else { 0.12 }, 300.)),
         )
         // 左侧玉色光晕（-12% 16%）。
         .child(
@@ -407,8 +407,8 @@ pub fn classical_backdrop(mode: ThemeMode) -> Div {
                 .left(px(-180.))
                 .size(px(460.))
                 .rounded_full()
-                .bg(alpha(jade, if light { 0.035 } else { 0.015 }))
-                .shadow(glow(jade, if light { 0.07 } else { 0.09 }, 220.)),
+                .bg(alpha(jade, if light { 0.008 } else { 0.012 }))
+                .shadow(glow(jade, if light { 0.04 } else { 0.08 }, 260.)),
         )
         // 底部朱色光晕（50% 110%）。
         .child(
@@ -418,8 +418,8 @@ pub fn classical_backdrop(mode: ThemeMode) -> Div {
                 .left(px(260.))
                 .size(px(420.))
                 .rounded_full()
-                .bg(alpha(cinnabar, if light { 0.025 } else { 0.01 }))
-                .shadow(glow(cinnabar, if light { 0.05 } else { 0.06 }, 200.)),
+                .bg(alpha(cinnabar, if light { 0.006 } else { 0.008 }))
+                .shadow(glow(cinnabar, if light { 0.03 } else { 0.05 }, 240.)),
         );
     for (x, y, hex, size) in stars {
         el = el.child(

@@ -282,13 +282,15 @@ fn ui_icon_for_label(label: &str) -> Option<&'static str> {
         "授权中心" | "账号" => Some("ui-key"),
         "应用" => Some("ui-grid"),
         "设置" => Some("ui-settings"),
-        "路由" | "网络" => Some("ui-route"),
+        "路由" => Some("ui-route"),
+        "网络" => Some("ui-globe"),
+        "返回" => Some("ui-back"),
         "工具" | "工具管理" => Some("ui-wrench"),
         "项目" | "项目快照" => Some("ui-folder"),
         "通用供应商" | "数据" => Some("ui-layers"),
         "工具配置" | "应用配置" => Some("ui-file"),
         "通用" => Some("ui-settings"),
-        "关于" => Some("ui-grid"),
+        "关于" => Some("ui-info"),
         _ => None,
     }
 }
@@ -318,6 +320,23 @@ fn header_icon(icon_id: &str) -> gpui::AnyElement {
         .size(gpui::px(20.))
         .text_color(theme::text())
         .into_any_element()
+}
+
+/// 线性 SVG 图标（缺失时回退字形），用于空状态与页头图标位。
+fn svg_or_glyph(icon_id: &str, size: f32, glyph: &str) -> gpui::AnyElement {
+    if crate::assets::icon_svg_path(icon_id).is_some() {
+        gpui::svg()
+            .path(format!("icons/{icon_id}.svg"))
+            .size(gpui::px(size))
+            .text_color(theme::accent())
+            .into_any_element()
+    } else {
+        gpui::div()
+            .text_size(gpui::px(size * 0.82))
+            .text_color(theme::accent())
+            .child(glyph.to_string())
+            .into_any_element()
+    }
 }
 
 fn nav_icon_element(label: &str, glyph: &str, size: f32) -> gpui::AnyElement {
@@ -431,10 +450,10 @@ fn sidebar_nav_row_trailing(
 fn settings_section_glyph(section: SettingsSection) -> &'static str {
     match section {
         SettingsSection::General => "⚙",
-        SettingsSection::AppConfig => "📁",
+        SettingsSection::AppConfig => "▤",
         SettingsSection::Routing => "⇄",
-        SettingsSection::Network => "🌐",
-        SettingsSection::Data => "🗄",
+        SettingsSection::Network => "◎",
+        SettingsSection::Data => "▦",
         SettingsSection::About => "ℹ",
     }
 }
@@ -605,6 +624,8 @@ pub struct SwitchApp {
     pub(crate) usage_display_trend: String,
     pub(crate) usage_display_columns: std::collections::BTreeMap<String, bool>,
     pub(crate) usage_display_status: String,
+    /// 进入设置页前的页面（设置侧栏「返回」回到此处）。
+    pub(crate) page_before_settings: Option<Page>,
     /// CodeBuddy 账号额度（只读查询）。
     pub(crate) codebuddy_quota: Option<ns_usage::CodebuddyQuota>,
     pub(crate) codebuddy_status: String,
@@ -966,6 +987,7 @@ impl SwitchApp {
             usage_display_trend: "bar".into(),
             usage_display_columns: std::collections::BTreeMap::new(),
             usage_display_status: String::new(),
+            page_before_settings: None,
             codebuddy_quota: None,
             codebuddy_status: String::new(),
             usage_auto_fetching: false,
@@ -1663,6 +1685,16 @@ impl SwitchApp {
         self.page
     }
 
+    /// 退出设置页，回到进入前的页面（默认供应商页）。
+    fn exit_settings(&mut self, cx: &mut Context<Self>) {
+        let target = self
+            .page_before_settings
+            .take()
+            .filter(|p| *p != Page::Settings)
+            .unwrap_or(Page::Providers);
+        self.select_page(target, cx);
+    }
+
     fn select_page(&mut self, page: Page, cx: &mut Context<Self>) {
         // 功能关闭的页面不可进入（cc-switch：关闭的功能不出现在侧栏也不可访问）。
         if let Some(key) = page_feature(page) {
@@ -1677,6 +1709,9 @@ impl SwitchApp {
                 cx.notify();
                 return;
             }
+        }
+        if page == Page::Settings && self.page != Page::Settings {
+            self.page_before_settings = Some(self.page);
         }
         self.page = page;
         // 进入设置页刷新 Codex 会话目录占用。
@@ -1846,6 +1881,29 @@ impl SwitchApp {
                         .pb(px(8.))
                         .flex()
                         .flex_col()
+                        // 返回：退出设置回到进入前的页面（对齐 cc-switch SettingsDirectory 顶部「返回」行）。
+                        .child(
+                            sidebar_nav_row(
+                                collapsed,
+                                ("settings-back", 0),
+                                "←",
+                                "返回",
+                                false,
+                                false,
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.exit_settings(cx);
+                            })),
+                        )
+                        .child(
+                            div()
+                                .when(!collapsed, |el| {
+                                    el.mt(px(10.)).px(px(16.)).pb(px(4.)).text_size(px(11.))
+                                        .text_color(theme::text_faint())
+                                        .child("设置")
+                                })
+                                .when(collapsed, |el| el.h(px(6.))),
+                        )
                         .children(SettingsSection::ALL.into_iter().enumerate().map(|(i, section)| {
                             sidebar_nav_row(
                                 collapsed,
@@ -1860,6 +1918,14 @@ impl SwitchApp {
                                 cx.notify();
                             }))
                         })),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .when(!collapsed, |el| el.px(px(16.)).py(px(12.)).text_size(px(11.))
+                            .text_color(theme::text_faint())
+                            .child(format!("ns-switch v{}", env!("CARGO_PKG_VERSION"))))
+                        .when(collapsed, |el| el.h(px(12.))),
                 )
                 .into_any_element();
         }
@@ -2159,8 +2225,9 @@ impl SwitchApp {
             // 图标 22 盒 + 标题 16/600 + 副标题 13 fg-3；右侧 搜索 32×32、实心「＋ 添加供应商」、⋯ 32×32）
             .child(
                 div()
-                    .h(px(52.))
+                    .min_h(px(52.))
                     .flex_shrink_0()
+                    .py(px(8.))
                     .pl(px(24.))
                     .pr(px(16.))
                     .flex()
@@ -2172,6 +2239,10 @@ impl SwitchApp {
                         div()
                             .flex()
                             .items_center()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .justify_end()
                             .gap(px(10.))
                             .child(
                                 div()
@@ -5165,7 +5236,7 @@ impl SwitchApp {
             .child(
 
                 div()
-                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .min_h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).py(px(8.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
@@ -5173,6 +5244,10 @@ impl SwitchApp {
                         div()
                             .flex()
                             .items_center()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .justify_end()
                             .gap(px(10.))
                             .child(header_icon("ui-chart"))
                             .child(
@@ -5467,7 +5542,7 @@ impl SwitchApp {
                         div()
                             .text_size(px(12.))
                             .text_color(theme::text_dim())
-                            .child("无会话日志（Claude/Codex/Gemini）")
+                            .child("无会话日志（Claude / Codex / Gemini / OpenCode / Pi / Hermes / OpenClaw / Copilot）")
                     } else {
                         let total_requests: u64 =
                             self.session_stats.iter().map(|s| s.requests).sum();
@@ -7912,7 +7987,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(
 
                 div()
-                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .min_h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).py(px(8.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
@@ -8348,7 +8423,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(
 
                 div()
-                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .min_h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).py(px(8.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .gap(px(12.))
@@ -8437,6 +8512,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 div()
                                     .flex()
                                     .items_center()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex_wrap()
+                                    .justify_end()
                                     .gap(px(6.))
                                     .child(
                                         widgets::ghost_button(
@@ -8575,7 +8654,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(
 
                 div()
-                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .min_h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).py(px(8.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .gap(px(10.))
@@ -8740,7 +8819,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .font_weight(gpui::FontWeight::MEDIUM)
 
                                             .text_color(theme::text())
-                                            .child(format!("{name} ({id})")),
+                                            .child(name),
                                     )
                                     .child(
                                         div()
@@ -10236,7 +10315,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(
 
                 div()
-                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .min_h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).py(px(8.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .gap(px(12.))
@@ -11451,8 +11530,9 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             // 页头（cc-switch AppPageHeader page 变体：高 52、pl 24 pr 16、标题 18/600）
             .child(
                 div()
-                    .h(px(52.))
+                    .min_h(px(52.))
                     .flex_shrink_0()
+                    .py(px(8.))
                     .pl(px(24.))
                     .pr(px(16.))
                     .flex()
@@ -15114,8 +15194,9 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .min_h_0()
             .child(
                 div()
-                    .h(px(52.))
+                    .min_h(px(52.))
                     .flex_shrink_0()
+                    .py(px(8.))
                     .pl(px(24.))
                     .pr(px(16.))
                     .border_b_1()
@@ -15127,6 +15208,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .flex()
                             .items_center()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .justify_end()
                             .gap(px(10.))
                             .child(header_icon("ui-puzzle"))
                             .child(
@@ -15147,6 +15232,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .flex()
                             .items_center()
+                            .flex_wrap()
                             .gap(px(8.))
                             .children(
                                 crate::plugins::PLUGIN_TOOLS
@@ -15733,7 +15819,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(
 
                 div()
-                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .min_h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).py(px(8.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
@@ -15741,6 +15827,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .flex()
                             .items_center()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .justify_end()
                             .gap(px(10.))
                             .child(header_icon("ui-history"))
                             .child(
@@ -15778,6 +15868,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .flex()
                             .items_center()
+                            .flex_wrap()
                             .gap(px(6.))
                             .children(
                                 [
@@ -15939,7 +16030,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .text_color(theme::text_dim())
                     .child("加载会话中…")
             } else if grouped.is_empty() {
-                let icon = match self.session_tool {
+                let icon_glyph = match self.session_tool {
                     ns_sessions::SessionTool::Claude => "☰",
                     ns_sessions::SessionTool::Codex => "⌬",
                     ns_sessions::SessionTool::Gemini => "✦",
@@ -15948,6 +16039,30 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     ns_sessions::SessionTool::Hermes => "⚡",
                     ns_sessions::SessionTool::OpenClaw => "❖",
                     ns_sessions::SessionTool::Agy => "⌘",
+                };
+                let session_brand = match self.session_tool {
+                    ns_sessions::SessionTool::Claude => Some(Tool::Claude),
+                    ns_sessions::SessionTool::Codex => Some(Tool::Codex),
+                    ns_sessions::SessionTool::Gemini => Some(Tool::Gemini),
+                    ns_sessions::SessionTool::OpenCode => Some(Tool::Opencode),
+                    ns_sessions::SessionTool::Pi => Some(Tool::Pi),
+                    ns_sessions::SessionTool::Hermes => Some(Tool::Hermes),
+                    ns_sessions::SessionTool::OpenClaw => Some(Tool::Openclaw),
+                    ns_sessions::SessionTool::Agy => Some(Tool::Agy),
+                };
+                let icon: gpui::AnyElement = match session_brand
+                    .and_then(|t| crate::assets::icon_svg_path(tool_icon_id(t)))
+                {
+                    Some(path) => gpui::svg()
+                        .path(path)
+                        .size(px(22.))
+                        .text_color(theme::accent())
+                        .into_any_element(),
+                    None => div()
+                        .text_size(px(20.))
+                        .text_color(theme::accent())
+                        .child(icon_glyph)
+                        .into_any_element(),
                 };
                 let tool_name = match self.session_tool {
                     ns_sessions::SessionTool::Claude => "Claude",
@@ -16248,7 +16363,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(
 
                 div()
-                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .min_h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).py(px(8.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
@@ -16332,6 +16447,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 div()
                                     .flex()
                                     .items_center()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex_wrap()
+                                    .justify_end()
                                     .gap(px(8.))
                                     .child(
                                         div()
@@ -16705,6 +16824,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .flex()
                             .items_center()
+                            .flex_wrap()
                             .gap(px(8.))
                             .children(AGG_TOOLS.iter().enumerate().map(|(i, &t)| {
                                 let selected = t == agg_tool;
@@ -17143,7 +17263,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(
 
                 div()
-                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .min_h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).py(px(8.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
@@ -17151,6 +17271,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .flex()
                             .items_center()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .justify_end()
                             .gap(px(10.))
                             .child(header_icon("ui-server"))
                             .child(
@@ -17251,6 +17375,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 div()
                     .flex()
                     .items_center()
+                    .flex_wrap()
                     .gap(px(8.))
                     .children(mcp_tools.iter().enumerate().map(|(i, &t)| {
                         let selected = t == tool;
@@ -17391,7 +17516,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             .border_color(theme::stroke_a(0.14))
                             .text_size(px(20.))
                             .text_color(theme::accent())
-                            .child("⛁"),
+                            .child(svg_or_glyph("ui-server", 20., "⛁")),
                     )
                     .child(
                         div()
@@ -18156,7 +18281,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(
 
                 div()
-                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .min_h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).py(px(8.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
@@ -18164,6 +18289,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .flex()
                             .items_center()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .justify_end()
                             .gap(px(10.))
                             .child(header_icon("ui-sparkle"))
                             .child(
@@ -18288,6 +18417,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 div()
                     .flex()
                     .items_center()
+                    .flex_wrap()
                     .gap(px(8.))
                     .children(SKILL_TOOLS.iter().enumerate().map(|(i, &t)| {
                         let selected = t == tool;
@@ -18523,7 +18653,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             .border_color(theme::stroke_a(0.14))
                             .text_size(px(20.))
                             .text_color(theme::accent())
-                            .child("✦"),
+                            .child(svg_or_glyph("ui-sparkle", 20., "✦")),
                     )
                     .child(
                         div()
@@ -19696,7 +19826,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(
 
                 div()
-                    .h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).border_b_1().border_color(theme::stroke())
+                    .min_h(px(52.)).flex_shrink_0().pl(px(24.)).pr(px(16.)).py(px(8.)).border_b_1().border_color(theme::stroke())
                     .flex()
                     .items_center()
                     .justify_between()
@@ -19704,6 +19834,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .flex()
                             .items_center()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .justify_end()
                             .gap(px(10.))
                             .child(header_icon("ui-book"))
                             .child(
@@ -19773,6 +19907,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 div()
                     .flex()
                     .items_center()
+                    .flex_wrap()
                     .gap(px(8.))
                     .children(PROMPT_TOOLS.iter().enumerate().map(|(i, &t)| {
                         let selected = t == tool;
@@ -19843,7 +19978,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             .border_color(theme::stroke_a(0.14))
                             .text_size(px(20.))
                             .text_color(theme::accent())
-                            .child("✎"),
+                            .child(svg_or_glyph("ui-book", 20., "✎")),
                     )
                     .child(
                         div()
@@ -20298,8 +20433,9 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             // 页头（cc-switch AppPageHeader page 变体：h 52、pl 24 pr 16、标题 18/600、actions gap 8）
             .child(
                 div()
-                    .h(px(52.))
+                    .min_h(px(52.))
                     .flex_shrink_0()
+                    .py(px(8.))
                     .pl(px(24.))
                     .pr(px(16.))
                     .flex()
@@ -20319,6 +20455,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .flex()
                             .items_center()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .justify_end()
                             .gap(px(8.))
                             .child(
                                 widgets::primary_button("uni-add", "＋ 添加通用供应商")
@@ -20955,8 +21095,9 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .child(
                 div()
                     .relative()
-                    .h(px(52.))
+                    .min_h(px(52.))
                     .flex_shrink_0()
+                    .py(px(8.))
                     .pl(px(24.))
                     .pr(px(16.))
                     .border_b_1()
@@ -20968,6 +21109,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .flex()
                             .items_center()
+                            .flex_1()
+                            .min_w_0()
+                            .flex_wrap()
+                            .justify_end()
                             .gap(px(10.))
                             .child(
                                 div()
@@ -20977,7 +21122,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .justify_center()
                                     .text_size(px(15.))
                                     .text_color(theme::text())
-                                    .child("▦"),
+                                    .child(svg_or_glyph("ui-grid", 20., "▦")),
                             )
                             .child(
                                 div()

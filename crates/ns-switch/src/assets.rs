@@ -43,6 +43,9 @@ const ICON_ASSETS: &[(&str, &[u8])] = &[
     ("icons/ui-search.svg", include_bytes!("../assets/icons/ui-search.svg")),
     ("icons/ui-plus.svg", include_bytes!("../assets/icons/ui-plus.svg")),
     ("icons/ui-sparkle.svg", include_bytes!("../assets/icons/ui-sparkle.svg")),
+    ("icons/ui-back.svg", include_bytes!("../assets/icons/ui-back.svg")),
+    ("icons/ui-globe.svg", include_bytes!("../assets/icons/ui-globe.svg")),
+    ("icons/ui-info.svg", include_bytes!("../assets/icons/ui-info.svg")),
 ];
 
 /// 品牌图标资源（`AssetSource` 实现）。
