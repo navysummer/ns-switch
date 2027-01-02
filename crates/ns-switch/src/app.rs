@@ -15442,7 +15442,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     })),
                             ),
                     )
-                    .when(!panel.status.is_empty(), |el| {
+                    .when(!panel.status.is_empty() && panel.status != "加载中…", |el| {
                         el.child(
                             div()
                                 .text_size(px(12.))
@@ -15631,7 +15631,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     })),
                             ),
                     )
-                    .when(!panel.status.is_empty(), |el| {
+                    .when(!panel.status.is_empty() && panel.status != "加载中…", |el| {
                         el.child(
                             div()
                                 .text_size(px(12.))
@@ -15761,7 +15761,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     })),
                             ),
                     )
-                    .when(!panel.status.is_empty(), |el| {
+                    .when(!panel.status.is_empty() && panel.status != "加载中…", |el| {
                         el.child(
                             div()
                                 .text_size(px(12.))
