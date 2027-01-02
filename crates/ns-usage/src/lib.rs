@@ -15,6 +15,8 @@ mod xlsx;
 pub use xlsx::*;
 mod gemini;
 pub use gemini::*;
+mod pace;
+pub use pace::*;
 
 
 use std::path::Path;
@@ -39,6 +41,9 @@ pub struct Usage {
     /// 查询来源描述（脚本名 / 内置模板名）。
     #[serde(default)]
     pub source: String,
+    /// 配额周期总时长（秒；用于 pace 节奏计算，`None` = 未知/不重置）。
+    #[serde(default)]
+    pub window_secs: Option<i64>,
 }
 
 impl Default for Usage {
@@ -51,6 +56,7 @@ impl Default for Usage {
             unit: String::new(),
             currency: None,
             source: String::new(),
+            window_secs: None,
         }
     }
 }
@@ -112,6 +118,11 @@ pub fn parse_script_output(text: &str) -> anyhow::Result<Usage> {
         total: num("total").or(num("quota")).or(num("limit")),
         used: num("used"),
         remaining: num("remaining").or(num("left")).or(num("balance")),
+        window_secs: num("windowSecs")
+            .or(num("window_secs"))
+            .or(num("window"))
+            .map(|v| v as i64)
+            .filter(|v| *v > 0),
         reset_at: num("resetAt")
             .or(num("reset_at"))
             .or(num("resetDate"))

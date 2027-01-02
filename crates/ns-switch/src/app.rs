@@ -3420,20 +3420,29 @@ impl SwitchApp {
                                     };
                                     col = col.child(
                                         div()
-                                            .w(px(240.))
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(6.))
                                             .mt(px(6.))
-                                            .h(px(6.))
-                                            .rounded_full()
-                                            .bg(theme::stroke_a(0.12))
                                             .child(
                                                 div()
-                                                    .h_full()
-                                                    .w(px((240. * pct) as f32))
+                                                    .w(px(240.))
+                                                    .h(px(6.))
                                                     .rounded_full()
-                                                    .bg(color),
+                                                    .bg(theme::stroke_a(0.12))
+                                                    .child(
+                                                        div()
+                                                            .h_full()
+                                                            .w(px((240. * pct) as f32))
+                                                            .rounded_full()
+                                                            .bg(color),
+                                                    ),
                                             ),
                                     );
                                 }
+                            }
+                            if let Some((text, color)) = quota_pace_badge(&provider_name, &u) {
+                                col = col.child(pace_chip(text, color));
                             }
                             col
                         }
@@ -16070,6 +16079,9 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             } else {
                                 div()
                             })
+                            .when_some(quota_pace_badge(&p.name, &u), |el, (text, color)| {
+                                el.child(pace_chip(text, color))
+                            })
                             .child(if let Some(reset_at) = u.reset_at {
                                 let now = std::time::SystemTime::now()
                                     .duration_since(std::time::UNIX_EPOCH)
@@ -18007,6 +18019,48 @@ impl Render for SwitchApp {
 }
 }
 
+/// 计算某供应商用量的节奏徽标（文案 + 颜色）：宽裕/正常玉色、偏快金色、极快朱色。
+/// 无周期/重置/已用完/无总量时返回 None。
+fn quota_pace_badge(provider_name: &str, u: &ns_usage::Usage) -> Option<(String, gpui::Hsla)> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let left = match (u.remaining, u.total) {
+        (Some(r), Some(t)) if t > 0.0 => (r / t * 100.0).clamp(0.0, 100.0),
+        (Some(r), None) if u.unit == "%" => r.clamp(0.0, 100.0),
+        (None, Some(t)) if t > 0.0 => match u.used {
+            Some(used) => ((1.0 - used / t) * 100.0).clamp(0.0, 100.0),
+            None => return None,
+        },
+        _ => return None,
+    };
+    let window = u
+        .window_secs
+        .or_else(|| ns_usage::infer_window_secs(provider_name));
+    let pace = ns_usage::compute_quota_pace(left, u.reset_at, window, now)?;
+    let color = match pace.status {
+        ns_usage::QuotaPaceStatus::Behind | ns_usage::QuotaPaceStatus::OnPace => theme::jade(),
+        ns_usage::QuotaPaceStatus::Ahead => theme::accent(),
+        ns_usage::QuotaPaceStatus::Fast => theme::danger(),
+    };
+    Some((ns_usage::pace_badge_text(&pace, now, true), color))
+}
+
+/// 小号节奏徽标节点（10px，圆角 4，同色系半透明底）。
+fn pace_chip(text: String, color: gpui::Hsla) -> gpui::Div {
+    div()
+        .flex_none()
+        .px(px(4.))
+        .py(px(1.))
+        .rounded(px(4.))
+        .bg(color.opacity(0.14))
+        .text_size(px(10.))
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .text_color(color)
+        .child(text)
+}
+
 /// 用系统文件管理器打开目录（跨平台）。
 fn open_folder(path: &std::path::Path) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
@@ -18186,7 +18240,7 @@ fn icon_glyph(icon_id: &str, fallback: char) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{cache_hit_rate, format_tokens, icon_glyph, is_coding_plan};
+    use super::{cache_hit_rate, format_tokens, icon_glyph, is_coding_plan, quota_pace_badge};
 
     #[test]
     fn coding_plan_detection() {
@@ -18223,5 +18277,38 @@ mod tests {
         assert!((cache_hit_rate(900, 100) - 90.0).abs() < f64::EPSILON);
         assert!((cache_hit_rate(250, 750) - 25.0).abs() < f64::EPSILON);
     }
-}
 
+    #[test]
+    fn quota_pace_badge_from_usage() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap();
+        // 5h 窗口，已过约 2h（40%），剩余 80% → 宽裕（玉色）。
+        let u = ns_usage::Usage {
+            total: Some(100.0),
+            used: Some(20.0),
+            remaining: Some(80.0),
+            reset_at: Some(now + 3 * 3600),
+            unit: "%".into(),
+            window_secs: Some(5 * 3600),
+            ..Default::default()
+        };
+        let (text, _) = quota_pace_badge("火山 Coding Plan", &u).unwrap();
+        assert_eq!(text, "宽裕");
+        // 已用 85% 且窗口过半 → 极快，显示预计用完。
+        let u2 = ns_usage::Usage {
+            used: Some(85.0),
+            remaining: Some(15.0),
+            ..u.clone()
+        };
+        let (text2, _) = quota_pace_badge("火山 Coding Plan", &u2).unwrap();
+        assert!(text2.starts_with("约 "), "{text2}");
+        // 无重置时间 → 不显示徽标。
+        let u3 = ns_usage::Usage {
+            reset_at: None,
+            ..u
+        };
+        assert!(quota_pace_badge("火山 Coding Plan", &u3).is_none());
+    }
+}

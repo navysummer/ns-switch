@@ -241,6 +241,7 @@ pub fn gemini_quota_to_usage(
         unit: "%".into(),
         currency: None,
         source: "Gemini 官方配额（Cloud Code RPC）".into(),
+        window_secs: Some(86400),
     }
 }
 

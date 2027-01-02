@@ -850,3 +850,8 @@
 - 2026-12-31（续100）：**设置页整流器配置 UI**（对比 cc-switch `RectifierConfigPanel.tsx` 的 Thinking/媒体策略）。
   - 设置 → 路由分区每工具行新增整流器控件（行改为可换行布局）：整流器 开/关（`rectify_enabled`）、Thinking 支持/剥离（`rectify_thinking`）、图像策略循环（保留/丢弃/文本占位，`rectify_image`）；新增 `SwitchApp::update_routing(tool, f, cx)` 统一保存并提示「已运行的路由代理需重启后生效」。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **360 通过/0 失败**。
+
+- 2026-12-31（续101）：**配额消耗节奏（pace）徽标**（对比 cc-switch `quota/quotaPace.ts` + `QuotaPaceBadge.tsx`）。
+  - `ns-usage::pace`：`QuotaPaceStatus`（宽裕/正常/偏快/极快）、`QuotaPace { status, marker_percent, elapsed_percent, delta_percent, runs_out_at }`、`compute_quota_pace(left_percent, reset_at, window_secs, now)`（±2% 正常、+20% 极快、按平均速度推算用完时刻）、`duration_short`、`pace_badge_text`（偏快/极快且 ≥1 分钟时显示「约 X 用完」）、`infer_window_secs`（coding/token plan → 5h、Gemini → 1d）；`Usage` 新增 `window_secs: Option<i64>`（`#[serde(default)]`，脚本输出支持 `windowSecs`/`window_secs`/`window`），Gemini 配额置 86400；4 单测。
+  - 用量页卡片与供应商卡片额度列新增节奏徽标（`quota_pace_badge` + `pace_chip`：宽裕/正常玉色、偏快金色、极快朱色）；单测 `quota_pace_badge_from_usage`。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **365 通过/0 失败**。
