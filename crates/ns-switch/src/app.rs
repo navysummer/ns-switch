@@ -573,6 +573,17 @@ pub struct SwitchApp {
     /// Codex 会话压缩状态提示与会话目录占用（字节）。
     pub(crate) codex_compress_msg: String,
     pub(crate) codex_session_usage: Option<u64>,
+    /// Pi 原生提示词资源对话框：是否打开、当前文件类型（0=SYSTEM.md 1=APPEND_SYSTEM.md）、
+    /// 系统文件编辑器、模板列表、模板表单、状态。
+    pub(crate) pi_res_open: bool,
+    pub(crate) pi_res_kind: usize,
+    pub(crate) pi_res_editor: gpui::Entity<crate::text_area::TextArea>,
+    pub(crate) pi_res_status: String,
+    pub(crate) pi_res_templates: Vec<ns_prompts::pi::PiPromptTemplate>,
+    pub(crate) pi_res_slug: gpui::Entity<crate::text_field::TextField>,
+    pub(crate) pi_res_desc: gpui::Entity<crate::text_field::TextField>,
+    pub(crate) pi_res_body: gpui::Entity<crate::text_area::TextArea>,
+    pub(crate) pi_res_editing: Option<String>,
     pub(crate) price_input: gpui::Entity<crate::text_field::TextField>,
     pub(crate) price_output: gpui::Entity<crate::text_field::TextField>,
     pub(crate) price_cache: gpui::Entity<crate::text_field::TextField>,
@@ -839,6 +850,15 @@ impl SwitchApp {
             modelsdev_loading: false,
             codex_compress_msg: String::new(),
             codex_session_usage: None,
+            pi_res_open: false,
+            pi_res_kind: 0,
+            pi_res_editor: cx.new(|cx| crate::text_area::TextArea::new("", cx)),
+            pi_res_status: String::new(),
+            pi_res_templates: Vec::new(),
+            pi_res_slug: cx.new(|cx| crate::text_field::TextField::new("模板名（小写字母/数字/-/_）", cx)),
+            pi_res_desc: cx.new(|cx| crate::text_field::TextField::new("描述（可选）", cx)),
+            pi_res_body: cx.new(|cx| crate::text_area::TextArea::new("", cx)),
+            pi_res_editing: None,
             price_input: cx.new(|cx| crate::text_field::TextField::new("输入 $/1M", cx)),
             price_output: cx.new(|cx| crate::text_field::TextField::new("输出 $/1M", cx)),
             price_cache: cx.new(|cx| crate::text_field::TextField::new("缓存读 $/1M（可选）", cx)),
@@ -5322,6 +5342,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.mcp.sync_targets_open = None;
         } else if self.mcp.dialog_open {
             self.mcp.dialog_open = false;
+        } else if self.pi_res_open {
+            self.pi_res_open = false;
         } else if self.modelsdev_open {
             self.modelsdev_open = false;
         } else if self.usage_export_open {
@@ -10482,6 +10504,346 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             )
     }
 
+    /// 打开 Pi 原生提示词资源对话框（加载 SYSTEM.md / APPEND_SYSTEM.md 与模板列表）。
+    fn open_pi_resources(&mut self, cx: &mut Context<Self>) {
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
+        let kind = if self.pi_res_kind == 1 {
+            ns_prompts::pi::PiSystemFile::Append
+        } else {
+            ns_prompts::pi::PiSystemFile::System
+        };
+        let content = ns_prompts::pi::read_system_file(&home, kind);
+        self.pi_res_editor
+            .update(cx, |ta, _| ta.set_text(&content));
+        self.pi_res_templates = ns_prompts::pi::list_templates(&home);
+        self.pi_res_status = String::new();
+        self.pi_res_open = true;
+        cx.notify();
+    }
+
+    /// 切换 Pi 系统提示词文件类型（加载对应文件内容到编辑器）。
+    fn pi_res_switch_kind(&mut self, kind: usize, cx: &mut Context<Self>) {
+        self.pi_res_kind = kind;
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
+        let f = if kind == 1 {
+            ns_prompts::pi::PiSystemFile::Append
+        } else {
+            ns_prompts::pi::PiSystemFile::System
+        };
+        let content = ns_prompts::pi::read_system_file(&home, f);
+        self.pi_res_editor.update(cx, |ta, _| ta.set_text(&content));
+        self.pi_res_status = format!("已加载 {}", f.filename());
+        cx.notify();
+    }
+
+    /// 保存当前 Pi 系统提示词文件。
+    fn save_pi_system_file(&mut self, cx: &mut Context<Self>) {
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
+        let f = if self.pi_res_kind == 1 {
+            ns_prompts::pi::PiSystemFile::Append
+        } else {
+            ns_prompts::pi::PiSystemFile::System
+        };
+        let content = self.pi_res_editor.read(cx).text();
+        match ns_prompts::pi::write_system_file(&home, f, &content) {
+            Ok(p) => self.pi_res_status = format!("已保存 {}", p.display()),
+            Err(e) => self.pi_res_status = format!("保存失败: {e}"),
+        }
+        cx.notify();
+    }
+
+    /// 编辑某模板（填充表单）。
+    fn edit_pi_template(&mut self, slug: &str, cx: &mut Context<Self>) {
+        let Some(t) = self.pi_res_templates.iter().find(|t| t.slug == slug).cloned() else {
+            return;
+        };
+        self.pi_res_editing = Some(t.slug.clone());
+        self.pi_res_slug
+            .update(cx, |f, _| f.set_text(&t.slug));
+        self.pi_res_desc
+            .update(cx, |f, _| f.set_text(&t.description));
+        self.pi_res_body.update(cx, |ta, _| ta.set_text(&t.body));
+        self.pi_res_status = format!("正在编辑模板 {}", t.slug);
+        cx.notify();
+    }
+
+    /// 新建模板（清空表单）。
+    fn new_pi_template(&mut self, cx: &mut Context<Self>) {
+        self.pi_res_editing = None;
+        self.pi_res_slug.update(cx, |f, _| f.set_text(""));
+        self.pi_res_desc.update(cx, |f, _| f.set_text(""));
+        self.pi_res_body.update(cx, |ta, _| ta.set_text(""));
+        self.pi_res_status = "新建模板".into();
+        cx.notify();
+    }
+
+    /// 保存模板（校验 slug）。
+    fn save_pi_template(&mut self, cx: &mut Context<Self>) {
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
+        let slug = self.pi_res_slug.read(cx).text().trim().to_string();
+        let desc = self.pi_res_desc.read(cx).text().trim().to_string();
+        let body = self.pi_res_body.read(cx).text();
+        match ns_prompts::pi::save_template(&home, &slug, &desc, &body) {
+            Ok(p) => {
+                self.pi_res_status = format!("已保存模板 {slug} → {}", p.display());
+                self.pi_res_templates = ns_prompts::pi::list_templates(&home);
+                self.pi_res_editing = Some(slug);
+            }
+            Err(e) => self.pi_res_status = format!("保存失败: {e}"),
+        }
+        cx.notify();
+    }
+
+    /// 删除模板。
+    fn delete_pi_template(&mut self, slug: &str, cx: &mut Context<Self>) {
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_default();
+        match ns_prompts::pi::delete_template(&home, slug) {
+            Ok(()) => {
+                self.pi_res_status = format!("已删除模板 {slug}");
+                self.pi_res_templates = ns_prompts::pi::list_templates(&home);
+                if self.pi_res_editing.as_deref() == Some(slug) {
+                    self.pi_res_editing = None;
+                }
+            }
+            Err(e) => self.pi_res_status = format!("删除失败: {e}"),
+        }
+        cx.notify();
+    }
+
+    /// 渲染 Pi 原生提示词资源对话框（对齐 cc-switch `PiNativePromptResources`）。
+    fn render_pi_resources_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let kind = self.pi_res_kind;
+        let templates = self.pi_res_templates.clone();
+        let editing = self.pi_res_editing.clone();
+        let file_tab = |k: usize, label: &str, cx: &mut Context<Self>| {
+            let selected = kind == k;
+            div()
+                .id(("pi-res-tab", k))
+                .px(px(10.))
+                .py(px(4.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(if selected { theme::accent() } else { theme::stroke() })
+                .bg(if selected { theme::panel_a(0.6) } else { theme::panel_a(0.2) })
+                .cursor_pointer()
+                .text_size(px(12.))
+                .text_color(if selected { theme::text() } else { theme::text_dim() })
+                .child(label.to_string())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pi_res_switch_kind(k, cx);
+                }))
+        };
+        div()
+            .id("pi-resources-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(640.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(24.))
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child("Pi 提示词资源"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(theme::text_faint())
+                            .child("~/.pi/agent 下的 SYSTEM.md / APPEND_SYSTEM.md 与 prompts/*.md 模板"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(file_tab(0, "SYSTEM.md（覆盖）", cx))
+                            .child(file_tab(1, "APPEND_SYSTEM.md（追加）", cx))
+                            .child(div().flex_1())
+                            .child(
+                                widgets::ghost_button("pi-res-save-system", "保存").on_click(
+                                    cx.listener(|this, _, _, cx| this.save_pi_system_file(cx)),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .h(px(140.))
+                            .overflow_hidden()
+                            .child(self.pi_res_editor.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .pt(px(4.))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme::text())
+                                    .child(format!("提示词模板（{}）", templates.len())),
+                            )
+                            .child(
+                                widgets::ghost_button("pi-res-new-template", "新建模板").on_click(
+                                    cx.listener(|this, _, _, cx| this.new_pi_template(cx)),
+                                ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("pi-res-template-list")
+                            .max_h(px(110.))
+                            .overflow_y_scroll()
+                            .flex_col()
+                            .gap(px(4.))
+                            .children(if templates.is_empty() {
+                                vec![div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_faint())
+                                    .child("暂无模板（点「新建模板」创建）")
+                                    .into_any_element()]
+                            } else {
+                                templates
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(i, t)| {
+                                        let slug = t.slug.clone();
+                                        let slug2 = t.slug.clone();
+                                        let is_edit = editing.as_deref() == Some(t.slug.as_str());
+                                        div()
+                                            .id(("pi-res-template-row", i))
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(8.))
+                                            .px(px(8.))
+                                            .py(px(4.))
+                                            .rounded(px(6.))
+                                            .bg(if is_edit {
+                                                theme::panel_a(0.6)
+                                            } else {
+                                                theme::panel_a(0.25)
+                                            })
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .flex_col()
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(12.))
+                                                            .text_color(theme::text())
+                                                            .child(slug.clone()),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_size(px(10.5))
+                                                            .text_color(theme::text_faint())
+                                                            .child(if t.description.is_empty() {
+                                                                "（无描述）".into()
+                                                            } else {
+                                                                t.description.clone()
+                                                            }),
+                                                    ),
+                                            )
+                                            .child(
+                                                widgets::ghost_button(
+                                                    ("pi-res-template-edit", i),
+                                                    "编辑",
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.edit_pi_template(&slug, cx);
+                                                })),
+                                            )
+                                            .child(
+                                                widgets::ghost_button(
+                                                    ("pi-res-template-del", i),
+                                                    "删除",
+                                                )
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.delete_pi_template(&slug2, cx);
+                                                })),
+                                            )
+                                            .into_any_element()
+                                    })
+                                    .collect()
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .pt(px(4.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(6.))
+                                    .child(div().w(px(200.)).child(self.pi_res_slug.clone()))
+                                    .child(div().flex_1().child(self.pi_res_desc.clone())),
+                            )
+                            .child(
+                                div()
+                                    .h(px(100.))
+                                    .overflow_hidden()
+                                    .child(self.pi_res_body.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .justify_end()
+                                    .child(
+                                        widgets::primary_button("pi-res-save-template", "保存模板")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.save_pi_template(cx);
+                                            })),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .min_h(px(16.))
+                            .text_size(px(11.))
+                            .text_color(theme::text_dim())
+                            .child(self.pi_res_status.clone()),
+                    )
+                    .child(
+                        div().flex().justify_end().child(
+                            widgets::ghost_button("pi-res-close", "关闭").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.pi_res_open = false;
+                                    cx.notify();
+                                }),
+                            ),
+                        ),
+                    ),
+            )
+    }
+
     /// 切换 Codex 会话压缩开关（写入 `~/.codex/config.toml` 的 `[features]`）。
     fn toggle_codex_session_compression(&mut self, cx: &mut Context<Self>) {
         let path = crate::codex_session::codex_config_path();
@@ -14859,6 +15221,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div().into_any_element()
             })
+            .child(if self.pi_res_open {
+                self.render_pi_resources_dialog(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
             .child(if self.skills.confirm_close {
                 self.render_skill_confirm_close(cx).into_any_element()
             } else {
@@ -15405,6 +15772,12 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     this.prompts.load(cx);
                                 }),
                             ))
+                            .child(
+                                widgets::ghost_button(("prompts-pi-res", 0usize), "Pi 提示词资源")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_pi_resources(cx);
+                                    })),
+                            )
                             .child(
                                 widgets::ghost_button(("prompts-writeback", 0usize), "写回文件")
                                     .on_click(cx.listener(|this, _, _, cx| {

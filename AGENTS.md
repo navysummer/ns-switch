@@ -889,3 +889,8 @@
   - 新增 `crates/ns-switch/src/codex_session.rs`：`FEATURE_KEY = local_thread_store_compression`、`codex_config_path()`、`feature_enabled`（识别 `key = true` 与 `{ enabled = true }`）、`patch_feature`（按行编辑保留注释/键序：开启在 `[features]` 内加键或追加节，关闭删行）、`is_enabled`/`set_enabled`（原子写）、`sessions_disk_usage`（`sessions/` + `archived_sessions/` 递归字节数）、`format_bytes`；3 单测。
   - 设置 → 应用配置新增「Codex 会话」卡片：会话压缩开关 pill + 「切换」按钮（写入 `~/.codex/config.toml`）+ 会话目录占用；进入设置页刷新占用（`codex_session_usage`）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **380 通过/0 失败**。
+
+- 2026-12-31（续109）：**Pi 原生提示词资源**（对比 cc-switch `PiNativePromptResources.tsx`）。
+  - `ns-prompts::pi`：`PiSystemFile`（SYSTEM.md / APPEND_SYSTEM.md）、`agent_dir`（`PI_CODING_AGENT_DIR` 优先，否则 `~/.pi/agent`）、`read_system_file`/`write_system_file`、`PiPromptTemplate { slug, description, body }`、`is_valid_slug`（1–64 小写字母/数字/-/_）、`parse_template`/`render_template`（可选 `description:` frontmatter）、`list_templates`、`save_template`、`delete_template`；2 单测。
+  - Prompts 页头新增「Pi 提示词资源」按钮 → `render_pi_resources_dialog`（640 宽：SYSTEM.md/APPEND_SYSTEM.md 切换 + TextArea 编辑 + 保存、模板列表（编辑/删除）、新建模板表单（slug/描述/正文 + 保存模板）、状态、关闭）；`open_pi_resources`/`pi_res_switch_kind`/`save_pi_system_file`/`edit_pi_template`/`new_pi_template`/`save_pi_template`/`delete_pi_template`；Esc 关闭。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **382 通过/0 失败**。

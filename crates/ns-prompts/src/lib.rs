@@ -5,5 +5,6 @@
 //! 写回适配器：写回前先把文件既有内容存回库，不丢失。
 
 pub mod model;
+pub mod pi;
 pub mod store;
 pub mod tools;
