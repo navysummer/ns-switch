@@ -3234,6 +3234,7 @@ impl SwitchApp {
                     Err(e) => format!("切换失败: {e}"),
                 };
                 self.status_tone = StatusTone::Success;
+                crate::auto_sync::note_change(self.store.clone());
                 crate::logging::info(&format!(
                     "切换供应商成功: {} → {} ({})",
                     tool.id_str(),
@@ -7117,6 +7118,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             if let Some(preset) = preset {
                 let fields = self.dialog_fields.with_inputs(&self.dialog_inputs, cx);
                 crate::dialog::save_provider(self, preset, &fields, cx);
+                crate::auto_sync::note_change(self.store.clone());
             } else {
                 self.status = "请先选择预设".into();
                 self.status_tone = StatusTone::Error;
@@ -8731,6 +8733,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             })
             .child(self.render_claude_accounts_card(cx))
             .child(self.render_codex_workspaces_card(cx))
+            .child(self.render_pi_state_card())
             )
     }
 
@@ -8842,6 +8845,51 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
     }
 
     /// 账号页「Claude 多账号授权中心」卡片。
+    /// Pi 原生供应商成员与全局默认（只读，对齐 cc-switch `PiStateService`）。
+    fn render_pi_state_card(&self) -> impl IntoElement {
+        let st = crate::pi_state::current_state();
+        let ids = if st.enabled_provider_ids.is_empty() {
+            "（未检测到 Pi 原生供应商）".to_string()
+        } else {
+            st.enabled_provider_ids.join("、")
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .p(px(14.))
+            .rounded(px(12.))
+            .bg(theme::surface())
+            .border_1()
+            .border_color(theme::stroke())
+            .child(widgets::section_label("Pi 当前状态"))
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(theme::text_dim())
+                    .child(format!("启用供应商（{}）：{ids}", st.enabled_provider_ids.len())),
+            )
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .text_color(theme::text_dim())
+                    .child(format!(
+                        "默认供应商：{}　默认模型：{}",
+                        st.default_provider_id.as_deref().unwrap_or("未设置"),
+                        st.default_model.as_deref().unwrap_or("未设置"),
+                    )),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme::text_faint())
+                    .child(format!(
+                        "读取自 {}",
+                        crate::pi_state::pi_models_path().display()
+                    )),
+            )
+    }
+
     fn render_claude_accounts_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let accounts = self.claude_accounts.clone();
         let current = self.claude_accounts_current.clone();

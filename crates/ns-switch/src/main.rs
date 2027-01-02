@@ -31,6 +31,8 @@ mod ip_diag;
 mod logging;
 mod assets;
 mod claude_accounts;
+mod auto_sync;
+mod pi_state;
 mod speedtest;
 mod tool_probe;
 mod reachability;

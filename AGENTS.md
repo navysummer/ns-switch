@@ -1094,3 +1094,9 @@
   - **古风背景层**：`theme::classical_backdrop(mode)` 在根背景叠加三团柔光晕（右上金 / 左侧玉 / 底部朱，带大半径投影柔化）+ 6 处彩色星点（对应 MusicPlayer `body::before` 墨脉星点），位于内容之下。
   - **主按钮与品牌**：`action_background()` 改鎏金渐变（accent-3 → accent-2，135°），深字 `#221407`；`primary_button` 加亮金描边与金色柔光投影；`brand_mark` 加金色投影与亮描边。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` 通过；实机截图 `/tmp/ns_gufeng3.png`（宋体、暖墨金底色、右上金光晕、鎏金「添加供应商」按钮、金色「切」印章徽标）。**测试稳健性**：`envcheck::delete_env_vars_to` 允许测试指定备份目录，避免与 `custom_icons` 测试并发改 `NS_SWITCH_HOME` 竞争；`cargo test --workspace` 462 通过/0 失败。
+
+- 2026-12-31（续144）：**Pi 当前状态只读展示 + 事件驱动自动同步防抖（对齐 pi_state / auto_sync）**。
+  - 新增 `crates/ns-switch/src/pi_state.rs`（`main.rs` 注册）：`PiCurrentState{enabled_provider_ids,default_provider_id,default_model}`、`pi_agent_dir`（`PI_CODING_AGENT_DIR` 覆盖，否则 `~/.pi/agent`）、`pi_models_path`/`pi_settings_path`、`parse_provider_ids`（`models.json` 的 `providers` 键保序）、`parse_defaults`（`settings.json` 的 `defaultProvider`/`defaultModel`，非法 JSON 不报错返回 None）、`current_state()`；2 单测。
+  - 授权中心页新增「Pi 当前状态」卡片（`render_pi_state_card`：启用供应商数/列表、默认供应商/模型、配置文件路径）。
+  - 新增 `crates/ns-switch/src/auto_sync.rs`：`DEBOUNCE_MS=1000`、`should_flush`（代数判定，纯函数）、`note_change(store)`（递增代数 → 1 秒后若未被更新一代取代且 `sync.enabled` 且有 URL → `sync_push`）；`apply_switch` 切换成功与对话框保存供应商后调用 `note_change`；1 单测。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **465 通过/0 失败**。
