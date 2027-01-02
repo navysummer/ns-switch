@@ -1012,3 +1012,8 @@
   - `ns-skills::manager`：`install_from_github` / `clone_repo` / `check_for_updates` 克隆时按仓库主机自动查令牌并注入鉴权 URL（未登记主机行为不变）。
   - Skills 页头新增「仓库令牌」按钮 + 对话框（主机/令牌输入、保存令牌、已登记主机列表与删除、安全存储说明、状态消息），Esc 关闭。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **429 通过/0 失败**。
+
+- 2026-12-31（续130）：**Antigravity（agy）官方配额查询**（对比 cc-switch `services/subscription_agy.rs`）。
+  - 新增 `crates/ns-usage/src/agy.rs`（`lib.rs` 注册）：`AgyQuotaTier{id,label,utilization,reset_at}`、`parse_agy_quota_usage`（解析 `agy --print /usage --output-format json` 的 `command.data.groups[].buckets[]`，识别 `gemini-5h`/`gemini-weekly`/`gemini-argon-wtu-weekly`/`3p-5h`/`3p-weekly` 桶并跳过未知桶、按权重排序去重）、`agy_quota_to_usage`（取已用最高档，来源含档位名）、`query_agy_quota`/`query_agy_quota_with_timeout`（PATH 查找 agy，spawn + 读线程 + 100ms 轮询超时 30s，超时 kill，失败带 stderr 摘要）；3 单测（分组解析与排序/未知桶跳过、失败与空响应拒绝、Argon 周桶识别）。
+  - `SwitchApp::query_usage` 新增 `Tool::Agy` 分支（无自定义脚本时后台调用 `query_agy_quota` 并写入 `Usage`，失败写「Agy 配额查询失败: …」）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **432 通过/0 失败**。
