@@ -1032,3 +1032,8 @@
   - 新增 `crates/ns-switch/src/codex_workspaces.rs`（`main.rs` 注册）：`parse_workspace_names`（解析 `wham/accounts/check` 的 `accounts[].{id,name}`，个人空间/空白名称归 `None`，缺失 `accounts` 报错）、`read_codex_oauth`（`~/.codex/auth.json` 的 `tokens.access_token` + `tokens.account_id`）、`fetch_workspace_names`（curl GET，带 `Authorization: Bearer` / `ChatGPT-Account-Id` / `User-Agent: codex-cli` / `Accept: application/json`，15s 超时，HTTP 码校验）、`query_codex_workspaces`；2 单测。
   - UI：账号页新增「Codex Workspace 名称」卡片（查询按钮 + 结果列表 `名称 / id` + 状态消息，后台查询）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **439 通过/0 失败**。
+
+- 2026-12-31（续134）：**模型能力登记表接入整流器**（对齐 cc-switch `model_capabilities.rs` + `media_sanitizer.rs` 文本模型语义）。
+  - 新增 `crates/ns-proxy/src/capabilities.rs`（`lib.rs` 注册）：`ImageInputCapability{Supported,Unsupported,Unknown}`、`resolve_image_input_capability`、`image_input_capability_from_settings`（`modelCatalog.models`/`modelCatalog`/`models` 数组或对象形态，支持 `supportsImage`/`vision`/`input`/`modalities.input`/`inputModalities`）、`is_text_only_model_from_settings`、`image_input_capability_from_modalities`、`is_confirmed_text_only_model`（28 个精确仅文本模型后缀登记表，未知 fail-open，去 `models/` 前缀/小写/去 `[1m]` 标记）；6 单测（fail-open、登记表规范化、未确认变体、显式覆盖、settings 多形态、模态列表回落）。
+  - `rectify_anthropic`：图像降级模式（Drop/TextPlaceholder）下，确认仅文本模型同时剥离 `file`/`document`/`input_audio`/`input_file` 媒体块；非仅文本模型保留；新增单测 `strips_non_image_media_for_text_only_models`。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **446 通过/0 失败**。

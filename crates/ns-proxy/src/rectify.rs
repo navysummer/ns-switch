@@ -38,6 +38,12 @@ pub fn rectify_anthropic(req: &Value, supports_thinking: bool, image_mode: Image
             }
         }
     }
+    // 仅文本模型（确认登记表）在图像降级模式下同时剥离非图像媒体块。
+    let text_only = out
+        .get("model")
+        .and_then(Value::as_str)
+        .map(crate::capabilities::is_confirmed_text_only_model)
+        .unwrap_or(false);
     // 图像处理。
     if image_mode != ImageMode::Keep {
         if let Some(messages) = out.get_mut("messages").and_then(Value::as_array_mut) {
@@ -45,7 +51,17 @@ pub fn rectify_anthropic(req: &Value, supports_thinking: bool, image_mode: Image
                 if let Some(content) = m.get_mut("content").and_then(Value::as_array_mut) {
                     let mut i = 0;
                     while i < content.len() {
-                        let is_image = content[i].get("type").and_then(Value::as_str) == Some("image");
+                        let btype = content[i].get("type").and_then(Value::as_str);
+                        let is_image = btype == Some("image");
+                        let is_non_image_media = text_only
+                            && matches!(
+                                btype,
+                                Some("file") | Some("document") | Some("input_audio") | Some("input_file")
+                            );
+                        if is_non_image_media {
+                            content.remove(i);
+                            continue;
+                        }
                         if is_image {
                             match image_mode {
                                 ImageMode::Drop => {
@@ -70,6 +86,35 @@ pub fn rectify_anthropic(req: &Value, supports_thinking: bool, image_mode: Image
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strips_non_image_media_for_text_only_models() {
+        let req = json!({
+            "model": "glm-5.2",
+            "messages": [
+                {"role": "user", "content": [
+                    {"type": "text", "text": "hi"},
+                    {"type": "document", "source": {"type": "base64", "data": "x"}},
+                    {"type": "input_audio", "data": "x"},
+                    {"type": "image", "source": {"type": "base64", "data": "x"}}
+                ]}
+            ]
+        });
+        let out = rectify_anthropic(&req, true, ImageMode::TextPlaceholder);
+        let content = out["messages"][0]["content"].as_array().unwrap();
+        // document / input_audio 被删，image 替换为占位文本
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "text");
+        assert_eq!(content[1]["type"], "text");
+        // 非仅文本模型：document 保留
+        let mut req2 = req.clone();
+        req2["model"] = json!("gpt-5.4");
+        let out2 = rectify_anthropic(&req2, true, ImageMode::Drop);
+        let content2 = out2["messages"][0]["content"].as_array().unwrap();
+        assert!(content2.iter().any(|b| b["type"] == "document"));
+        assert!(content2.iter().any(|b| b["type"] == "input_audio"));
+        assert!(!content2.iter().any(|b| b["type"] == "image"));
+    }
 
     #[test]
     fn strips_thinking_param_and_blocks() {
