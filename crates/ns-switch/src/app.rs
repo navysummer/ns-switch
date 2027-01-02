@@ -1696,6 +1696,7 @@ impl SwitchApp {
         }
         self.active_tool = tool;
         self.page = Page::Providers;
+        self.open_menu = None;
         cx.notify();
     }
 
@@ -1738,6 +1739,8 @@ impl SwitchApp {
             self.page_before_settings = Some(self.page);
         }
         self.page = page;
+        // 切页时关闭残留的溢出菜单（避免菜单跨页悬浮）。
+        self.open_menu = None;
         // 进入设置页刷新 Codex 会话目录占用。
         if page == Page::Apps && self.apps_probe.is_empty() {
             self.refresh_apps_probe(cx);
@@ -2301,12 +2304,15 @@ impl SwitchApp {
                                     .text_color(theme::text())
                                     .child(self.active_tool.label()),
                             )
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .text_color(theme::text_faint())
-                                    .child("供应商"),
-                            ),
+                            // 对齐 cc-switch AppPageHeader：有模式状态槽（路由类工具）时不显示「供应商」副标题。
+                            .when(!self.active_tool.supports_routing(), |el| {
+                                el.child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .text_color(theme::text_faint())
+                                        .child("供应商"),
+                                )
+                            }),
                     )
                     // 页头连接状态胶囊（对齐 cc-switch 状态槽：● 直连 · <当前供应商/未选择>）
                     .child(if self.active_tool.supports_routing() {
@@ -2582,7 +2588,8 @@ impl SwitchApp {
                         this.drop_target = None;
                         cx.notify();
                     }))
-                    .child(
+                    .when(!providers.is_empty(), |el| {
+                        el.child(
                         // 列表首行：分区标题（caption 12/600 fg-2）+（非路由工具）搜索框
                         div()
                             .flex()
@@ -2594,11 +2601,7 @@ impl SwitchApp {
                                     .text_size(px(12.))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text_dim())
-                                    .child(if providers.is_empty() {
-                                        "无供应商".to_string()
-                                    } else {
-                                        "全部供应商".to_string()
-                                    }),
+                                    .child("全部供应商"),
                             )
                             .when(
                                 !self.active_tool.supports_routing()
@@ -2623,7 +2626,8 @@ impl SwitchApp {
                                     )
                                 },
                             ),
-                    )
+                        )
+                    })
                     .child(if providers.is_empty() {
                         self.render_empty_state(cx).into_any_element()
                     } else {
@@ -9114,6 +9118,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .children(detail)
             .child(
                 div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
                     .text_size(px(11.))
                     .text_color(theme::text_faint())
                     .child(format!(
@@ -9260,6 +9268,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             .children(detail)
             .child(
                 div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
                     .text_size(px(11.))
                     .text_color(theme::text_faint())
                     .child(format!(
@@ -9461,6 +9473,10 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             )
             .child(
                 div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
                     .text_size(px(12.))
                     .text_color(theme::text_faint())
                     .child(format!(
@@ -17228,10 +17244,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(theme::text())
                                             .child("MCP"),)
-                            .child(div()
-                                            .text_size(px(13.))
-                                            .text_color(theme::text_faint())
-                                            .child("跨工具同步"),)
+
                     )
                     .child(
                         div()
@@ -17263,6 +17276,29 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                         this.mcp.open_add(cx);
                                     }),
                                 ),
+                            )
+                            .child(
+                                div()
+                                    .id("mcp-more")
+                                    .cursor_pointer()
+                                    .size(px(32.))
+                                    .flex_shrink_0()
+                                    .rounded(px(6.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(15.))
+                                    .text_color(theme::text_dim())
+                                    .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
+                                    .child("⋯")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_menu = if this.open_menu.as_deref() == Some("mcp-more") {
+                                            None
+                                        } else {
+                                            Some("mcp-more".to_string())
+                                        };
+                                        cx.notify();
+                                    })),
                             ),
                     ),
             
@@ -17272,6 +17308,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .id("mcp-scroll")
                     .flex_1()
                     .min_h_0()
+                    .min_w_0()
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()
@@ -17283,76 +17320,46 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 div()
                     .flex()
                     .items_center()
-                    .flex_wrap()
-                    .gap(px(8.))
-                    .children(mcp_tools.iter().enumerate().map(|(i, &t)| {
-                        let selected = t == tool;
+                    .gap(px(10.))
+                    .child(
                         div()
-                            .id(("mcp-tool", i))
+                            .id("mcp-tool-select")
+                            .h(px(32.))
                             .px(px(12.))
-                            .h(px(30.))
+                            .rounded(px(8.))
+                            .border_1()
+                            .border_color(theme::stroke_a(0.18))
+                            .bg(theme::surface_a(0.5))
                             .flex()
                             .items_center()
-                            .rounded(px(8.))
+                            .gap(px(6.))
                             .cursor_pointer()
-                            .bg(if selected {
-                                theme::accent_a(0.18)
-                            } else {
-                                theme::surface_a(0.4)
-                            })
-                            .border_1()
-                            .border_color(if selected {
-                                theme::accent_a(0.5)
-                            } else {
-                                theme::stroke_a(0.1)
-                            })
-                            .text_color(if selected {
-                                theme::accent()
-                            } else {
-                                theme::text_dim()
-                            })
-                            .text_size(px(12.))
-                            .child(t.label())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.mcp.set_tool(t, cx);
-                            }))
-                    })),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(8.))
-                    .child(widgets::ghost_button(("mcp-refresh", 0usize), "刷新").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.mcp.load(cx);
-                            }),
-                        ))
+                            .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(theme::text())
+                            .hover(|s| s.border_color(theme::stroke_a(0.32)))
+                            .child(tool.label().to_string())
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_faint())
+                                    .child("▾"),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_menu = if this.open_menu.as_deref() == Some("mcp-tool") {
+                                    None
+                                } else {
+                                    Some("mcp-tool".to_string())
+                                };
+                                cx.notify();
+                            })),
+                    )
                     .child(
-                                widgets::ghost_button(("mcp-scope", 0usize), "项目作用域")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.mcp.open_scope(cx);
-                                    })),
-                            )
-                            .child(
-                                widgets::ghost_button(("mcp-test-all", 0usize), "测试全部")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.mcp.test_all_connections(cx);
-                                    })),
-                            )
-                            .child(
-                                widgets::ghost_button(("mcp-enable-all", 0usize), "全部启用")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.mcp.set_all_enabled(true, cx);
-                                    })),
-                            )
-                            .child(
-                                widgets::ghost_button(("mcp-disable-all", 0usize), "全部禁用")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.mcp.set_all_enabled(false, cx);
-                                    })),
-                            )
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_faint())
+                            .child("当前应用（读写该工具的 MCP 配置）"),
+                    ),
             )
             .child(if !status.is_empty() {
                 div()
@@ -18258,10 +18265,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(theme::text())
                                             .child("Skills"),)
-                            .child(div()
-                                            .text_size(px(13.))
-                                            .text_color(theme::text_faint())
-                                            .child("跨工具同步"),)
+
                     )
                     .child(
                         div()
@@ -18284,9 +18288,32 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                         this.skills.open_add(cx);
                                     }),
                                 ),
+                            )
+                            .child(
+                                div()
+                                    .id("skills-more")
+                                    .cursor_pointer()
+                                    .size(px(32.))
+                                    .flex_shrink_0()
+                                    .rounded(px(6.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_size(px(15.))
+                                    .text_color(theme::text_dim())
+                                    .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
+                                    .child("⋯")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_menu = if this.open_menu.as_deref() == Some("skills-more") {
+                                            None
+                                        } else {
+                                            Some("skills-more".to_string())
+                                        };
+                                        cx.notify();
+                                    })),
                             ),
                     ),
-            
+
             )
             .child(
                 div()
@@ -18338,75 +18365,6 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 this.skills.set_tool(t, cx);
                             }))
                     })),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(8.))
-                .child(
-                    widgets::ghost_button(("skills-install", 0usize), "从仓库安装")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.skills.open_install(cx);
-                        })),
-                )
-                            .child(
-                                widgets::ghost_button(("skills-check-updates", 0usize), "检查更新")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.skills.check_updates(cx);
-                                    })),
-                            )
-                            .child(
-                                widgets::ghost_button(("skills-update-all", 0usize), "全部更新")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.skills.update_all(cx);
-                                    })),
-                            )
-                            .child(
-                                widgets::ghost_button(("skills-backups", 0usize), "备份")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.skills.open_backups(cx);
-                                    })),
-                            )
-                            .child(
-                                widgets::ghost_button(("skills-tokens", 0usize), "仓库令牌")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.skills.open_tokens(cx);
-                                    })),
-                            )
-                            .child(
-                                widgets::ghost_button(("skills-storage", 0usize), "存储与同步")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        let (loc, sync) = {
-                                            let store = this.store.read().expect("store lock");
-                                            let st = &store.config().settings;
-                                            (
-                                                st.skill_storage_location.clone(),
-                                                st.skill_sync_method.clone(),
-                                            )
-                                        };
-                                        this.skills.open_storage(loc, sync, cx);
-                                    })),
-                            )
-                            .child(
-                                widgets::ghost_button(("skills-repo", 0usize), "仓库")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.open_skills_repo(cx);
-                                    })),
-                            )
-                            .child(
-                                widgets::ghost_button(("skills-enable-all", 0usize), "全部启用")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.skills.set_all_enabled(true, cx);
-                                    })),
-                            )
-                            .child(
-                                widgets::ghost_button(("skills-disable-all", 0usize), "全部禁用")
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.skills.set_all_enabled(false, cx);
-                                    })),
-                            )
             )
             .child(
                 div()
@@ -22132,6 +22090,187 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
 
     /// 顶部项目切换菜单（B10：默认隐藏，设置开启后显示）。
     /// 供应商页「⋯」菜单（对齐 cc-switch appMenu：min-w 180、圆角 10、面板底、条目 30 高 13px）。
+    /// MCP 页「当前应用」下拉：19 个支持 MCP 的工具。
+    fn render_mcp_tool_menu(&self, cx: &mut Context<Self>) -> Div {
+        let current = self.mcp.tool;
+        div()
+            .absolute()
+            .top(px(96.))
+            .left(px(24.))
+            .w(px(220.))
+            .rounded(px(10.))
+            .py(px(4.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .children(crate::mcp::MCP_TOOLS.iter().enumerate().map(|(i, &t)| {
+                let selected = t == current;
+                div()
+                    .id(("mcp-tool-item", i))
+                    .px(px(12.))
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .font_weight(if selected {
+                        gpui::FontWeight::SEMIBOLD
+                    } else {
+                        gpui::FontWeight::MEDIUM
+                    })
+                    .text_color(if selected { theme::accent() } else { theme::text() })
+                    .hover(|s| s.bg(theme::subtle()))
+                    .child(t.label().to_string())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_menu = None;
+                        this.mcp.set_tool(t, cx);
+                    }))
+            }))
+    }
+
+    /// MCP 页「⋯」溢出菜单：刷新/项目作用域/测试全部/全部启用/全部禁用。
+    fn render_mcp_more_menu(&self, cx: &mut Context<Self>) -> Div {
+        let item = |id: &'static str,
+                    label: &str,
+                    cx: &mut Context<Self>,
+                    action: fn(&mut Self, &mut gpui::Window, &mut Context<Self>)| {
+            div()
+                .id(id)
+                .px(px(12.))
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .text_size(px(13.))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(theme::text())
+                .hover(|s| s.bg(theme::subtle()))
+                .child(label.to_string())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_menu = None;
+                    action(this, window, cx);
+                }))
+        };
+        div()
+            .absolute()
+            .top(px(48.))
+            .right(px(16.))
+            .w(px(180.))
+            .rounded(px(10.))
+            .py(px(4.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .child(item("mcp-more-refresh", "刷新", cx, |this, _, cx| {
+                this.mcp.load(cx);
+            }))
+            .child(item("mcp-more-scope", "项目作用域", cx, |this, _, cx| {
+                this.mcp.open_scope(cx);
+            }))
+            .child(item("mcp-more-test-all", "测试全部连通性", cx, |this, _, cx| {
+                this.mcp.test_all_connections(cx);
+            }))
+            .child(
+                div()
+                    .h(px(1.))
+                    .mx(px(8.))
+                    .my(px(4.))
+                    .bg(theme::stroke()),
+            )
+            .child(item("mcp-more-enable-all", "全部启用", cx, |this, _, cx| {
+                this.mcp.set_all_enabled(true, cx);
+            }))
+            .child(item("mcp-more-disable-all", "全部禁用", cx, |this, _, cx| {
+                this.mcp.set_all_enabled(false, cx);
+            }))
+    }
+
+    /// Skills 页「⋯」溢出菜单：次要操作（安装/更新/备份/令牌/存储/仓库/全启停）收进菜单。
+    fn render_skills_more_menu(&self, cx: &mut Context<Self>) -> Div {
+        let item = |id: &'static str,
+                    label: &str,
+                    cx: &mut Context<Self>,
+                    action: fn(&mut Self, &mut gpui::Window, &mut Context<Self>)| {
+            div()
+                .id(id)
+                .px(px(12.))
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .text_size(px(13.))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(theme::text())
+                .hover(|s| s.bg(theme::subtle()))
+                .child(label.to_string())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_menu = None;
+                    action(this, window, cx);
+                }))
+        };
+        div()
+            .absolute()
+            .top(px(48.))
+            .right(px(16.))
+            .w(px(200.))
+            .rounded(px(10.))
+            .py(px(4.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .child(item("skills-more-install", "从仓库安装", cx, |this, _, cx| {
+                this.skills.open_install(cx);
+            }))
+            .child(item("skills-more-check", "检查更新", cx, |this, _, cx| {
+                this.skills.check_updates(cx);
+            }))
+            .child(item("skills-more-update-all", "全部更新", cx, |this, _, cx| {
+                this.skills.update_all(cx);
+            }))
+            .child(item("skills-more-backups", "备份与恢复", cx, |this, _, cx| {
+                this.skills.open_backups(cx);
+            }))
+            .child(item("skills-more-tokens", "仓库令牌", cx, |this, _, cx| {
+                this.skills.open_tokens(cx);
+            }))
+            .child(item("skills-more-storage", "存储与同步", cx, |this, _, cx| {
+                let (loc, sync) = {
+                    let store = this.store.read().expect("store lock");
+                    let st = &store.config().settings;
+                    (
+                        st.skill_storage_location.clone(),
+                        st.skill_sync_method.clone(),
+                    )
+                };
+                this.skills.open_storage(loc, sync, cx);
+            }))
+            .child(item("skills-more-repo", "技能仓库", cx, |this, _, cx| {
+                this.open_skills_repo(cx);
+            }))
+            .child(
+                div()
+                    .h(px(1.))
+                    .mx(px(8.))
+                    .my(px(4.))
+                    .bg(theme::stroke()),
+            )
+            .child(item("skills-more-enable-all", "全部启用", cx, |this, _, cx| {
+                this.skills.set_all_enabled(true, cx);
+            }))
+            .child(item("skills-more-disable-all", "全部禁用", cx, |this, _, cx| {
+                this.skills.set_all_enabled(false, cx);
+            }))
+    }
+
     fn render_page_more_menu(&self, cx: &mut Context<Self>) -> Div {
         let item = |id: &'static str, label: &str, cx: &mut Context<Self>, action: fn(&mut Self, &mut gpui::Window, &mut Context<Self>)| {
             div()
@@ -23835,6 +23974,23 @@ impl Render for SwitchApp {
             })
             .child(if self.open_menu.as_deref() == Some("page-more") {
                 self.render_page_more_menu(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.open_menu.as_deref() == Some("skills-more")
+                && self.page == Page::Skills
+            {
+                self.render_skills_more_menu(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.open_menu.as_deref() == Some("mcp-more") && self.page == Page::Mcp {
+                self.render_mcp_more_menu(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.open_menu.as_deref() == Some("mcp-tool") && self.page == Page::Mcp {
+                self.render_mcp_tool_menu(cx).into_any_element()
             } else {
                 div().into_any_element()
             })

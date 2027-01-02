@@ -1206,3 +1206,10 @@
   - `McpPaths::dsh_mcp`（首个存在的显示 profile，默认 web）+ `config_for(Dsh)`；`manager::read_tool`/`write_tool` 接入；`mcp::MCP_TOOLS` 18 → 19。
   - 2 单测（stdio/remote/停用往返、`insert` 条目保留未知字段 + 删除保留其它 patch）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **500 通过/0 失败**。
+
+- 2026-12-31（续160）：**MCP / Skills 页头部收敛对齐 cc-switch**（运行本机 `CC Switch.app` 截图对比后逐项收敛）。
+  - **Skills 页**：页头右侧只保留「刷新」「添加技能」「⋯」，次要操作（从仓库安装 / 检查更新 / 全部更新 / 备份与恢复 / 仓库令牌 / 存储与同步 / 技能仓库 / 全部启用 / 全部禁用）收进 `⋯` 溢出菜单（`render_skills_more_menu`，`open_menu = "skills-more"`），正文只剩工具页签 + 视图页签 + 同步策略，去掉「跨工具同步」副标题（cc-switch 全局页页头只有图标 + 标题）。
+  - **MCP 页**：19 个工具页签（3 行）替换为「当前应用 ▾」下拉（`render_mcp_tool_menu`，19 项菜单，选中项金色加粗）；工具栏 5 个按钮（刷新/项目作用域/测试全部/全部启用/全部禁用）收进 `⋯` 菜单（`render_mcp_more_menu`）；页头保留 从其他工具导入 / 导入本机 MCP / 添加服务器 / ⋯；同样去掉「跨工具同步」副标题。
+  - **菜单跨页泄漏修复**：`select_page`/`select_tool` 清空 `open_menu`，根渲染按当前页守卫菜单（避免切页后旧菜单悬浮）。
+  - **供应商页页头**：路由类工具（有模式状态槽）不再显示「供应商」副标题（对齐 cc-switch AppPageHeader app 变体只显示标题 + 模式状态槽）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` 全绿；实机截图核对 Skills 页（页头 3 按钮 + ⋯ 菜单 9 项）、MCP 页（当前应用下拉 19 项、页头 3 按钮 + ⋯）。
