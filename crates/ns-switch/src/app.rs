@@ -293,6 +293,24 @@ fn ui_icon_for_label(label: &str) -> Option<&'static str> {
     }
 }
 
+/// 工具 → 品牌 SVG 图标 id（页头/应用行/对话框共用）。
+fn tool_icon_id(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Claude | Tool::ClaudeDesktop => "anthropic",
+        Tool::Codex => "openai",
+        Tool::Gemini => "google",
+        Tool::GrokBuild => "grok",
+        Tool::Opencode => "code",
+        Tool::Openclaw => "claw",
+        Tool::Hermes => "hermes",
+        Tool::Pi => "pi",
+        Tool::Mcode => "mini",
+        Tool::Kimi => "kimi",
+        Tool::Agy => "flow",
+        Tool::Omp => "omp",
+    }
+}
+
 fn nav_icon_element(label: &str, glyph: &str, size: f32) -> gpui::AnyElement {
     match ui_icon_for_label(label) {
         Some(id) => gpui::svg()
@@ -852,7 +870,7 @@ impl SwitchApp {
             &store
                 .read()
                 .map(|s| s.config().settings.theme.clone())
-                .unwrap_or_else(|_| "dark".into()),
+                .unwrap_or_else(|_| "system".into()),
         );
         ns_ui::theme::set_active_mode(init_mode);
         let welcome_visible = !store
@@ -2144,7 +2162,20 @@ impl SwitchApp {
                                     .justify_center()
                                     .text_size(px(16.))
                                     .text_color(theme::text())
-                                    .child(self.active_tool.glyph()),
+                                    .child(
+                                        match crate::assets::icon_svg_path(tool_icon_id(
+                                            self.active_tool,
+                                        )) {
+                                            Some(path) => gpui::svg()
+                                                .path(path)
+                                                .size(px(22.))
+                                                .text_color(theme::text())
+                                                .into_any_element(),
+                                            None => div()
+                                                .child(self.active_tool.glyph())
+                                                .into_any_element(),
+                                        },
+                                    ),
                             )
                             .child(
                                 div()
@@ -2358,6 +2389,7 @@ impl SwitchApp {
                     ),
             )
             .child(self.render_provider_mode_tabs(cx))
+            .child(self.render_tool_subtabs(cx))
             .when(
                 !self.switch_conflicts.is_empty()
                     || !self.startup_conflicts.is_empty()
@@ -2520,6 +2552,71 @@ impl SwitchApp {
     /// 供应商页模式标签（直连/路由/聚合，对齐 cc-switch ModeTabs）：
     /// 行高 min 48、左右 24、上 12；分段控件高 36 圆角 10 底 subtle 内边距 3 gap 2；
     /// 段高 30 最小宽 96 左右 16 gap 6 圆角 7 13px；选中段抬升底、生效模式文字着色 + 6px 圆点。
+    /// 应用专属子页签（对齐 cc-switch AppPage：OpenClaw 供应商/工作区/配置；Hermes 供应商/记忆）。
+    fn render_tool_subtabs(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        use gpui::prelude::*;
+        let tool = self.active_tool;
+        let tabs: Vec<&'static str> = match tool {
+            Tool::Openclaw => vec!["供应商", "工作区", "配置"],
+            Tool::Hermes => vec!["供应商", "记忆"],
+            _ => return gpui::div().into_any_element(),
+        };
+        fn target(tool: Tool, tab: &str) -> &'static str {
+            match (tool, tab) {
+                (Tool::Openclaw, "工作区") => "openclaw-agents",
+                (Tool::Openclaw, "配置") => "openclaw-config",
+                (Tool::Hermes, "记忆") => "hermes-memory",
+                _ => "",
+            }
+        }
+        div()
+            .flex_shrink_0()
+            .h(px(36.))
+            .pl(px(24.))
+            .pr(px(16.))
+            .flex()
+            .items_end()
+            .gap(px(20.))
+            .border_b_1()
+            .border_color(theme::stroke())
+            .children(tabs.into_iter().enumerate().map(|(i, tab)| {
+                let active = i == 0;
+                div()
+                    .id(("tool-subtab", i))
+                    .h(px(36.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .font_weight(if active {
+                        gpui::FontWeight::MEDIUM
+                    } else {
+                        gpui::FontWeight::NORMAL
+                    })
+                    .text_color(if active {
+                        theme::text()
+                    } else {
+                        theme::text_dim()
+                    })
+                    .border_b_2()
+                    .border_color(if active {
+                        theme::accent()
+                    } else {
+                        gpui::transparent_black()
+                    })
+                    .child(tab)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if i == 0 {
+                            return;
+                        }
+                        let id = target(tool, tab);
+                        this.select_page(Page::ToolConfig, cx);
+                        this.open_toolconfig(id, cx);
+                    }))
+            }))
+            .into_any_element()
+    }
+
     fn render_provider_mode_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tool = self.active_tool;
         let supports_stack = tool.supports_aggregation();
@@ -20299,7 +20396,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         .when(
                             self.apps_state_menu.as_deref() == Some(tool.id_str()),
                             |el| {
-                                el.child(
+                                el.child(gpui::deferred(
                                     div()
                                         .absolute()
                                         .top(px(34.))
@@ -20339,7 +20436,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                                 },
                                             ),
                                         ),
-                                )
+                                ).with_priority(20))
                             },
                         ),
                 )

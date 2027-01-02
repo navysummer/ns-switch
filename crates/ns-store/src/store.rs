@@ -451,7 +451,7 @@ impl Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: "dark".into(),
+            theme: "system".into(),
             language: "zh-cn".into(),
             project_switcher: false,
             visible_apps: BTreeMap::new(),
@@ -2123,7 +2123,7 @@ mod tests {
         let dir = test_dir();
         let store = Store::open_at(dir.clone()).unwrap();
         assert!(store.config().providers.is_empty());
-        assert_eq!(store.config().settings.theme, "dark");
+        assert_eq!(store.config().settings.theme, "system");
         let _ = fs::remove_dir_all(dir);
     }
 

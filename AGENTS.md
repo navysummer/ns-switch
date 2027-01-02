@@ -1068,3 +1068,10 @@
   - **「全部升级」顺序队列**：新增 `apps_upgrade_queue`，点击后把可升级工具列表入队并逐个安装，当前工具完成后自动弹出下一个，队列清空后刷新探测。
   - **探测稳健性**：版本探测超时由 2.5s 提升到 4s（避免 gemini 等慢 CLI 显示「已检测到」）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **454 通过/0 失败**；实机截图 `/tmp/ns_apps8.png` 核对侧栏线性图标、应用页分组、版本号、启用下拉菜单。
+
+- 2026-12-31（续140）：**主题默认跟随系统 + 页头品牌图标 + 子页签 + 浮层层级**。
+  - **主题默认跟随系统**：`Settings` 默认 `theme` 由 `"dark"` 改为 `"system"`（对齐 cc-switch 跟随 OS 外观；`ThemeMode::System` 启动/运行时外观变化已接线），更新 `fresh_store_defaults` 断言。
+  - **页头品牌图标**：新增全局 `tool_icon_id(tool)` 映射；供应商页页头图标由工具字形改为品牌 SVG（`assets::icon_svg_path`，缺失回退字形）。
+  - **应用专属子页签**：`render_tool_subtabs` 在供应商页头下渲染下划线页签——OpenClaw「供应商 / 工作区 / 配置」、Hermes「供应商 / 记忆」，点击非供应商页签跳转工具配置页并打开对应文件（OpenClaw 工作区→AGENTS.md、配置→openclaw.json；Hermes 记忆→MEMORY.md）。
+  - **启用下拉浮层**：菜单包 `gpui::deferred(...).with_priority(20)`，绘制在所有行之上不再被下一行按钮遮挡。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **454 通过/0 失败**；实机截图 `/tmp/ns_apps9.png`（启用下拉置顶）、`/tmp/ns_oc2.png`（OpenClaw 页头星形图标 + 供应商/工作区/配置页签）、`/tmp/ns_oc3.png`（点击工作区打开 AGENTS.md 编辑器）。
