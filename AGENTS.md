@@ -948,3 +948,14 @@
   - 新增 `crates/ns-usage/src/grok.rs`：`grok_auth_path`（`~/.grok/auth.json`，`GROK_HOME` 覆盖）、`parse_grok_auth_json`（OIDC scope `https://auth.x.ai::*` 优先、legacy `https://accounts.x.ai/sign-in` 兜底，取 `key`/`access_token`）、`read_grok_token`；gRPC-web data/trailer 帧解析、通用 protobuf 扫描（varint/fixed32/len 递归 depth<4）、`parse_billing_payload`（百分比路径末段 1 且 0-100 取最浅最早；重置时间优先 `[1,5,1]` 否则最近未来时间；零用量特判 `[1,6,*]`/`[1,8,1]` 周期标记 → 0%）、`grpc_status_message`（16/7 认证失败提示 `grok login`）、`query_grok_quota`（curl POST 空 gRPC-web 帧，头/trailer 读 grpc-status，临时文件清理）、`grok_quota_to_usage`；5 单测（auth 解析、百分比+重置、零用量+裸 protobuf+空响应错误、trailer 与错误文案、Usage 映射）。
   - `query_usage` 在无自定义脚本时按供应商名/ID 含 grok 或 base_url 含 x.ai 识别，读取本机 token 自动查询并写入 `usage`。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **400 通过/0 失败**。
+
+- 2026-12-31（续120）：**Copilot VS Code 扩展模型同步**（对比 cc-switch `src-tauri/src/copilot_vscode.rs` + `targets.rs`）。
+  - 新增 `crates/ns-switch/src/copilot_vscode.rs`（`main.rs` 注册 `mod copilot_vscode;`）：
+    - `copilot_dir`（`COPILOT_HOME` / `~/.copilot`）、`providers_path`（`COPILOT_PROVIDERS_CONFIG` / `<copilot_dir>/providers.json`）、`load_projected`；
+    - `discover_vscode_targets` / `discover_in`：Stable / Insiders 用户目录 + `globalStorage/storage.json` 的 `userDataProfiles`（`useDefaultFlags.languageModels` 与 `builtin/agents` 强制走 user_dir），按路径去重；
+    - `project(document)`：校验 `providers.json`（type/wireApi/transport 白名单、hasBearerTokenProvider、azure.apiVersion、secret 引用与 `${apiKey}` 占位符拒绝、重复 wireModel、systemMessage 拒绝、输出/上下文约束校验），按 API 类型补全端点后缀（`/v1/messages`、`/responses`、`/chat/completions`）、鉴权头（x-api-key / Authorization / api-key）与自定义 headers 合并、模型能力字段（toolCalling/vision/maxInputTokens/contextWindow/maxOutputTokens/thinking/streaming/supportsReasoningEffort/adaptiveThinking），分组 `{name:"Copilot CLI · <name>", vendor:"customendpoint", nsSwitchCopilotCli:"<name>", models}`；
+    - JSONC 解析（`strip_jsonc_comments` + 去尾逗号）、`merge_groups`（保留非本工具分组、替换本工具分组、同名冲突报错）、`sync_target`（原子写 + 幂等）、`sync_to_targets`（空目标 = 全部已发现）；
+    - 6 单测（端点补全、投影与鉴权头、不支持字段拒绝、JSONC 与合并、原子写幂等、profile 发现）。
+  - `Settings` 新增 `copilot_vscode_sync` / `copilot_vscode_targets` + `Store::set_copilot_vscode_sync`。
+  - 设置 → 应用配置新增「Copilot VS Code 同步」卡片：启用联动开关（开启即触发同步）、发现目标勾选（全选存空列表）、立即同步按钮与状态消息（后台执行）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **406 通过/0 失败**。

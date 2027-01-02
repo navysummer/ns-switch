@@ -310,6 +310,12 @@ pub struct Settings {
     /// 主页面单独显示故障转移开关（默认关）。
     #[serde(default)]
     pub enable_failover_toggle: bool,
+    /// Copilot CLI → VS Code Copilot 模型同步开关（默认关）。
+    #[serde(default)]
+    pub copilot_vscode_sync: bool,
+    /// 同步目标（目标文件路径；空 = 全部已发现 profile）。
+    #[serde(default)]
+    pub copilot_vscode_targets: Vec<String>,
 }
 
 fn default_skill_storage_location() -> String {
@@ -481,6 +487,8 @@ impl Default for Settings {
             session_content_search: false,
             show_provider_search: true,
             enable_failover_toggle: false,
+            copilot_vscode_sync: false,
+            copilot_vscode_targets: Vec::new(),
         }
     }
 }
@@ -1260,6 +1268,13 @@ impl Store {
     /// 供应商页搜索按钮显隐（保存）。
     pub fn set_show_provider_search(&mut self, show: bool) -> Result<()> {
         self.config.settings.show_provider_search = show;
+        self.save()
+    }
+
+    /// Copilot VS Code 同步设置（保存）。
+    pub fn set_copilot_vscode_sync(&mut self, enabled: bool, targets: Vec<String>) -> Result<()> {
+        self.config.settings.copilot_vscode_sync = enabled;
+        self.config.settings.copilot_vscode_targets = targets;
         self.save()
     }
 

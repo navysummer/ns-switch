@@ -549,6 +549,8 @@ pub struct SwitchApp {
     pub(crate) usage_display_columns: std::collections::BTreeMap<String, bool>,
     pub(crate) usage_display_status: String,
     pub(crate) usage_auto_fetching: bool,
+    /// Copilot VS Code 同步状态消息。
+    pub(crate) copilot_vscode_status: String,
     /// M10 会话列表。
     pub(crate) sessions: Vec<ns_sessions::SessionMeta>,
     /// 会话页搜索输入。
@@ -874,6 +876,7 @@ impl SwitchApp {
             usage_display_columns: std::collections::BTreeMap::new(),
             usage_display_status: String::new(),
             usage_auto_fetching: false,
+            copilot_vscode_status: String::new(),
             sessions: Vec::new(),
             session_search: cx.new(|cx| crate::text_field::TextField::new("搜索会话…", cx)),
             session_delete: None,
@@ -12702,6 +12705,235 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             ),
                     )
             })
+            .child(self.render_copilot_vscode_card(cx))
+    }
+
+    /// 同步 Copilot CLI 供应商注册表到所选 VS Code profile（后台）。
+    fn sync_copilot_vscode(&mut self, cx: &mut Context<Self>) {
+        let targets = self
+            .store
+            .read()
+            .map(|s| s.config().settings.copilot_vscode_targets.clone())
+            .unwrap_or_default();
+        self.copilot_vscode_status = "正在同步…".into();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let (synced, errors) = cx
+                .background_executor()
+                .spawn(async move { crate::copilot_vscode::sync_to_targets(&targets) })
+                .await;
+            this.update(cx, |this, cx| {
+                this.copilot_vscode_status = if errors.is_empty() {
+                    if synced == 0 {
+                        "未发现 VS Code 目标（或未选择目标）".to_string()
+                    } else {
+                        format!("已同步到 {synced} 个 VS Code 目标")
+                    }
+                } else {
+                    format!("已同步 {synced} 个，{} 个失败：{}", errors.len(), errors.join("；"))
+                };
+                this.status = this.copilot_vscode_status.clone();
+                this.status_tone = if errors.is_empty() {
+                    StatusTone::Success
+                } else {
+                    StatusTone::Error
+                };
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// 设置 → 应用配置：「Copilot VS Code 同步」卡片。
+    fn render_copilot_vscode_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let enabled = self
+            .store
+            .read()
+            .map(|s| s.config().settings.copilot_vscode_sync)
+            .unwrap_or(false);
+        let selected = self
+            .store
+            .read()
+            .map(|s| s.config().settings.copilot_vscode_targets.clone())
+            .unwrap_or_default();
+        let targets = crate::copilot_vscode::discover_vscode_targets();
+        div()
+            .flex_col()
+            .gap(px(8.))
+            .pt(px(8.))
+            .child(widgets::section_label("Copilot VS Code 同步"))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .px(px(16.))
+                    .py(px(12.))
+                    .min_h(px(28.))
+                    .rounded(px(10.))
+                    .bg(theme::surface())
+                    .border_1()
+                    .border_color(theme::stroke())
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(theme::text())
+                                    .child("启用联动"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_faint())
+                                    .child("把 Copilot CLI 的 providers.json 投影为 VS Code 自定义模型分组（单向同步，保留其他分组）"),
+                            ),
+                    )
+                    .child(widgets::pill(
+                        if enabled { "已开启" } else { "关闭" },
+                        if enabled { theme::jade() } else { theme::text_dim() },
+                    ))
+                    .child(
+                        widgets::ghost_button("copilot-vscode-toggle", "切换").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                let (cur, targets) = {
+                                    let store = this.store.read().expect("store lock");
+                                    let st = &store.config().settings;
+                                    (st.copilot_vscode_sync, st.copilot_vscode_targets.clone())
+                                };
+                                let next = !cur;
+                                let r = this
+                                    .store
+                                    .write()
+                                    .expect("store lock")
+                                    .set_copilot_vscode_sync(next, targets);
+                                match r {
+                                    Ok(()) => {
+                                        this.status = format!(
+                                            "Copilot VS Code 同步：{}",
+                                            if next { "开启" } else { "关闭" }
+                                        );
+                                        this.status_tone = StatusTone::Success;
+                                        if next {
+                                            this.sync_copilot_vscode(cx);
+                                        }
+                                    }
+                                    Err(e) => {
+                                        this.status = format!("写入失败: {e}");
+                                        this.status_tone = StatusTone::Error;
+                                    }
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .child(if targets.is_empty() {
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme::text_faint())
+                    .child("未发现 VS Code（Stable / Insiders）用户目录")
+            } else {
+                div()
+                    .flex_col()
+                    .gap(px(4.))
+                    .children(targets.iter().enumerate().map(|(i, t)| {
+                        let checked = selected.is_empty() || selected.contains(&t.id);
+                        let id_s = t.id.clone();
+                        let label = format!(
+                            "{} · {} · {}",
+                            if t.edition == "insiders" { "Insiders" } else { "Stable" },
+                            t.profile,
+                            t.path.display()
+                        );
+                        div()
+                            .id(("copilot-vscode-target", i))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .px(px(12.))
+                            .py(px(6.))
+                            .rounded(px(8.))
+                            .bg(theme::panel_a(0.35))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let (cur_selected, all) = {
+                                    let store = this.store.read().expect("store lock");
+                                    let st = &store.config().settings;
+                                    let all = crate::copilot_vscode::discover_vscode_targets()
+                                        .into_iter()
+                                        .map(|t| t.id)
+                                        .collect::<Vec<_>>();
+                                    (st.copilot_vscode_targets.clone(), all)
+                                };
+                                let mut list = if cur_selected.is_empty() {
+                                    all.clone()
+                                } else {
+                                    cur_selected
+                                };
+                                if let Some(pos) = list.iter().position(|x| x == &id_s) {
+                                    list.remove(pos);
+                                } else {
+                                    list.push(id_s.clone());
+                                }
+                                if list.len() == all.len() {
+                                    list.clear();
+                                }
+                                let r = this
+                                    .store
+                                    .write()
+                                    .expect("store lock")
+                                    .set_copilot_vscode_sync(enabled, list);
+                                if let Err(e) = r {
+                                    this.status = format!("写入失败: {e}");
+                                }
+                                cx.notify();
+                            }))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .text_color(if checked {
+                                        theme::accent()
+                                    } else {
+                                        theme::text_faint()
+                                    })
+                                    .child(if checked { "☑" } else { "☐" }),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_size(px(11.5))
+                                    .text_color(theme::text_dim())
+                                    .child(label),
+                            )
+                    }))
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        widgets::ghost_button("copilot-vscode-sync", "立即同步").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.sync_copilot_vscode(cx);
+                            }),
+                        ),
+                    )
+                    .when(!self.copilot_vscode_status.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(theme::text_dim())
+                                .child(self.copilot_vscode_status.clone()),
+                        )
+                    }),
+            )
     }
 
     /// 更新某工具的路由配置（整流器/故障转移等）并保存。
