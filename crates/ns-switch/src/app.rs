@@ -20869,60 +20869,50 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         let Some(p) = self.get_provider(id) else { return; };
         let Some(url) = Self::provider_endpoint(&p) else {
             self.status = format!("测试连接失败（{}）：未找到可用的端点 URL", p.name);
+            self.status_tone = StatusTone::Error;
             cx.notify();
             return;
         };
         let name = p.name.clone();
         let pid = id.to_string();
+        let url_for_task = url.clone();
         self.status = format!("正在测试连接：{name} …");
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let out = std::process::Command::new("curl")
-                        .args([
-                            "-sS",
-                            "-o",
-                            "/dev/null",
-                            "-m",
-                            "8",
-                            "-w",
-                            "%{http_code} %{time_total}",
-                            "-I",
-                            &url,
-                        ])
-                        .output();
-                    match out {
-                        Ok(o) => {
-                            let raw = String::from_utf8_lossy(&o.stdout);
-                            let mut parts = raw.split_whitespace();
-                            let code = parts.next().unwrap_or_default().to_string();
-                            let secs = parts
-                                .next()
-                                .and_then(|s| s.parse::<f64>().ok())
-                                .unwrap_or(0.0);
-                            let latency = format!("{} ms", (secs * 1000.0).round() as u64);
-                            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-                            if (o.status.success() || !code.is_empty()) && code != "000" {
-                                Ok(format!("HTTP {code} · {latency} · {url}"))
-                            } else if err.is_empty() {
-                                Err(format!("无法连接 · {latency} · {url}"))
-                            } else {
-                                Err(format!("{err} · {url}"))
-                            }
-                        }
-                        Err(e) => Err(format!("执行 curl 失败: {e}")),
-                    }
+                    crate::reachability::check(&url_for_task)
                 })
                 .await;
-            let (ok, msg) = match result {
-                Ok(ok) => (true, format!("连通性测试通过（{name}）：{ok}")),
-                Err(e) => (false, format!("连通性测试失败（{name}）：{e}")),
+            let retry_note = if result.retry_count > 0 {
+                format!(" · 重试 {} 次", result.retry_count)
+            } else {
+                String::new()
+            };
+            let (ok, tone, msg) = if result.success {
+                (
+                    true,
+                    StatusTone::Success,
+                    format!(
+                        "连通性测试通过（{name}）：{} · {}{retry_note}",
+                        result.message, url
+                    ),
+                )
+            } else {
+                (
+                    false,
+                    StatusTone::Error,
+                    format!(
+                        "连通性测试失败（{name}）：{} · {}{retry_note}",
+                        result.message, url
+                    ),
+                )
             };
             this.update(cx, |this, cx| {
                 this.health.insert(pid, (ok, msg.clone()));
                 this.status = msg;
+                this.status_tone = tone;
                 cx.notify();
             })
             .ok();

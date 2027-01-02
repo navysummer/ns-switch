@@ -31,6 +31,7 @@ mod ip_diag;
 mod logging;
 mod assets;
 mod claude_accounts;
+mod reachability;
 mod codex_history;
 mod model_fetch;
 mod codex_session;
