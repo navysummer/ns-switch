@@ -937,3 +937,9 @@
   - `ns-store::Settings.session_content_search`（默认关）+ `Store::set_session_content_search`。
   - 会话页头新增「正文搜索：开/关」切换与（开启时）「搜索正文」按钮；后台扫描当前工具全部会话正文，命中路径并入筛选结果（按路径去重、按时间排序），搜索框旁显示扫描状态/命中数量；切换工具或刷新时清空命中。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **396 通过/0 失败**。
+
+- 2026-12-31（续118）：**界面显示开关**（对比 cc-switch `showProviderSearch` / `enableFailoverToggle` 设置）。
+  - `ns-store::Settings` 新增 `show_provider_search`（默认开）与 `enable_failover_toggle`（默认关）+ `Store::set_show_provider_search` / `set_enable_failover_toggle`。
+  - 供应商页：关闭 `show_provider_search` 时隐藏页头搜索图标与列表搜索框（⌘F 仍可聚焦）；开启 `enable_failover_toggle` 且当前工具支持路由时，页头显示「故障转移：开/关」按钮，点击直接改写该工具 `RoutingConfig.failover` 并在状态栏反馈。
+  - 设置 → 通用新增两项开关行（供应商页搜索按钮 / 主页面单独显示故障转移开关）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **396 通过/0 失败**。

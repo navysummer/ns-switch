@@ -304,6 +304,12 @@ pub struct Settings {
     /// 会话页「搜索消息正文」开关（默认关闭；开启后可扫描会话文件正文）。
     #[serde(default)]
     pub session_content_search: bool,
+    /// 供应商页页头显示搜索按钮（默认开；关掉后 ⌘F 仍可用）。
+    #[serde(default = "default_true")]
+    pub show_provider_search: bool,
+    /// 主页面单独显示故障转移开关（默认关）。
+    #[serde(default)]
+    pub enable_failover_toggle: bool,
 }
 
 fn default_skill_storage_location() -> String {
@@ -473,6 +479,8 @@ impl Default for Settings {
             skill_storage_location: default_skill_storage_location(),
             skill_sync_method: default_skill_sync_method(),
             session_content_search: false,
+            show_provider_search: true,
+            enable_failover_toggle: false,
         }
     }
 }
@@ -1246,6 +1254,18 @@ impl Store {
         s.skill_storage_location = location.to_string();
         s.skill_sync_method = sync_method.to_string();
         s.shared_skills = location == "unified";
+        self.save()
+    }
+
+    /// 供应商页搜索按钮显隐（保存）。
+    pub fn set_show_provider_search(&mut self, show: bool) -> Result<()> {
+        self.config.settings.show_provider_search = show;
+        self.save()
+    }
+
+    /// 主页面故障转移开关显隐（保存）。
+    pub fn set_enable_failover_toggle(&mut self, show: bool) -> Result<()> {
+        self.config.settings.enable_failover_toggle = show;
         self.save()
     }
 

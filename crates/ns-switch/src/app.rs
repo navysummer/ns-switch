@@ -2098,24 +2098,79 @@ impl SwitchApp {
                                     )
                                 },
                             )
-                            .child(
-                                div()
-                                    .id("page-search")
-                                    .cursor_pointer()
-                                    .size(px(32.))
-                                    .flex_shrink_0()
-                                    .rounded(px(6.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .text_size(px(15.))
-                                    .text_color(theme::text_dim())
-                                    .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
-                                    .child("⌕")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        let handle = this.provider_search.read(cx).focus_handle();
-                                        window.focus(&handle);
-                                    })),
+                            .when(
+                                self.store
+                                    .read()
+                                    .map(|s| s.config().settings.show_provider_search)
+                                    .unwrap_or(true),
+                                |el| {
+                                    el.child(
+                                        div()
+                                            .id("page-search")
+                                            .cursor_pointer()
+                                            .size(px(32.))
+                                            .flex_shrink_0()
+                                            .rounded(px(6.))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .text_size(px(15.))
+                                            .text_color(theme::text_dim())
+                                            .hover(|s| {
+                                                s.bg(theme::subtle()).text_color(theme::text())
+                                            })
+                                            .child("⌕")
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                let handle =
+                                                    this.provider_search.read(cx).focus_handle();
+                                                window.focus(&handle);
+                                            })),
+                                    )
+                                },
+                            )
+                            .when(
+                                self.store
+                                    .read()
+                                    .map(|s| s.config().settings.enable_failover_toggle)
+                                    .unwrap_or(false)
+                                    && self.active_tool.supports_routing(),
+                                |el| {
+                                    let tool = self.active_tool;
+                                    let on = self
+                                        .store
+                                        .read()
+                                        .map(|s| s.config().settings.routing_for(tool).failover)
+                                        .unwrap_or(false);
+                                    el.child(
+                                        widgets::ghost_button(
+                                            "provider-failover-toggle",
+                                            format!("故障转移：{}", if on { "开" } else { "关" }),
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            let mut s = this.store.write().expect("store lock");
+                                            let mut rc = s.config().settings.routing_for(tool);
+                                            rc.failover = !rc.failover;
+                                            let next = rc.failover;
+                                            let r = s.set_routing(tool, rc);
+                                            drop(s);
+                                            let ok = r.is_ok();
+                                            this.status = match r {
+                                                Ok(()) => format!(
+                                                    "{} 故障转移：{}",
+                                                    tool.label(),
+                                                    if next { "开启" } else { "关闭" }
+                                                ),
+                                                Err(e) => format!("写入失败: {e}"),
+                                            };
+                                            this.status_tone = if ok {
+                                                StatusTone::Success
+                                            } else {
+                                                StatusTone::Error
+                                            };
+                                            cx.notify();
+                                        })),
+                                    )
+                                },
                             )
                             .child(
                                 widgets::primary_button("page-add", "＋ 添加供应商")
@@ -2242,21 +2297,29 @@ impl SwitchApp {
                                         "全部供应商".to_string()
                                     }),
                             )
-                            .when(!self.active_tool.supports_routing(), |el| {
-                                el.child(
-                                    div()
-                                        .w(px(256.))
-                                        .h(px(32.))
-                                        .px(px(10.))
-                                        .rounded(px(6.))
-                                        .bg(theme::surface())
-                                        .border_1()
-                                        .border_color(theme::border_strong())
-                                        .flex()
-                                        .items_center()
-                                        .child(self.provider_search.clone()),
-                                )
-                            }),
+                            .when(
+                                !self.active_tool.supports_routing()
+                                    && self
+                                        .store
+                                        .read()
+                                        .map(|s| s.config().settings.show_provider_search)
+                                        .unwrap_or(true),
+                                |el| {
+                                    el.child(
+                                        div()
+                                            .w(px(256.))
+                                            .h(px(32.))
+                                            .px(px(10.))
+                                            .rounded(px(6.))
+                                            .bg(theme::surface())
+                                            .border_1()
+                                            .border_color(theme::border_strong())
+                                            .flex()
+                                            .items_center()
+                                            .child(self.provider_search.clone()),
+                                    )
+                                },
+                            ),
                     )
                     .child(if providers.is_empty() {
                         self.render_empty_state(cx).into_any_element()
@@ -10115,6 +10178,100 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             // 功能开关（cc-switch 设置 → 通用 → 功能：关闭的功能从侧栏与页面移除）
             .when(self.settings_section == SettingsSection::General, |el| {
                 el.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text_dim())
+                                .child("供应商页搜索按钮"),
+                        )
+                        .child(
+                            widgets::ghost_button(
+                                "gadget-provider-search",
+                                if self
+                                    .store
+                                    .read()
+                                    .map(|s| s.config().settings.show_provider_search)
+                                    .unwrap_or(true)
+                                {
+                                    "开启"
+                                } else {
+                                    "关闭"
+                                },
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let next = !this
+                                    .store
+                                    .read()
+                                    .map(|s| s.config().settings.show_provider_search)
+                                    .unwrap_or(true);
+                                let r = this
+                                    .store
+                                    .write()
+                                    .expect("store lock")
+                                    .set_show_provider_search(next);
+                                this.status = match r {
+                                    Ok(()) => format!(
+                                        "供应商页搜索按钮：{}",
+                                        if next { "开启" } else { "关闭" }
+                                    ),
+                                    Err(e) => format!("写入失败: {e}"),
+                                };
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text_dim())
+                                .child("主页面单独显示故障转移开关"),
+                        )
+                        .child(
+                            widgets::ghost_button(
+                                "gadget-failover-toggle",
+                                if self
+                                    .store
+                                    .read()
+                                    .map(|s| s.config().settings.enable_failover_toggle)
+                                    .unwrap_or(false)
+                                {
+                                    "开启"
+                                } else {
+                                    "关闭"
+                                },
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let next = !this
+                                    .store
+                                    .read()
+                                    .map(|s| s.config().settings.enable_failover_toggle)
+                                    .unwrap_or(false);
+                                let r = this
+                                    .store
+                                    .write()
+                                    .expect("store lock")
+                                    .set_enable_failover_toggle(next);
+                                this.status = match r {
+                                    Ok(()) => format!(
+                                        "主页面故障转移开关：{}",
+                                        if next { "开启" } else { "关闭" }
+                                    ),
+                                    Err(e) => format!("写入失败: {e}"),
+                                };
+                                cx.notify();
+                            })),
+                        ),
+                )
+                .child(
                     div()
                         .flex_col()
                         .rounded(px(10.))
