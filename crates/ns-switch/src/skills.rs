@@ -51,6 +51,13 @@ pub struct SkillsPanel {
     pub storage_sync: String,
     pub storage_confirm: bool,
     pub storage_msg: String,
+    /// 「仓库令牌」对话框：主机/令牌输入、已登记主机、状态消息。
+    pub tokens_open: bool,
+    pub token_host: Entity<TextField>,
+    pub token_value: Entity<TextField>,
+    pub tokens_hosts: Vec<String>,
+    pub tokens_secure: bool,
+    pub tokens_msg: String,
 }
 
 /// Skills 安装来源（GitHub / 本地目录）。
@@ -107,6 +114,12 @@ impl SkillsPanel {
             storage_sync: "auto".into(),
             storage_confirm: false,
             storage_msg: String::new(),
+            tokens_open: false,
+            token_host: cx.new(|cx| TextField::new("主机（如 github.com）", cx)),
+            token_value: cx.new(|cx| TextField::new("访问令牌（ghp_… / glpat-…）", cx)),
+            tokens_hosts: Vec::new(),
+            tokens_secure: false,
+            tokens_msg: String::new(),
         }
     }
 
@@ -317,6 +330,60 @@ impl SkillsPanel {
 
     /// 打开 GitHub 安装对话框。
     /// 打开「从备份恢复」对话框（列出卸载/更新前自动留存的技能备份）。
+    /// 打开「仓库令牌」对话框并载入已登记主机。
+    pub fn open_tokens(&mut self, cx: &mut Context<crate::app::SwitchApp>) {
+        let list = ns_skills::tokens::RepoTokenStore::default_store().list();
+        self.tokens_hosts = list.hosts;
+        self.tokens_secure = list.secure_storage;
+        self.tokens_msg = if self.tokens_secure {
+            "令牌存于系统钥匙串（仅本机）".into()
+        } else {
+            "令牌存于本机 0600 文件（仅本机）".into()
+        };
+        self.token_host.update(cx, |f, _| f.set_text(""));
+        self.token_value.update(cx, |f, _| f.set_text(""));
+        self.tokens_open = true;
+        cx.notify();
+    }
+
+    /// 保存主机令牌。
+    pub fn save_token(&mut self, cx: &mut Context<crate::app::SwitchApp>) {
+        let host = self.token_host.read(cx).text();
+        let token = self.token_value.read(cx).text();
+        let store = ns_skills::tokens::RepoTokenStore::default_store();
+        match store.set(&host, &token) {
+            Ok(host) => {
+                self.tokens_msg = format!("已保存 {host} 的访问令牌");
+                self.token_host.update(cx, |f, _| f.set_text(""));
+                self.token_value.update(cx, |f, _| f.set_text(""));
+                let list = store.list();
+                self.tokens_hosts = list.hosts;
+                self.tokens_secure = list.secure_storage;
+            }
+            Err(e) => {
+                self.tokens_msg = format!("保存失败: {e}");
+            }
+        }
+        cx.notify();
+    }
+
+    /// 删除某主机令牌。
+    pub fn remove_token(&mut self, host: &str, cx: &mut Context<crate::app::SwitchApp>) {
+        let store = ns_skills::tokens::RepoTokenStore::default_store();
+        match store.remove(host) {
+            Ok(h) => {
+                self.tokens_msg = format!("已删除 {h} 的访问令牌");
+                let list = store.list();
+                self.tokens_hosts = list.hosts;
+                self.tokens_secure = list.secure_storage;
+            }
+            Err(e) => {
+                self.tokens_msg = format!("删除失败: {e}");
+            }
+        }
+        cx.notify();
+    }
+
     pub fn open_backups(&mut self, cx: &mut Context<crate::app::SwitchApp>) {
         self.backup_list = manager::list_skill_backups();
         self.backup_msg = if self.backup_list.is_empty() {

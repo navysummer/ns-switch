@@ -336,8 +336,12 @@ pub fn install_from_github(
         .join("-");
     let tmp = std::env::temp_dir().join(format!("ns-skills-git-{slug}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
+    let store = crate::tokens::RepoTokenStore::default_store();
+    let token = crate::tokens::token_for_url(&store, repo_url).unwrap_or_default();
+    let clone_url = crate::tokens::authed_url(repo_url, &token);
     let status = std::process::Command::new("git")
-        .args(["clone", "--depth", "1", repo_url])
+        .args(["clone", "--depth", "1"])
+        .arg(&clone_url)
         .arg(&tmp)
         .status()
         .map_err(|e| format!("git 不可用: {e}"))?;
@@ -376,15 +380,13 @@ fn clone_repo(
     branch: &str,
     token: &str,
 ) -> Result<PathBuf, String> {
-    let url = if token.trim().is_empty() {
-        repo_url.to_string()
+    let token = if token.trim().is_empty() {
+        let store = crate::tokens::RepoTokenStore::default_store();
+        crate::tokens::token_for_url(&store, repo_url).unwrap_or_default()
     } else {
-        repo_url.replacen(
-            "https://github.com/",
-            &format!("https://x-access-token:{}@github.com/", token.trim()),
-            1,
-        )
+        token.to_string()
     };
+    let url = crate::tokens::authed_url(repo_url, &token);
     let mut branches: Vec<String> = Vec::new();
     let b = branch.trim();
     if !b.is_empty() && b != "HEAD" {
@@ -568,8 +570,12 @@ pub fn check_for_updates(skills: &[Skill]) -> Result<Vec<String>, String> {
             .join("-");
         let tmp = std::env::temp_dir().join(format!("ns-skills-upd-{slug}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
+        let store = crate::tokens::RepoTokenStore::default_store();
+        let token = crate::tokens::token_for_url(&store, repo).unwrap_or_default();
+        let clone_url = crate::tokens::authed_url(repo, &token);
         let status = std::process::Command::new("git")
-            .args(["clone", "--depth", "1", repo])
+            .args(["clone", "--depth", "1"])
+            .arg(&clone_url)
             .arg(&tmp)
             .status()
             .map_err(|e| format!("git 不可用: {e}"))?;

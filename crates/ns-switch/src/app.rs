@@ -6754,6 +6754,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.skills.storage_confirm = false;
         } else if self.skills.storage_open {
             self.skills.storage_open = false;
+        } else if self.skills.tokens_open {
+            self.skills.tokens_open = false;
         } else if self.skills.backup_open {
             self.skills.backup_open = false;
         } else if self.prompts.copy_open {
@@ -17033,6 +17035,12 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     })),
                             )
                             .child(
+                                widgets::ghost_button(("skills-tokens", 0usize), "仓库令牌")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.skills.open_tokens(cx);
+                                    })),
+                            )
+                            .child(
                                 widgets::ghost_button(("skills-storage", 0usize), "存储与同步")
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         let (loc, sync) = {
@@ -17477,6 +17485,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div().into_any_element()
             })
+            .child(if self.skills.tokens_open {
+                self.render_skills_tokens_dialog(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
             .child(if self.usage_export_open {
                 self.render_usage_export_dialog(cx).into_any_element()
             } else {
@@ -17512,6 +17525,119 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div().into_any_element()
             })
+            )
+    }
+
+    /// Skills「仓库令牌」对话框（私有仓库按主机存令牌）。
+    fn render_skills_tokens_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let hosts = self.skills.tokens_hosts.clone();
+        div()
+            .id("skills-tokens-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(480.))
+                    .max_h(px(560.))
+                    .rounded(px(14.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(20.))
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child("技能仓库访问令牌"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(theme::text_faint())
+                            .child("按主机登记访问令牌，克隆私有仓库（GitHub / GitLab 等）时自动携带；仅保存在本机"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(div().flex_1().child(self.skills.token_host.clone()))
+                            .child(div().flex_1().child(self.skills.token_value.clone())),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                widgets::primary_button(("skills-token-save", 0usize), "保存令牌")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.skills.save_token(cx);
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_dim())
+                                    .child(self.skills.tokens_msg.clone()),
+                            ),
+                    )
+                    .child(if hosts.is_empty() {
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_faint())
+                            .child("尚未登记任何主机的令牌（公开仓库无需令牌）")
+                    } else {
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .children(hosts.into_iter().enumerate().map(|(i, host)| {
+                                let h = host.clone();
+                                div()
+                                    .id(("skills-token-row", i))
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .px(px(10.))
+                                    .py(px(6.))
+                                    .rounded(px(8.))
+                                    .bg(theme::surface())
+                                    .border_1()
+                                    .border_color(theme::stroke())
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .text_size(px(12.5))
+                                            .text_color(theme::text())
+                                            .child(host.clone()),
+                                    )
+                                    .child(
+                                        widgets::danger_button(("skills-token-del", i), "删除").on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.skills.remove_token(&h, cx);
+                                            }),
+                                        ),
+                                    )
+                            }))
+                    })
+                    .child(
+                        div().flex().justify_end().child(
+                            widgets::ghost_button("skills-tokens-close", "关闭").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.skills.tokens_open = false;
+                                    cx.notify();
+                                }),
+                            ),
+                        ),
+                    ),
             )
     }
 

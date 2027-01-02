@@ -1006,3 +1006,9 @@
   - `ns-usage::gemini` 新增 `code_assist_plan(body)`：优先 `paidTier.name`（去冗余 `Google ` 前缀并补齐 Ultra 5x/20x 档位：`g1-ultra-lite-tier`→5x、`g1-ultra-tier`→20x），否则按 `currentTier.id` 映射 Free / Paid；`query_gemini_quota_with_plan(token)` 返回 `(tiers, plan)`（原 `query_gemini_quota` 委托保留）；`gemini_quota_to_usage_with_plan(tiers, plan)` 把套餐名拼进来源（`Gemini 官方配额（Cloud Code RPC）· AI Pro`）；2 单测（套餐名各分支、来源拼接）。
   - 应用层 Gemini 配额查询改用 `query_gemini_quota_with_plan` / `gemini_quota_to_usage_with_plan`。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **425 通过/0 失败**。
+
+- 2026-12-31（续129）：**技能仓库访问令牌**（对比 cc-switch `services/skill_repo_tokens.rs`）。
+  - 新增 `crates/ns-skills/src/tokens.rs`（`lib.rs` 注册）：`RepoTokenStore`（默认索引 `~/.ns-switch/skill-repo-tokens.json`，`NS_SWITCH_HOME` 覆盖；macOS 令牌存系统钥匙串 `ns-switch-skill-repo`（`security` CLI），其他平台存 0600 索引文件；`NS_SWITCH_NO_KEYCHAIN` 强制文件）、`list`/`get`/`set`/`remove`（主机规范化、长度 ≤1024、拒绝空白/控制字符/非法主机）、`host_of_url`/`authed_url`（`https://x-access-token:<token>@host/...`）/`token_for_url`；4 单测（往返、非法输入拒绝、URL 主机与注入、按主机查找）。
+  - `ns-skills::manager`：`install_from_github` / `clone_repo` / `check_for_updates` 克隆时按仓库主机自动查令牌并注入鉴权 URL（未登记主机行为不变）。
+  - Skills 页头新增「仓库令牌」按钮 + 对话框（主机/令牌输入、保存令牌、已登记主机列表与删除、安全存储说明、状态消息），Esc 关闭。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **429 通过/0 失败**。
