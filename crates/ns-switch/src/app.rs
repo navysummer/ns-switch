@@ -5354,29 +5354,6 @@ impl SwitchApp {
                         })),
                     )
                     .child(
-                        widgets::ghost_button(("usage-annual-open", 0usize), "年度报告").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.annual_open = true;
-                                cx.notify();
-                            }),
-                        ),
-                    )
-                    .child(
-                        widgets::ghost_button(("usage-export-open", 0usize), "导出数据").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.usage_export_open = true;
-                                cx.notify();
-                            }),
-                        ),
-                    )
-                    .child(
-                        widgets::ghost_button(("usage-display-open", 0usize), "显示设置").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.open_usage_display_dialog(cx);
-                            }),
-                        ),
-                    )
-                    .child(
                         widgets::ghost_button(("usage-refresh-all", 0usize), "全部刷新").on_click(
                             cx.listener(move |this, _, _, cx| {
                                 for t in [Tool::Claude, Tool::Codex, Tool::Gemini, Tool::GrokBuild] {
@@ -5384,6 +5361,29 @@ impl SwitchApp {
                                 }
                             }),
                         ),
+                    )
+                    .child(
+                        div()
+                            .id("usage-more")
+                            .cursor_pointer()
+                            .size(px(32.))
+                            .flex_shrink_0()
+                            .rounded(px(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(15.))
+                            .text_color(theme::text_dim())
+                            .hover(|s| s.bg(theme::subtle()).text_color(theme::text()))
+                            .child("⋯")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_menu = if this.open_menu.as_deref() == Some("usage-more") {
+                                    None
+                                } else {
+                                    Some("usage-more".to_string())
+                                };
+                                cx.notify();
+                            })),
                     ),
             
             )
@@ -6273,57 +6273,77 @@ impl SwitchApp {
                         .enumerate()
                         .map(|(i, (key, label))| {
                             let selected = tools.get(key).copied().unwrap_or(true);
-                            widgets::ghost_button(
-                                gpui::ElementId::from(("usage-filter", i)),
-                                label,
-                            )
-                            .when(selected, |b| {
-                                b.bg(theme::accent_a(0.18))
-                                    .border_1()
-                                    .border_color(theme::accent_a(0.5))
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let k = key.to_string();
-                                let cur = this
-                                    .usage_chart_tools
-                                    .get(&k)
-                                    .copied()
-                                    .unwrap_or(true);
-                                this.usage_chart_tools.insert(k, !cur);
-                                cx.notify();
-                            }))
+                            div()
+                                .id(("usage-filter", i))
+                                .px(px(9.))
+                                .h(px(24.))
+                                .rounded(px(12.))
+                                .flex()
+                                .items_center()
+                                .cursor_pointer()
+                                .text_size(px(11.))
+                                .text_color(if selected { theme::accent() } else { theme::text_dim() })
+                                .bg(if selected { theme::accent_a(0.14) } else { theme::surface_a(0.4) })
+                                .border_1()
+                                .border_color(if selected { theme::accent_a(0.4) } else { theme::stroke_a(0.1) })
+                                .hover(|s| s.border_color(theme::stroke_a(0.3)))
+                                .child(label)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let k = key.to_string();
+                                    let cur = this
+                                        .usage_chart_tools
+                                        .get(&k)
+                                        .copied()
+                                        .unwrap_or(true);
+                                    this.usage_chart_tools.insert(k, !cur);
+                                    cx.notify();
+                                }))
                         }),
                     ),
             )
             .child(
-                // 日期范围预设（对齐 cc-switch UsageDateRangePicker）。
+                // 日期范围（对齐 cc-switch UsageDateRangePicker：下拉预设）。
                 div()
                     .flex()
                     .items_center()
                     .gap(px(8.))
                     .child(widgets::section_label("日期范围"))
-                    .children(
-                        [(7usize, "7 天"), (14, "14 天"), (30, "30 天"), (0, "全部")]
-                            .into_iter()
-                            .enumerate()
-                            .map(|(i, (days, label))| {
-                                let selected = self.usage_range_days == days;
-                                widgets::ghost_button(
-                                    gpui::ElementId::from(("usage-range", i)),
-                                    label,
-                                )
-                                .when(selected, |b| {
-                                    b.bg(theme::accent_a(0.18))
-                                        .border_1()
-                                        .border_color(theme::accent_a(0.5))
-                                })
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this.usage_range_days != days {
-                                        this.usage_range_days = days;
-                                        this.refresh_session_stats(cx);
-                                    }
-                                }))
-                            }),
+                    .child(
+                        div()
+                            .id("usage-range-select")
+                            .h(px(30.))
+                            .px(px(12.))
+                            .rounded(px(8.))
+                            .border_1()
+                            .border_color(theme::stroke_a(0.18))
+                            .bg(theme::surface_a(0.5))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .cursor_pointer()
+                            .text_size(px(12.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(theme::text())
+                            .hover(|s| s.border_color(theme::stroke_a(0.32)))
+                            .child(match self.usage_range_days {
+                                0 => "全部".to_string(),
+                                1 => "当天".to_string(),
+                                d => format!("近 {d} 日"),
+                            })
+                            .child(
+                                div()
+                                    .text_size(px(10.))
+                                    .text_color(theme::text_faint())
+                                    .child("▾"),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.open_menu = if this.open_menu.as_deref() == Some("usage-range") {
+                                    None
+                                } else {
+                                    Some("usage-range".to_string())
+                                };
+                                cx.notify();
+                            })),
                     ),
             )
             .child(
@@ -22314,6 +22334,100 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
 
     /// 顶部项目切换菜单（B10：默认隐藏，设置开启后显示）。
     /// 供应商页「⋯」菜单（对齐 cc-switch appMenu：min-w 180、圆角 10、面板底、条目 30 高 13px）。
+    /// 用量页「⋯」溢出菜单：年度报告 / 导出数据 / 显示设置。
+    fn render_usage_more_menu(&self, cx: &mut Context<Self>) -> Div {
+        let item = |id: &'static str,
+                    label: &str,
+                    cx: &mut Context<Self>,
+                    action: fn(&mut Self, &mut gpui::Window, &mut Context<Self>)| {
+            div()
+                .id(id)
+                .px(px(12.))
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .text_size(px(13.))
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .text_color(theme::text())
+                .hover(|s| s.bg(theme::subtle()))
+                .child(label.to_string())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_menu = None;
+                    action(this, window, cx);
+                }))
+        };
+        div()
+            .absolute()
+            .top(px(48.))
+            .right(px(16.))
+            .w(px(180.))
+            .rounded(px(10.))
+            .py(px(4.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .child(item("usage-more-annual", "年度报告", cx, |this, _, cx| {
+                this.annual_open = true;
+                cx.notify();
+            }))
+            .child(item("usage-more-export", "导出数据", cx, |this, _, cx| {
+                this.usage_export_open = true;
+                cx.notify();
+            }))
+            .child(item("usage-more-display", "显示设置", cx, |this, _, cx| {
+                this.open_usage_display_dialog(cx);
+            }))
+    }
+
+    /// 用量页「日期范围」下拉：当天 / 7 / 14 / 30 / 全部。
+    fn render_usage_range_menu(&self, cx: &mut Context<Self>) -> Div {
+        let options = [(1usize, "当天"), (7, "近 7 日"), (14, "近 14 日"), (30, "近 30 日"), (0, "全部")];
+        div()
+            .absolute()
+            .top(px(120.))
+            .left(px(300.))
+            .w(px(160.))
+            .rounded(px(10.))
+            .py(px(4.))
+            .bg(theme::panel())
+            .border_1()
+            .border_color(theme::stroke())
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .children(options.into_iter().enumerate().map(|(i, (days, label))| {
+                let selected = self.usage_range_days == days;
+                div()
+                    .id(("usage-range-item", i))
+                    .px(px(12.))
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .font_weight(if selected {
+                        gpui::FontWeight::SEMIBOLD
+                    } else {
+                        gpui::FontWeight::MEDIUM
+                    })
+                    .text_color(if selected { theme::accent() } else { theme::text() })
+                    .hover(|s| s.bg(theme::subtle()))
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_menu = None;
+                        if this.usage_range_days != days {
+                            this.usage_range_days = days;
+                            this.refresh_session_stats(cx);
+                        }
+                        cx.notify();
+                    }))
+            }))
+    }
+
     /// 全局页标题旁的「?」帮助按钮（对齐 cc-switch HelpTip）。
     fn help_button(
         &self,
@@ -24577,6 +24691,16 @@ impl Render for SwitchApp {
                 div().into_any_element()
             })
             .child(self.render_help_tip(cx))
+            .child(if self.open_menu.as_deref() == Some("usage-more") && self.page == Page::Usage {
+                self.render_usage_more_menu(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
+            .child(if self.open_menu.as_deref() == Some("usage-range") && self.page == Page::Usage {
+                self.render_usage_range_menu(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
             .child(if self.open_menu.as_deref() == Some("sessions-more") && self.page == Page::Sessions {
                 self.render_sessions_more_menu(cx).into_any_element()
             } else {
