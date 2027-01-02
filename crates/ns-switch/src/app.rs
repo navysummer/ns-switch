@@ -18370,7 +18370,9 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(20.))
+                    .border_b_1()
+                    .border_color(theme::stroke())
                     .children(
                         [
                             (crate::skills::SkillsView::Installed, "已安装"),
@@ -18380,19 +18382,42 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         .enumerate()
                         .map(|(i, (view, label))| {
                             let selected = self.skills.view == view;
-                            widgets::ghost_button(
-                                gpui::ElementId::from(("skills-view", i)),
-                                label,
-                            )
-                            .when(selected, |b| {
-                                b.bg(theme::accent_a(0.18))
-                                    .border_1()
-                                    .border_color(theme::accent_a(0.5))
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.skills.view = view;
-                                cx.notify();
-                            }))
+                            div()
+                                .id(("skills-view", i))
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .cursor_pointer()
+                                .pt(px(4.))
+                                .text_size(px(14.))
+                                .font_weight(if selected {
+                                    gpui::FontWeight::SEMIBOLD
+                                } else {
+                                    gpui::FontWeight::MEDIUM
+                                })
+                                .text_color(if selected {
+                                    theme::text()
+                                } else {
+                                    theme::text_dim()
+                                })
+                                .hover(|s| s.text_color(theme::text()))
+                                .child(label.to_string())
+                                .child(
+                                    div()
+                                        .mt(px(6.))
+                                        .h(px(2.))
+                                        .w_full()
+                                        .rounded(px(1.))
+                                        .bg(if selected {
+                                            theme::accent()
+                                        } else {
+                                            gpui::transparent_black()
+                                        }),
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.skills.view = view;
+                                    cx.notify();
+                                }))
                         }),
                     ),
             )
@@ -18583,7 +18608,26 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         div()
                             .text_size(px(11.))
                             .text_color(theme::text_faint())
-                            .child("点击「添加技能」安装新的 Skill 或切换到「发现」标签浏览"),
+                            .child("从发现里安装，或者导入本机已有的 Skill。"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                widgets::ghost_button(("skills-empty-discover", 0usize), "去发现")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.skills.view = crate::skills::SkillsView::Discover;
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                widgets::ghost_button(("skills-empty-local", 0usize), "从本地安装")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.skills.open_install(cx);
+                                    })),
+                            ),
                     )
             } else {
                 div()

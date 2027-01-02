@@ -1213,3 +1213,8 @@
   - **菜单跨页泄漏修复**：`select_page`/`select_tool` 清空 `open_menu`，根渲染按当前页守卫菜单（避免切页后旧菜单悬浮）。
   - **供应商页页头**：路由类工具（有模式状态槽）不再显示「供应商」副标题（对齐 cc-switch AppPageHeader app 变体只显示标题 + 模式状态槽）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` 全绿；实机截图核对 Skills 页（页头 3 按钮 + ⋯ 菜单 9 项）、MCP 页（当前应用下拉 19 项、页头 3 按钮 + ⋯）。
+
+- 2026-12-31（续161）：**Skills 页标签与空态对齐 cc-switch**。
+  - 视图切换由 pill 按钮改为**下划线页签**（已安装 / 发现，14 号 + 2px 金色下划线，整行底部分隔线），对齐 cc-switch `SkillsPage` 的 underline tabs。
+  - 空态文案改为「从发现里安装，或者导入本机已有的 Skill。」+ 两个动作按钮「去发现」（切到发现页签）/「从本地安装」（打开安装对话框选本地目录）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` 500 通过/0 失败；实机截图核对 Skills 页（下划线页签 + 空态双按钮）。
