@@ -17,6 +17,7 @@ pub(crate) mod opencode;
 pub(crate) mod kimi;
 pub(crate) mod openclaw;
 pub(crate) mod hermes;
+pub(crate) mod dsh;
 pub(crate) mod pi;
 pub(crate) mod minimax;
 pub(crate) mod omp;
@@ -180,6 +181,25 @@ impl McpPaths {
     }
 
     /// Qoder MCP 配置（`~/.qoder/settings.json` 的 `mcpServers` 对象）。
+    /// Dsh：`$DSH_HOME/profiles/<profile>/cordis.patch.yml`（取首个存在的显示 profile，默认 web）。
+    pub fn dsh_mcp(&self) -> PathBuf {
+        let base = self.dsh_home();
+        let profiles = base.join("profiles");
+        for name in ["web", "desktop"] {
+            let path = profiles.join(name).join("cordis.patch.yml");
+            if path.exists() {
+                return path;
+            }
+        }
+        profiles.join("web").join("cordis.patch.yml")
+    }
+
+    fn dsh_home(&self) -> PathBuf {
+        std::env::var_os("DSH_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.home.join(".dsh"))
+    }
+
     pub fn qoder_mcp(&self) -> PathBuf {
         let dir = std::env::var_os("QODERCN_CONFIG_DIR")
             .or_else(|| std::env::var_os("QODER_CONFIG_DIR"))
@@ -223,7 +243,7 @@ impl McpPaths {
             Tool::Copilot => Some(self.copilot_mcp()),
             Tool::Zcode => Some(self.zcode_mcp()),
             Tool::Qoder => Some(self.qoder_mcp()),
-            Tool::Dsh => None,
+            Tool::Dsh => Some(self.dsh_mcp()),
         }
     }
 }

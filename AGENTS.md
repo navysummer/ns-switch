@@ -1200,3 +1200,9 @@
   - **WorkBuddy 账号额度**（`ns-usage::workbuddy_quota`）：WBIPC unix socket 会话——读 `~/.workbuddy/wbipc/endpoint.json`（国际版兜底）、`session_hello` → `session_challenge`（校验服务端 `server_proof` 的 HMAC-SHA256）→ `session_prove` → `session_hello_ack` → `broker/GetPipe` 取 `wb.request` 通道 → `http.fetch` POST `/billing/meter/get-user-resource-summary`（个人）或 `/v2/billing/meter/get-enterprise-user-usage`（企业号）；套餐明细接口补到期时间（复用 CodeBuddy 的 `package_detail_requests`/`parse_package_expiries`）；`ticket` 不入日志、不调用写接口。Windows 命名管道端点明确报「暂未支持」。4 单测（ticket_id、proof_mac 域分离、发现文件解析、缺文件报 not_running）。
   - **UI**：授权中心页新增「WorkBuddy 账号额度」卡片（查询额度 + 企业号切换 pill + 套餐/积分/到期行 + 只读说明）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **498 通过/0 失败**。
+
+- 2026-12-31（续159）：**DSH MCP 适配器（MCP 工具矩阵 19 项）**（对照 cc-switch `dsh_config.rs` 的插件条目格式）。
+  - 新增 `ns-mcp/src/tools/dsh.rs`：读写 `$DSH_HOME/profiles/<profile>/cordis.patch.yml` 顶层序列——顶层自身条目与 `insert: [条目…]` 两种形态都识别；条目 `name: "@deepseek-ai/dsh-mcp-client"` 的 `config.{serverName,transport,command,args,env,url,headers}` 投影为统一 `McpServer`；停用写 `disabled: true`；更新时只覆盖已知字段、保留条目内未知字段（如 `timeout`/`priority`）与非 MCP 条目；删除后清理空 `insert` patch。
+  - `McpPaths::dsh_mcp`（首个存在的显示 profile，默认 web）+ `config_for(Dsh)`；`manager::read_tool`/`write_tool` 接入；`mcp::MCP_TOOLS` 18 → 19。
+  - 2 单测（stdio/remote/停用往返、`insert` 条目保留未知字段 + 删除保留其它 patch）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **500 通过/0 失败**。

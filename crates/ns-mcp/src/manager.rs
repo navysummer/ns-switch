@@ -10,7 +10,7 @@ use ns_presets::Tool;
 use serde_json::Value;
 
 use crate::model::McpServer;
-use crate::tools::{agy, claude, codex, copilot, gemini, grok, hermes, kimi, minimax, omp, opencode, openclaw, pi, McpPaths};
+use crate::tools::{agy, claude, codex, copilot, dsh, gemini, grok, hermes, kimi, minimax, omp, opencode, openclaw, pi, McpPaths};
 
 /// 一次读某工具 MCP 服务器（用户作用域）。未知工具返回空。
 pub fn read_tool(tool: Tool, paths: &McpPaths) -> Result<Vec<McpServer>, String> {
@@ -36,8 +36,7 @@ pub fn read_tool(tool: Tool, paths: &McpPaths) -> Result<Vec<McpServer>, String>
         Tool::Copilot => copilot::load(&paths.copilot_mcp()),
         Tool::Zcode => minimax::load(&paths.zcode_mcp()),
         Tool::Qoder => claude::load(&paths.qoder_mcp(), None),
-        // Dsh 的 MCP 条目在 `cordis.patch.yml` 的嵌套 `insert` 序列里，暂未支持读写。
-        Tool::Dsh => Ok(Vec::new()),
+        Tool::Dsh => dsh::load(&paths.dsh_mcp()),
     }
 }
 
@@ -356,7 +355,7 @@ pub fn write_tool(
             }
             Ok(changed)
         }
-        Tool::Dsh => Err("DeepSeek Harness 的 MCP 条目格式（cordis.patch.yml 嵌套 insert）暂未支持".into()),
+        Tool::Dsh => dsh::apply_to_path(&paths.dsh_mcp(), remove, upserts),
     }
 }
 
