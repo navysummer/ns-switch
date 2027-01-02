@@ -393,7 +393,7 @@ fn preset_row(preset: &'static Preset, cx: &mut Context<crate::app::SwitchApp>) 
         )
         .child(
             div()
-                .text_size(px(9.5))
+                .text_size(px(11.))
                 .text_color(theme::text_faint())
                 .child(preset.aliases.first().copied().unwrap_or("")),
         )
@@ -412,7 +412,7 @@ fn icon_picker(
         .gap(px(4.))
         .child(
             div()
-                .text_size(px(10.5))
+                .text_size(px(11.))
                 .text_color(theme::text_faint())
                 .child("选择图标"),
         )
@@ -464,7 +464,7 @@ fn icon_picker(
         )
         .child(
             div()
-                .text_size(px(10.5))
+                .text_size(px(11.))
                 .text_color(theme::text_faint())
                 .child("我的图标"),
         )
@@ -545,7 +545,7 @@ fn icon_picker(
                                     .items_center()
                                     .justify_center()
                                     .cursor_pointer()
-                                    .text_size(px(10.))
+                                    .text_size(px(11.))
                                     .text_color(theme::text_faint())
                                     .child("×")
                                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -630,7 +630,7 @@ fn color_picker(
         .gap(px(4.))
         .child(
             div()
-                .text_size(px(10.5))
+                .text_size(px(11.))
                 .text_color(theme::text_faint())
                 .child("选择颜色"),
         )
@@ -891,14 +891,14 @@ fn form_and_preview(
                         .overflow_y_scroll()
                         .child(
                             div()
-                                .text_size(px(10.5))
+                                .text_size(px(11.))
                                 .text_color(theme::text_faint())
                                 .child("配置预览（切换后写入客户端的关键字段）"),
                         )
                         .child(
                             div()
                                 .font_family(theme::MONO_FONT)
-                                .text_size(px(10.))
+                                .text_size(px(11.))
                                 .text_color(theme::text_dim())
                                 .child(preview_text(preset, &live_fields)),
                         ),
@@ -939,7 +939,7 @@ fn api_format_selector(current: &str, cx: &mut Context<crate::app::SwitchApp>) -
         .gap(px(4.))
         .child(
             div()
-                .text_size(px(10.))
+                .text_size(px(11.))
                 .text_color(theme::text_faint())
                 .child("上游 API 格式（路由/聚合使用）"),
         )
@@ -959,7 +959,7 @@ fn api_format_selector(current: &str, cx: &mut Context<crate::app::SwitchApp>) -
                         .flex()
                         .items_center()
                         .cursor_pointer()
-                        .text_size(px(10.5))
+                        .text_size(px(11.))
                         .child(label.to_string());
                     b = if selected {
                         b.bg(theme::accent_a(0.18))
@@ -992,7 +992,7 @@ fn field_input(
         .gap(px(4.))
         .child(
             div()
-                .text_size(px(10.))
+                .text_size(px(11.))
                 .text_color(theme::text_faint())
                 .child(label),
         )

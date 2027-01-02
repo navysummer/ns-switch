@@ -2534,7 +2534,7 @@ impl SwitchApp {
                         .gap(px(10.))
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .text_color(theme::danger())
                                 .child(text),
                         )
@@ -2803,7 +2803,7 @@ impl SwitchApp {
                             .items_center()
                             .justify_center()
                             .gap(px(6.))
-                            .rounded(px(7.))
+                            .rounded(px(6.))
                             .cursor_pointer()
                             .when(selected, |el| el.bg(theme::surface()))
                             .text_color(text_color)
@@ -4138,7 +4138,7 @@ impl SwitchApp {
                 .gap(px(2.))
                 .child(
                     div()
-                        .text_size(px(10.5))
+                        .text_size(px(11.))
                         .text_color(theme::text_faint())
                         .child(label.to_string()),
                 )
@@ -4236,7 +4236,7 @@ impl SwitchApp {
                                     } else {
                                         theme::stroke()
                                     })
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .text_color(if selected {
                                         theme::text()
                                     } else {
@@ -4394,7 +4394,7 @@ impl SwitchApp {
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(9.))
+                                                    .text_size(px(11.))
                                                     .text_color(theme::text_faint())
                                                     .child(format!("{}", m.month)),
                                             )
@@ -4943,14 +4943,14 @@ impl SwitchApp {
                                                     )
                                                     .child(
                                                         div()
-                                                            .text_size(px(10.5))
+                                                            .text_size(px(11.))
                                                             .text_color(theme::text_faint())
                                                             .child(m.name.clone()),
                                                     ),
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(10.5))
+                                                    .text_size(px(11.))
                                                     .text_color(theme::text_dim())
                                                     .child(price),
                                             )
@@ -5583,7 +5583,7 @@ impl SwitchApp {
                                 div()
                                     .flex()
                                     .gap(px(10.))
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.))
                                     .text_color(theme::text_faint())
                                     .child(
                                         div()
@@ -5746,7 +5746,7 @@ impl SwitchApp {
             )
             .child(if stats.is_empty() {
                 div()
-                    .text_size(px(11.5))
+                    .text_size(px(12.))
                     .text_color(theme::text_faint())
                     .child("暂无代理请求日志（启用本地路由并转发请求后产生）")
             } else {
@@ -5761,7 +5761,7 @@ impl SwitchApp {
                             .gap(px(8.))
                             .px(px(6.))
                             .py(px(2.))
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .text_color(theme::text_faint())
                             .child(div().flex_1().child("供应商"))
                             .child(div().w(px(56.)).child("请求"))
@@ -5798,35 +5798,35 @@ impl SwitchApp {
                             .child(
                                 div()
                                     .w(px(56.))
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .text_color(theme::text_dim())
                                     .child(r.requests.to_string()),
                             )
                             .child(
                                 div()
                                     .w(px(64.))
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .text_color(rate_color)
                                     .child(format!("{:.0}%", r.success_rate())),
                             )
                             .child(
                                 div()
                                     .w(px(72.))
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .text_color(theme::text_dim())
                                     .child(format!("{} ms", r.avg_elapsed_ms)),
                             )
                             .child(
                                 div()
                                     .w(px(48.))
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .text_color(theme::text_dim())
                                     .child(r.models.to_string()),
                             )
                             .child(
                                 div()
                                     .w(px(48.))
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .text_color(theme::text_dim())
                                     .child(r.tools.to_string()),
                             )
@@ -5870,7 +5870,7 @@ impl SwitchApp {
                     )
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(theme::text_faint())
                             .child("只改显示，库里的花费照旧按美元存；币种换算只影响界面展示。"),
                     )
@@ -6338,11 +6338,11 @@ impl SwitchApp {
                                             .id(("usage-trend-bar", i))
                                             .flex_1()
                                             .h(px(h))
-                                            .rounded(px(2.))
+                                            .rounded(px(6.))
                                             .bg(theme::accent_a(0.55))
                                             .child(
                                                 div()
-                                                    .text_size(px(9.))
+                                                    .text_size(px(11.))
                                                     .text_color(theme::text_faint())
                                                     .child(d.date.clone()),
                                             )
@@ -6388,7 +6388,7 @@ impl SwitchApp {
                                     .id(("usage-heat-cell", i))
                                     .w(px(16.))
                                     .h(px(16.))
-                                    .rounded(px(3.))
+                                    .rounded(px(6.))
                                     .bg(theme::accent_a(alpha))
                                     .border_1()
                                     .border_color(theme::stroke_a(0.08))
@@ -6946,7 +6946,7 @@ impl SwitchApp {
                                 div()
                                     .id(("outline-round", i))
                                     .p(px(6.))
-                                    .rounded(px(4.))
+                                    .rounded(px(6.))
                                     .cursor_pointer()
                                     .hover(|s| s.bg(theme::stroke_a(0.06)))
                                     .text_size(px(11.))
@@ -7841,7 +7841,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .text_color(theme::text())
                             .child(format!(
                                 "将切换到「{}」（{}）。\n{}",
@@ -7921,7 +7921,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .text_color(theme::text())
                             .child(summary),
                     )
@@ -8784,13 +8784,13 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(10.))
+                                                    .text_size(px(11.))
                                                     .text_color(theme::text_faint())
                                                     .child(path),
                                             )
                                             .child(if let Some(e) = s.error.clone() {
                                                 div()
-                                                    .text_size(px(10.))
+                                                    .text_size(px(11.))
                                                     .text_color(theme::danger())
                                                     .child(format!("读取失败: {e}"))
                                             } else {
@@ -9016,7 +9016,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                 .join("；");
                             rows.push(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .text_color(theme::text_faint())
                                     .child(format!("资源包到期：{text}"))
                                     .into_any_element(),
@@ -9033,7 +9033,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     );
                     rows.push(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(theme::text_faint())
                             .child(format!("凭据状态：{}", q.credential_status))
                             .into_any_element(),
@@ -9786,7 +9786,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .child(
                                                 div()
                                                     .flex_1()
-                                                    .text_size(px(12.5))
+                                                    .text_size(px(13.))
                                                     .text_color(theme::text())
                                                     .child(label),
                                             )
@@ -9864,7 +9864,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .text_size(px(12.))
                                     .text_color(theme::text_dim())
                                     .child(self.skills_repo_status.clone()),
                             ),
@@ -9899,7 +9899,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                                 .flex_col()
                                                 .child(
                                                     div()
-                                                        .text_size(px(12.5))
+                                                        .text_size(px(13.))
                                                         .text_color(theme::text())
                                                         .child(sk.name.clone()),
                                                 )
@@ -10125,7 +10125,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                                     .py(px(4.))
                                                     .rounded(px(6.))
                                                     .bg(theme::alpha(0x000000, 0.25))
-                                                    .text_size(px(11.5))
+                                                    .text_size(px(12.))
                                                     .font_family("Menlo")
                                                     .text_color(theme::text_dim())
                                                     .child(install),
@@ -10162,7 +10162,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                                     .py(px(4.))
                                                     .rounded(px(6.))
                                                     .bg(theme::alpha(0x000000, 0.25))
-                                                    .text_size(px(11.5))
+                                                    .text_size(px(12.))
                                                     .font_family("Menlo")
                                                     .text_color(theme::text_faint())
                                                     .child(uninstall.clone()),
@@ -10275,13 +10275,13 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                         )
                         .child(
                             div()
-                                .text_size(px(11.5))
+                                .text_size(px(12.))
                                 .text_color(theme::text_dim())
                                 .child(status),
                         )
                         .child(
                             div()
-                                .text_size(px(10.5))
+                                .text_size(px(11.))
                                 .text_color(theme::text_faint())
                                 .child(path_str.clone()),
                         ),
@@ -10331,6 +10331,200 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     cx.notify();
                                 })),
                             )
+                        })
+                        .child({
+                            let import_home = home.clone();
+                            widgets::ghost_button(
+                                if variant.has_categories {
+                                    "omo-import-standard"
+                                } else {
+                                    "omo-import-slim"
+                                },
+                                "导入为供应商",
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let v = if variant.has_categories {
+                                    crate::omo::STANDARD
+                                } else {
+                                    crate::omo::SLIM
+                                };
+                                match crate::omo::read_local(&import_home, &v) {
+                                    Ok(Some(data)) => {
+                                        let mut settings = serde_json::Map::new();
+                                        if let Some(a) = &data.agents {
+                                            settings.insert("agents".into(), a.clone());
+                                        }
+                                        if v.has_categories {
+                                            if let Some(c) = &data.categories {
+                                                settings.insert("categories".into(), c.clone());
+                                            }
+                                        }
+                                        if let Some(o) = &data.other_fields {
+                                            settings.insert("otherFields".into(), o.clone());
+                                        }
+                                        let stamp = std::process::Command::new("date")
+                                            .args(["+%Y-%m-%d %H:%M"])
+                                            .output()
+                                            .ok()
+                                            .map(|o| {
+                                                String::from_utf8_lossy(&o.stdout)
+                                                    .trim()
+                                                    .to_string()
+                                            })
+                                            .filter(|s| !s.is_empty())
+                                            .unwrap_or_else(|| "local".to_string());
+                                        let id = format!(
+                                            "{}{}",
+                                            v.provider_prefix,
+                                            std::time::SystemTime::now()
+                                                .duration_since(std::time::UNIX_EPOCH)
+                                                .map(|d| d.as_millis())
+                                                .unwrap_or(0)
+                                        );
+                                        let mut p = ns_presets::Provider::with_id(
+                                            id.clone(),
+                                            format!("Imported {stamp}"),
+                                            serde_json::Value::Object(settings),
+                                        );
+                                        let mut meta = ns_presets::ProviderMeta::default();
+                                        meta.template_type =
+                                            Some(ns_presets::Tool::Opencode.id_str().to_string());
+                                        p.meta = Some(meta);
+                                        let r = {
+                                            let mut st = this.store.write().expect("store lock");
+                                            st.add_provider(p)
+                                        };
+                                        match r {
+                                            Ok(()) => {
+                                                this.toolconfig_status = format!(
+                                                    "已导入 {} 配置为 OpenCode 供应商（{id}）",
+                                                    v.name
+                                                );
+                                            }
+                                            Err(e) => {
+                                                this.toolconfig_status =
+                                                    format!("导入失败：{e}");
+                                            }
+                                        }
+                                    }
+                                    Ok(None) => {
+                                        this.toolconfig_status = format!(
+                                            "{} 本地配置不存在，无法导入",
+                                            v.name
+                                        );
+                                    }
+                                    Err(e) => {
+                                        this.toolconfig_status = format!("读取失败：{e}");
+                                    }
+                                }
+                                cx.notify();
+                            }))
+                        })
+                        .child({
+                            let write_home = home.clone();
+                            widgets::ghost_button(
+                                if variant.has_categories {
+                                    "omo-writeback-standard"
+                                } else {
+                                    "omo-writeback-slim"
+                                },
+                                "写回配置",
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let v = if variant.has_categories {
+                                    crate::omo::STANDARD
+                                } else {
+                                    crate::omo::SLIM
+                                };
+                                let provider = this.store.read().ok().and_then(|st| {
+                                    st.config()
+                                        .providers_for(ns_presets::Tool::Opencode)
+                                        .into_iter()
+                                        .find(|p| crate::omo::provider_matches(&v, p))
+                                        .cloned()
+                                });
+                                match provider {
+                                    Some(p) => {
+                                        let agents = p.settings_config.get("agents");
+                                        let categories = p.settings_config.get("categories");
+                                        let other = p.settings_config.get("otherFields");
+                                        match crate::omo::write_provider_config(
+                                            &write_home,
+                                            &v,
+                                            agents,
+                                            categories,
+                                            other,
+                                        ) {
+                                            Ok(path) => {
+                                                this.toolconfig_status = format!(
+                                                    "已把供应商「{}」写入 {} 配置：{}",
+                                                    p.name,
+                                                    v.name,
+                                                    path.display()
+                                                );
+                                            }
+                                            Err(e) => {
+                                                this.toolconfig_status =
+                                                    format!("写回失败：{e}");
+                                            }
+                                        }
+                                    }
+                                    None => {
+                                        this.toolconfig_status = format!(
+                                            "未找到 {} 供应商（请先「导入为供应商」）",
+                                            v.name
+                                        );
+                                    }
+                                }
+                                cx.notify();
+                            }))
+                        })
+                        .child(if crate::omo::plugin_installed(&home, &variant) {
+                            widgets::pill("插件已登记", theme::jade())
+                        } else {
+                            widgets::pill("插件未登记", theme::text_faint())
+                        })
+                        .child({
+                            let plugin_on = crate::omo::plugin_installed(&home, &variant);
+                            let plugin_home = home.clone();
+                            widgets::ghost_button(
+                                if variant.has_categories {
+                                    "omo-plugin-standard"
+                                } else {
+                                    "omo-plugin-slim"
+                                },
+                                if plugin_on { "移除插件" } else { "登记插件" },
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let v = if variant.has_categories {
+                                    crate::omo::STANDARD
+                                } else {
+                                    crate::omo::SLIM
+                                };
+                                let res = if plugin_on {
+                                    crate::omo::unregister_plugin(&plugin_home, &v)
+                                } else {
+                                    crate::omo::register_plugin(&plugin_home, &v)
+                                };
+                                match res {
+                                    Ok(changed) => {
+                                        this.toolconfig_status = if changed {
+                                            format!(
+                                                "已{} {} 的 OpenCode 插件登记",
+                                                if plugin_on { "移除" } else { "写入" },
+                                                v.name
+                                            )
+                                        } else {
+                                            format!("{} 插件登记无变化", v.name)
+                                        };
+                                    }
+                                    Err(e) => {
+                                        this.toolconfig_status =
+                                            format!("插件登记失败：{e}");
+                                    }
+                                }
+                                cx.notify();
+                            }))
                         })
                         .child(
                             widgets::ghost_button(
@@ -10476,7 +10670,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     )
                     .child(
                         div()
-                            .text_size(px(10.))
+                            .text_size(px(11.))
                             .text_color(theme::text_faint())
                             .child("agents.defaults · 主模型/工作区/超时/并发 · tools 策略"),
                     ),
@@ -10527,7 +10721,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(10.))
+                                            .text_size(px(11.))
                                             .text_color(rgb(if exists {
                                                 theme::ACCENT
                                             } else {
@@ -10613,7 +10807,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(10.5))
+                                            .text_size(px(11.))
                                             .text_color(rgb(if over { theme::DANGER } else { theme::TEXT_FAINT }))
                                             .child(if over {
                                                 format!("{chars} / {limit} 字符 · 超出预算，Hermes 加载时会截断")
@@ -10759,7 +10953,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(10.))
+                                                    .text_size(px(11.))
                                                     .text_color(theme::text_faint())
                                                     .child(format!("{size} 字节 · 修改于 {mtime}")),
                                             ),
@@ -11284,7 +11478,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(
                         div()
                             .min_h(px(20.))
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(theme::text_dim())
                             .child(self.oc_tools_status.clone()),
                     )
@@ -11369,7 +11563,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                             .text_color(theme::text())
                                             .child("OpenClaw 代理默认值"),)
                             .child(div()
-                                            .text_size(px(10.))
+                                            .text_size(px(11.))
                                             .text_color(theme::text_faint())
                                             .child(if exists {
                                                 "openclaw.json · agents.defaults（已有配置，保存覆盖已知字段、保留未知字段）"
@@ -13198,7 +13392,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     )
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(theme::text_faint())
                             .child("~/.pi/agent 下的 SYSTEM.md / APPEND_SYSTEM.md 与 prompts/*.md 模板"),
                     )
@@ -13291,7 +13485,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                                     )
                                                     .child(
                                                         div()
-                                                            .text_size(px(10.5))
+                                                            .text_size(px(11.))
                                                             .text_color(theme::text_faint())
                                                             .child(if t.description.is_empty() {
                                                                 "（无描述）".into()
@@ -15239,7 +15433,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                 ui::settings_row_stack(
                     "代理地址",
                     None,
-                    div().w_full().child(self.global_proxy_url.clone()),
+                    div().flex().w_full().child(div().flex_1().min_w(px(0.)).child(self.global_proxy_url.clone())),
                 ),
                 false,
             ))
@@ -16293,7 +16487,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(
                         div()
                             .w(px(120.))
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .text_color(theme::text())
                             .child(tool.label()),
                     )
@@ -16996,7 +17190,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .child(
                                         div()
                                             .w(px(160.))
-                                            .text_size(px(10.5))
+                                            .text_size(px(11.))
                                             .text_color(theme::text_faint())
                                             .child("服务器"),
                                     )
@@ -17004,7 +17198,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                         let short: String = t.label().chars().take(4).collect();
                                         div()
                                             .w(px(54.))
-                                            .text_size(px(10.5))
+                                            .text_size(px(11.))
                                             .text_color(theme::text_faint())
                                             .child(short)
                                     })),
@@ -17018,7 +17212,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .child(
                                         div()
                                             .w(px(160.))
-                                            .text_size(px(11.5))
+                                            .text_size(px(12.))
                                             .text_color(theme::text())
                                             .child(name.clone()),
                                     )
@@ -17457,7 +17651,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(
                         div()
                             .min_h(px(20.))
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(theme::text_dim())
                             .child(msg),
                     )
@@ -17525,7 +17719,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(
                         div()
                             .min_h(px(32.))
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(theme::text_dim())
                             .child(if result.is_empty() {
                                 "尚未读取".to_string()
@@ -18136,7 +18330,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .flex_col()
                                     .child(
                                         div()
-                                            .text_size(px(12.5))
+                                            .text_size(px(13.))
                                             .text_color(theme::text())
                                             .child(name),
                                     )
@@ -18144,7 +18338,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                         div()
                                     } else {
                                         div()
-                                            .text_size(px(10.5))
+                                            .text_size(px(11.))
                                             .text_color(theme::text_faint())
                                             .child(desc)
                                     }),
@@ -18483,7 +18677,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .child(
                                         div()
                                             .flex_1()
-                                            .text_size(px(12.5))
+                                            .text_size(px(13.))
                                             .text_color(theme::text())
                                             .child(host.clone()),
                                     )
@@ -18862,7 +19056,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     )
                     .child(
                         div()
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(theme::text_faint())
                             .child("主副本放在哪、怎么同步到各应用；切换位置会迁移已有技能。"),
                     )
@@ -19202,7 +19396,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                                     )
                                                     .child(
                                                         div()
-                                                            .text_size(px(10.5))
+                                                            .text_size(px(11.))
                                                             .text_color(theme::text_faint())
                                                             .child(when),
                                                     ),
@@ -19233,7 +19427,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(
                         div()
                             .min_h(px(18.))
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(theme::text_dim())
                             .child(self.skills.backup_msg.clone()),
                     )
@@ -19820,7 +20014,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(
                         div()
                             .min_h(px(18.))
-                            .text_size(px(11.5))
+                            .text_size(px(12.))
                             .text_color(theme::text_dim())
                             .child(self.prompts.copy_msg.clone()),
                     )
@@ -20109,7 +20303,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(
                         div()
                             .size(px(34.))
-                            .rounded(px(9.))
+                            .rounded(px(6.))
                             .bg(theme::accent_a(0.14))
                             .flex()
                             .items_center()
@@ -20125,14 +20319,14 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             .gap(px(3.))
                             .child(
                                 div()
-                                    .text_size(px(12.5))
+                                    .text_size(px(13.))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme::text())
                                     .child(u.name.clone()),
                             )
                             .child(
                                 div()
-                                    .text_size(px(10.))
+                                    .text_size(px(11.))
                                     .text_color(theme::text_faint())
                                     .child(format!("{} · {}", u.provider_type, u.base_url)),
                             ),
@@ -20702,7 +20896,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .text_size(px(10.))
+                                    .text_size(px(11.))
                                     .text_color(theme::text_faint())
                                     .child("?"),
                             ),
@@ -21472,7 +21666,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             .gap(px(2.))
                             .child(
                                 div()
-                                    .text_size(px(10.5))
+                                    .text_size(px(11.))
                                     .text_color(theme::text_dim())
                                     .child(line),
                             )
@@ -21517,7 +21711,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     let h = secs / 3600;
                                     let m = (secs % 3600) / 60;
                                     div()
-                                        .text_size(px(9.5))
+                                        .text_size(px(11.))
                                         .text_color(theme::text_faint())
                                         .child(format!("⏱ {h}h{m:02}m"))
                                 } else {
@@ -22210,7 +22404,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .text_color(theme::text())
                             .child(format!("{detail}\n备份：{name}")),
                     )
@@ -22411,7 +22605,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .text_color(theme::text())
                             .child(format!(
                                 "将用该文件覆盖 ~/.ns-switch/config.json（供应商、设置、路由、项目、账号）。\n当前配置会先备份到 backups/pre-import/。\n文件：{path}"
@@ -22551,7 +22745,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .text_color(theme::text())
                             .child(format!(
                                 "将从 shell 配置中删除该行（其他行不动）：\n{}:{}  export {}={}\n工具：{}\n\n删除前会保留 .bak 备份。",
@@ -22627,7 +22821,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .text_color(theme::text())
                             .child(format!(
                                 "将执行：{}\n\n卸载后该工具无法启动；供应商配置会保留在 ~/.ns-switch/config.json，重新安装后可继续使用。",
@@ -22902,7 +23096,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .child(widgets::status_dot(self.status_tone.color(), 7.))
                     .child(
                         div()
-                            .text_size(px(10.5))
+                            .text_size(px(11.))
                             .text_color(self.status_tone.color())
                             .child(self.status.clone()),
                     ),
@@ -22914,7 +23108,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     .gap(px(10.))
                     .child(
                         div()
-                            .text_size(px(10.))
+                            .text_size(px(11.))
                             .text_color(theme::text_faint())
                             .child(format!(
                                 "{}: {}",
@@ -22948,7 +23142,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
         };
         let hint = format!("{page_hint} · ⌘1-9 切换页面 · ⌘S 保存 · Esc 关闭");
         div()
-            .text_size(px(9.))
+            .text_size(px(11.))
             .text_color(theme::text_faint().opacity(0.6))
             .child(hint)
     }
@@ -23053,7 +23247,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                     )
                     .child(
                         div()
-                            .text_size(px(12.5))
+                            .text_size(px(13.))
                             .text_color(theme::text_dim())
                             .child("对话框中有未保存的修改。确定要放弃这些更改并关闭吗？"),
                     )
@@ -23575,9 +23769,9 @@ fn pace_chip(text: String, color: gpui::Hsla) -> gpui::Div {
         .flex_none()
         .px(px(4.))
         .py(px(1.))
-        .rounded(px(4.))
+        .rounded(px(6.))
         .bg(color.opacity(0.14))
-        .text_size(px(10.))
+        .text_size(px(11.))
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(color)
         .child(text)

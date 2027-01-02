@@ -17,6 +17,12 @@ pub struct OmoVariant {
     pub preferred_filename: &'static str,
     pub candidates: &'static [&'static str],
     pub has_categories: bool,
+    /// 导入供应商的 id 前缀。
+    pub provider_prefix: &'static str,
+    /// OpenCode 配置里登记的插件名。
+    pub plugin_name: &'static str,
+    /// 插件名前缀（用于判断/移除）。
+    pub plugin_prefixes: &'static [&'static str],
 }
 
 pub const STANDARD: OmoVariant = OmoVariant {
@@ -29,6 +35,9 @@ pub const STANDARD: OmoVariant = OmoVariant {
         "oh-my-opencode.json",
     ],
     has_categories: true,
+    provider_prefix: "omo-",
+    plugin_name: "oh-my-openagent@latest",
+    plugin_prefixes: &["oh-my-openagent", "oh-my-opencode"],
 };
 
 pub const SLIM: OmoVariant = OmoVariant {
@@ -36,6 +45,9 @@ pub const SLIM: OmoVariant = OmoVariant {
     preferred_filename: "oh-my-opencode-slim.jsonc",
     candidates: &["oh-my-opencode-slim.jsonc", "oh-my-opencode-slim.json"],
     has_categories: false,
+    provider_prefix: "omo-slim-",
+    plugin_name: "oh-my-opencode-slim@latest",
+    plugin_prefixes: &["oh-my-opencode-slim"],
 };
 
 /// 统一配置候选文件名（仅标准版）。
@@ -311,6 +323,167 @@ pub fn read_local(home: &Path, variant: &OmoVariant) -> Result<Option<OmoLocalFi
     read_local_at(&path, variant, unified)
 }
 
+/// 由供应商设置构造 OMO 配置对象（对齐 cc-switch `build_config`）。
+pub fn build_config(
+    variant: &OmoVariant,
+    agents: Option<&Value>,
+    categories: Option<&Value>,
+    other_fields: Option<&Value>,
+) -> Value {
+    let mut result = Map::new();
+    if let Some(Value::Object(map)) = other_fields {
+        for (k, v) in map {
+            result.insert(k.clone(), v.clone());
+        }
+    }
+    if let Some(a) = agents {
+        result.insert("agents".to_string(), a.clone());
+    }
+    if variant.has_categories {
+        if let Some(c) = categories {
+            result.insert("categories".to_string(), c.clone());
+        }
+    }
+    Value::Object(result)
+}
+
+/// 把供应商设置写入 OMO 配置文件（保留原文件其它未知字段；统一配置写 `[opencode]` 段）。
+pub fn write_provider_config(
+    home: &Path,
+    variant: &OmoVariant,
+    agents: Option<&Value>,
+    categories: Option<&Value>,
+    other_fields: Option<&Value>,
+) -> Result<PathBuf, String> {
+    let (path, unified) = resolve_config_path(variant, home);
+    // 先按 cc-switch `build_config` 组装（otherFields 打底，agents/categories 覆盖），
+    // 再由 `write_local_at` 合并进现有文件（保留其它未知字段）。
+    let built = build_config(variant, agents, categories, other_fields);
+    write_local_at(
+        &path,
+        variant,
+        unified,
+        built.get("agents"),
+        built.get("categories"),
+        Some(&built),
+    )?;
+    Ok(path)
+}
+
+/// 供应商是否属于该 OMO 变体（按导入时写入的 `notes` 分类或 id 前缀判断）。
+pub fn provider_matches(variant: &OmoVariant, provider: &ns_presets::Provider) -> bool {
+    provider.id.starts_with(variant.provider_prefix)
+}
+
+/// OpenCode 配置文件路径（`~/.config/opencode/opencode.json`）。
+pub fn opencode_config_path(home: &Path) -> PathBuf {
+    opencode_config_dir(home).join("opencode.json")
+}
+
+fn opencode_plugins_at(path: &Path) -> Result<Vec<String>, String> {
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| format!("读取 OpenCode 配置失败: {e}"))?;
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let root = parse_object(&text)?;
+    Ok(root
+        .get("plugin")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default())
+}
+
+fn write_opencode_plugins_at(path: &Path, plugins: &[String]) -> Result<(), String> {
+    let mut root = if path.exists() {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("读取失败: {e}"))?;
+        if text.trim().is_empty() {
+            Map::new()
+        } else {
+            parse_object(&text)?
+        }
+    } else {
+        Map::new()
+    };
+    if plugins.is_empty() {
+        root.remove("plugin");
+    } else {
+        root.insert(
+            "plugin".to_string(),
+            Value::Array(plugins.iter().cloned().map(Value::String).collect()),
+        );
+    }
+    let out = serde_json::to_string_pretty(&Value::Object(root))
+        .map_err(|e| format!("序列化失败: {e}"))?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败: {e}"))?;
+    }
+    let tmp = path.with_file_name(format!(
+        ".opencode.tmp-{}",
+        std::process::id()
+    ));
+    std::fs::write(&tmp, out).map_err(|e| format!("写入失败: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("重命名失败: {e}"))
+}
+
+/// 该变体的插件是否已登记在 OpenCode 配置的 `plugin` 列表中。
+pub fn plugin_installed(home: &Path, variant: &OmoVariant) -> bool {
+    let path = opencode_config_path(home);
+    let Ok(plugins) = opencode_plugins_at(&path) else {
+        return false;
+    };
+    plugins.iter().any(|p| {
+        variant
+            .plugin_prefixes
+            .iter()
+            .any(|prefix| p.starts_with(prefix))
+    })
+}
+
+/// 登记插件到 OpenCode 配置（已存在则不动）。返回是否发生变更。
+pub fn register_plugin(home: &Path, variant: &OmoVariant) -> Result<bool, String> {
+    let path = opencode_config_path(home);
+    let mut plugins = opencode_plugins_at(&path)?;
+    if plugins.iter().any(|p| {
+        variant
+            .plugin_prefixes
+            .iter()
+            .any(|prefix| p.starts_with(prefix))
+    }) {
+        return Ok(false);
+    }
+    plugins.push(variant.plugin_name.to_string());
+    write_opencode_plugins_at(&path, &plugins)?;
+    Ok(true)
+}
+
+/// 从 OpenCode 配置移除该变体插件。返回是否发生变更。
+pub fn unregister_plugin(home: &Path, variant: &OmoVariant) -> Result<bool, String> {
+    let path = opencode_config_path(home);
+    let plugins = opencode_plugins_at(&path)?;
+    let before = plugins.len();
+    let kept: Vec<String> = plugins
+        .into_iter()
+        .filter(|p| {
+            !variant
+                .plugin_prefixes
+                .iter()
+                .any(|prefix| p.starts_with(prefix))
+        })
+        .collect();
+    if kept.len() == before {
+        return Ok(false);
+    }
+    write_opencode_plugins_at(&path, &kept)?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,5 +571,60 @@ mod tests {
         assert!(!slim_unified);
         assert!(slim_path.ends_with("oh-my-opencode-slim.jsonc"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn build_config_and_plugin_registration_roundtrip() {
+        let home = std::env::temp_dir().join(format!("ns-omo-plugin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+
+        let cfg = build_config(
+            &STANDARD,
+            Some(&serde_json::json!({"planner": {"model": "m"}})),
+            Some(&serde_json::json!({"quick": {"model": "q"}})),
+            Some(&serde_json::json!({"theme": "dark"})),
+        );
+        assert_eq!(cfg["agents"]["planner"]["model"], "m");
+        assert_eq!(cfg["categories"]["quick"]["model"], "q");
+        assert_eq!(cfg["theme"], "dark");
+        let slim_cfg = build_config(
+            &SLIM,
+            None,
+            Some(&serde_json::json!({"quick": 1})),
+            None,
+        );
+        assert!(slim_cfg.get("categories").is_none(), "Slim 不含 categories");
+
+        let written = write_provider_config(
+            &home,
+            &STANDARD,
+            Some(&serde_json::json!({"planner": {"model": "m"}})),
+            None,
+            Some(&serde_json::json!({"theme": "dark"})),
+        )
+        .unwrap();
+        assert!(written.exists());
+
+        // 插件登记：opencode.json 其它键保留。
+        let oc_path = opencode_config_path(&home);
+        std::fs::create_dir_all(oc_path.parent().unwrap()).unwrap();
+        std::fs::write(&oc_path, r#"{"model": "keep-me"}"#).unwrap();
+        assert!(!plugin_installed(&home, &STANDARD));
+        assert!(register_plugin(&home, &STANDARD).unwrap());
+        assert!(!register_plugin(&home, &STANDARD).unwrap(), "重复登记应为 no-op");
+        assert!(plugin_installed(&home, &STANDARD));
+        assert!(!plugin_installed(&home, &SLIM));
+        let root = parse_object(&std::fs::read_to_string(&oc_path).unwrap()).unwrap();
+        assert_eq!(root["model"], "keep-me");
+        assert_eq!(root["plugin"][0], "oh-my-openagent@latest");
+        // 旧前缀也视为已装；移除会清掉同族插件。
+        let mut plugins = vec!["oh-my-opencode".to_string(), "other-plugin".to_string()];
+        write_opencode_plugins_at(&oc_path, &plugins).unwrap();
+        assert!(plugin_installed(&home, &STANDARD));
+        assert!(unregister_plugin(&home, &STANDARD).unwrap());
+        plugins = opencode_plugins_at(&oc_path).unwrap();
+        assert_eq!(plugins, vec!["other-plugin".to_string()]);
+        assert!(!unregister_plugin(&home, &STANDARD).unwrap());
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

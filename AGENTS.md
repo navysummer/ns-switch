@@ -1145,3 +1145,11 @@
   - **对话框度量归一**：18 处对话框卡片容器统一 `p 24 / gap 12 / rounded 14 / w` 对齐 cc-switch `DialogContent`（`rounded-dialog 14px`、`p-6`）。
   - **页面底部留白**：14 处滚动容器 `pb(48)` → `pb(24)`（对齐 cc-switch `pb-6`）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **478 通过/0 失败**；实机截图核对：供应商页、MCP、Skills、插件、提示词、会话、用量、设置（通用）、添加供应商对话框（`/tmp/r_mcp.png`、`r_skills.png`、`r_plug.png`、`r_sess3.png`、`e_usage.png`、`e_set.png`、`d_add.png`）。
+
+- 2026-12-31（续152）：**云同步协议清单 + OMO 插件登记/导入写回**（对齐 cc-switch `services/sync_protocol.rs` / `services/omo.rs` 剩余能力）。
+  - **同步协议层**：新增 `crates/ns-store/src/sync_protocol.rs`（`PROTOCOL_FORMAT="ns-switch-sync"`、`PROTOCOL_VERSION=1`、`ArtifactMeta{name,size,sha256,encrypted}`、`Manifest{format,version,device_name,updated_at,artifact}`、`sha256_hex`、`normalize_device_name`、`detect_device_name`、`build_manifest`、`validate_manifest`、`verify_artifact`、`parse_manifest`；3 单测）。
+  - **推送/拉取接线**：`store.rs` 新增传输辅助 `dav_put_bytes`/`dav_get_bytes`/`split_curl_body_code`/`s3_put_bytes`/`s3_get_bytes`；`sync_push`（WebDAV/S3）推送产物后再推 `manifest.json`；`sync_pull` 先读清单（404 回退旧路径）→ 校验格式/版本/产物名/大小 → 按清单产物名拉取 → 校验 SHA-256 → 解密 → 冲突备份 → 应用。
+  - **OMO 剩余能力**（`crates/ns-switch/src/omo.rs`）：`OmoVariant` 增 `provider_prefix`/`plugin_name`/`plugin_prefixes`；新增 `build_config`（otherFields 打底 + agents/categories 覆盖）、`write_provider_config`（build_config → `write_local_at` 合并保留未知字段）、`opencode_config_path`/`opencode_plugins_at`/`write_opencode_plugins_at`、`plugin_installed`/`register_plugin`/`unregister_plugin`（`~/.config/opencode/opencode.json` 的 `plugin` 数组登记/移除，其它键保留）、`provider_matches`；新增单测 `build_config_and_plugin_registration_roundtrip`。
+  - **OMO 界面**：工具配置页 OMO 卡片新增「插件已登记/未登记」徽章 + 「登记插件/移除插件」按钮（写 opencode.json）、「导入为供应商」（读本地 OMO 配置建 OpenCode 供应商，id 前缀 `omo-`/`omo-slim-`）、「写回配置」（把该 OMO 供应商设置写回 OMO 配置文件）。
+  - 顺带：网络分区「代理地址」输入框宽度修复（`flex` + `flex_1` 包裹，原 `w_full` 在设置行内解析为 0）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **484 通过/0 失败**（ns-store 同步协议 3、ns-switch OMO 1）。

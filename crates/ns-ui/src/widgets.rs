@@ -133,7 +133,7 @@ pub fn section_label(label: impl Into<SharedString>) -> Div {
     let label: SharedString = label.into();
     div()
         .text_color(theme::text_faint())
-        .text_size(px(10.5))
+        .text_size(px(11.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(label)
 }

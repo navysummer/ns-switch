@@ -204,6 +204,7 @@ pub fn settings_row_stack(
 ) -> Div {
     let label: SharedString = label.into();
     div()
+        .w_full()
         .px(px(16.))
         .py(px(12.))
         .flex()

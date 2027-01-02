@@ -6,7 +6,9 @@
 mod privacy;
 mod store;
 mod sync_crypto;
+mod sync_protocol;
 
 pub use privacy::*;
 pub use store::*;
 pub use sync_crypto::*;
+pub use sync_protocol::*;

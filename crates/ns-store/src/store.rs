@@ -1578,16 +1578,32 @@ impl Store {
             .arg(&url)
             .output()
             .map_err(|e| anyhow::anyhow!("curl 执行失败: {e}"))?;
-        if cfg.encryption_password.is_empty() {
-        } else {
+        if !cfg.encryption_password.is_empty() {
             let _ = fs::remove_file(&upload_path);
         }
         let code = String::from_utf8_lossy(&out.stdout);
-        if code.starts_with('2') {
-            Ok(())
-        } else {
-            bail!("WebDAV 推送失败: HTTP {code}")
+        if !code.starts_with('2') {
+            bail!("WebDAV 推送失败: HTTP {code}");
         }
+        // 推送清单（协议格式/版本/设备/摘要），供对端校验产物完整性。
+        let plain_bytes = fs::read(&self.config_path)
+            .with_context(|| format!("读配置失败: {}", self.config_path.display()))?;
+        let (artifact_bytes, encrypted) = if cfg.encryption_password.is_empty() {
+            (plain_bytes, false)
+        } else {
+            let enc = crate::sync_crypto::encrypt(&plain_bytes, &cfg.encryption_password)
+                .map_err(|e| anyhow::anyhow!("加密失败: {e}"))?;
+            (enc, true)
+        };
+        let manifest = crate::sync_protocol::build_manifest(
+            &artifact_bytes,
+            encrypted,
+            &crate::sync_protocol::detect_device_name(),
+            crate::sync_protocol::now_millis(),
+        );
+        let manifest_bytes = serde_json::to_vec_pretty(&manifest)
+            .map_err(|e| anyhow::anyhow!("清单序列化失败: {e}"))?;
+        dav_put_bytes(cfg, crate::sync_protocol::REMOTE_MANIFEST, &manifest_bytes)
     }
 
     /// S3 PUT `config.json`（SigV4 签名）。
@@ -1661,11 +1677,18 @@ impl Store {
             .output()
             .map_err(|e| anyhow::anyhow!("curl 执行失败: {e}"))?;
         let code = String::from_utf8_lossy(&out.stdout);
-        if code.starts_with('2') {
-            Ok(())
-        } else {
-            bail!("S3 推送失败: HTTP {code}")
+        if !code.starts_with('2') {
+            bail!("S3 推送失败: HTTP {code}");
         }
+        let manifest = crate::sync_protocol::build_manifest(
+            &body_bytes,
+            !cfg.encryption_password.is_empty(),
+            &crate::sync_protocol::detect_device_name(),
+            crate::sync_protocol::now_millis(),
+        );
+        let manifest_bytes = serde_json::to_vec_pretty(&manifest)
+            .map_err(|e| anyhow::anyhow!("清单序列化失败: {e}"))?;
+        s3_put_bytes(cfg, crate::sync_protocol::REMOTE_MANIFEST, &manifest_bytes)
     }
 
 
@@ -1675,89 +1698,57 @@ impl Store {
         if cfg.url.is_empty() {
             bail!("请先在设置配置同步 URL");
         }
-        let encrypted = !cfg.encryption_password.is_empty();
-        let object_name = if encrypted { "config.json.enc" } else { "config.json" };
-        let remote: Config = if cfg.provider == "s3" {
-            if cfg.bucket.is_empty() || cfg.username.is_empty() || cfg.password.is_empty() {
-                bail!("S3 需配置 bucket、Access Key、Secret Key");
-            }
-            let (amz_date, _date) = aws_now();
-            let payload_hash = hex::encode(sha2::Sha256::digest(b""));
-            let url = s3_object_url(&cfg.url, &cfg.bucket, object_name);
-            let host = url
-                .trim_start_matches("https://")
-                .trim_start_matches("http://")
-                .split('/')
-                .next()
-                .unwrap_or("")
-                .to_string();
-            let scheme_len = url.find("://").map(|j| j + 3).unwrap_or(0);
-            let path = url[scheme_len..]
-                .find('/')
-                .map(|i| url[scheme_len + i..].to_string())
-                .unwrap_or_else(|| "/".to_string());
-            let auth = aws_sigv4(
-                "GET",
-                &host,
-                &path,
-                &cfg.username,
-                &cfg.password,
-                &s3_region(&cfg.url),
-                &payload_hash,
-                &amz_date,
-            );
-            let out = std::process::Command::new("curl")
-                .arg("-sS")
-                .arg("-H")
-                .arg(format!("Authorization: {auth}"))
-                .arg("-H")
-                .arg(format!("x-amz-date: {amz_date}"))
-                .arg("-H")
-                .arg(format!("x-amz-content-sha256: {payload_hash}"))
-                .arg(&url)
-                .output()
-                .map_err(|e| anyhow::anyhow!("curl 执行失败: {e}"))?;
-            if !out.status.success() {
-                bail!("S3 拉取失败: HTTP {}", out.status);
-            }
-            let bytes = if encrypted {
-                crate::sync_crypto::decrypt(&out.stdout, &cfg.encryption_password)
-                    .map_err(|e| anyhow::anyhow!("远端 config 解密失败: {e}"))?
-            } else {
-                out.stdout
-            };
-            serde_json::from_slice(&bytes)
-                .map_err(|e| anyhow::anyhow!("远端 config 解析失败: {e}"))?
+        let is_s3 = cfg.provider == "s3";
+        if !is_s3 && cfg.provider != "webdav" {
+            bail!("仅支持 WebDAV / S3 拉取");
+        }
+        if is_s3 && (cfg.bucket.is_empty() || cfg.username.is_empty() || cfg.password.is_empty()) {
+            bail!("S3 需配置 bucket、Access Key、Secret Key");
+        }
+        // 先看清单：有清单则按清单指定的产物名与摘要校验；旧远端没有清单时回退旧路径。
+        let manifest_bytes = if is_s3 {
+            s3_get_bytes(&cfg, crate::sync_protocol::REMOTE_MANIFEST)?
         } else {
-            if cfg.provider != "webdav" {
-                bail!("仅支持 WebDAV / S3 拉取");
-            }
-            let url = format!("{}/{}", cfg.url.trim_end_matches('/'), object_name);
-            let out = std::process::Command::new("curl")
-                .arg("-sS")
-                .arg("-u")
-                .arg(format!("{}:{}", cfg.username, cfg.password))
-                .arg(&url)
-                .output()
-                .map_err(|e| anyhow::anyhow!("curl 执行失败: {e}"))?;
-            if !out.status.success() {
-                bail!("WebDAV 拉取失败: HTTP {}", out.status);
-            }
-            let bytes = if encrypted {
-                crate::sync_crypto::decrypt(&out.stdout, &cfg.encryption_password)
-                    .map_err(|e| anyhow::anyhow!("远端 config 解密失败: {e}"))?
-            } else {
-                out.stdout
-            };
-            serde_json::from_slice(&bytes)
-                .map_err(|e| anyhow::anyhow!("远端 config 解析失败: {e}"))?
+            dav_get_bytes(&cfg, crate::sync_protocol::REMOTE_MANIFEST)?
         };
+        let manifest = match manifest_bytes {
+            Some(bytes) => Some(
+                crate::sync_protocol::parse_manifest(&bytes).map_err(|e| anyhow::anyhow!(e))?,
+            ),
+            None => None,
+        };
+        let encrypted = !cfg.encryption_password.is_empty();
+        let legacy_name = if encrypted {
+            crate::sync_protocol::REMOTE_CONFIG_ENC
+        } else {
+            crate::sync_protocol::REMOTE_CONFIG
+        };
+        let (object_name, expected) = match &manifest {
+            Some(m) => (m.artifact.name.clone(), Some(m.artifact.clone())),
+            None => (legacy_name.to_string(), None),
+        };
+        let raw = if is_s3 {
+            s3_get_bytes(&cfg, &object_name)?
+        } else {
+            dav_get_bytes(&cfg, &object_name)?
+        }
+        .ok_or_else(|| anyhow::anyhow!("远端缺少同步产物 {object_name}"))?;
+        if let Some(meta) = &expected {
+            crate::sync_protocol::verify_artifact(&raw, meta).map_err(|e| anyhow::anyhow!(e))?;
+        }
+        let bytes = if encrypted {
+            crate::sync_crypto::decrypt(&raw, &cfg.encryption_password)
+                .map_err(|e| anyhow::anyhow!("远端 config 解密失败: {e}"))?
+        } else {
+            raw
+        };
+        let remote: Config = serde_json::from_slice(&bytes)
+            .map_err(|e| anyhow::anyhow!("远端 config 解析失败: {e}"))?;
         // 冲突处理：覆盖前自动备份本地 config（避免丢失本地修改）。
         backup_sync_conflict(&self.config_path, &self.config);
         self.config = remote;
         self.save()
     }
-
 }
 
 /// 同步冲突备份：本地 config 与远端不同时，备份本地到 `backups/sync/`。
@@ -1941,6 +1932,184 @@ mod sync_conflict_tests {
 }
 
 /// AWS Signature V4 签名（S3 PUT/GET 用）。
+/// WebDAV：上传字节到 `{url}/{name}`（`-T` 临时文件）。
+fn dav_put_bytes(cfg: &SyncConfig, name: &str, bytes: &[u8]) -> Result<()> {
+    let tmp = std::env::temp_dir().join(format!(".ns-sync-put-{}-{name}", std::process::id()));
+    fs::write(&tmp, bytes).with_context(|| format!("写临时文件失败: {}", tmp.display()))?;
+    let url = format!("{}/{}", cfg.url.trim_end_matches('/'), name);
+    let out = std::process::Command::new("curl")
+        .arg("-sS")
+        .arg("-o")
+        .arg("/dev/null")
+        .arg("-w")
+        .arg("%{http_code}")
+        .arg("-u")
+        .arg(format!("{}:{}", cfg.username, cfg.password))
+        .arg("-T")
+        .arg(tmp.to_string_lossy().into_owned())
+        .arg(&url)
+        .output()
+        .map_err(|e| anyhow::anyhow!("curl 执行失败: {e}"));
+    let _ = fs::remove_file(&tmp);
+    let out = out?;
+    let code = String::from_utf8_lossy(&out.stdout);
+    if code.starts_with('2') {
+        Ok(())
+    } else {
+        bail!("WebDAV 推送 {name} 失败: HTTP {code}")
+    }
+}
+
+/// WebDAV：下载 `{url}/{name}`；404 返回 `Ok(None)`。
+fn dav_get_bytes(cfg: &SyncConfig, name: &str) -> Result<Option<Vec<u8>>> {
+    let url = format!("{}/{}", cfg.url.trim_end_matches('/'), name);
+    let out = std::process::Command::new("curl")
+        .arg("-sS")
+        .arg("-w")
+        .arg("\n%{http_code}")
+        .arg("-u")
+        .arg(format!("{}:{}", cfg.username, cfg.password))
+        .arg(&url)
+        .output()
+        .map_err(|e| anyhow::anyhow!("curl 执行失败: {e}"))?;
+    let raw = out.stdout;
+    let (body, code) = split_curl_body_code(&raw);
+    if code == "404" {
+        return Ok(None);
+    }
+    if !code.starts_with('2') {
+        bail!("WebDAV 拉取 {name} 失败: HTTP {code}");
+    }
+    Ok(Some(body))
+}
+
+/// 从 `curl -w "\n%{http_code}"` 输出中拆出正文与状态码。
+fn split_curl_body_code(raw: &[u8]) -> (Vec<u8>, String) {
+    let pos = raw
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .map(|i| (i + 1).min(raw.len()))
+        .unwrap_or(raw.len());
+    let body = raw[..pos.saturating_sub(1)].to_vec();
+    let code = String::from_utf8_lossy(&raw[pos..]).trim().to_string();
+    (body, code)
+}
+
+/// S3：上传字节到对象 `name`（SigV4 PUT）。
+fn s3_put_bytes(cfg: &SyncConfig, name: &str, bytes: &[u8]) -> Result<()> {
+    if cfg.bucket.is_empty() || cfg.username.is_empty() || cfg.password.is_empty() {
+        bail!("S3 需配置 bucket、Access Key、Secret Key");
+    }
+    let (amz_date, _date) = aws_now();
+    let payload_hash = hex::encode(sha2::Sha256::digest(bytes));
+    let url = s3_object_url(&cfg.url, &cfg.bucket, name);
+    let host = url
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_string();
+    let scheme_len = url.find("://").map(|j| j + 3).unwrap_or(0);
+    let path = url[scheme_len..]
+        .find('/')
+        .map(|i| url[scheme_len + i..].to_string())
+        .unwrap_or_else(|| "/".to_string());
+    let auth = aws_sigv4(
+        "PUT",
+        &host,
+        &path,
+        &cfg.username,
+        &cfg.password,
+        &s3_region(&cfg.url),
+        &payload_hash,
+        &amz_date,
+    );
+    let tmp = std::env::temp_dir().join(format!(".ns-sync-s3-{}-{name}", std::process::id()));
+    fs::write(&tmp, bytes).with_context(|| format!("写临时文件失败: {}", tmp.display()))?;
+    let data_arg = format!("@{}", tmp.display());
+    let out = std::process::Command::new("curl")
+        .arg("-sS")
+        .arg("-o")
+        .arg("/dev/null")
+        .arg("-w")
+        .arg("%{http_code}")
+        .arg("-X")
+        .arg("PUT")
+        .arg("-H")
+        .arg(format!("Authorization: {auth}"))
+        .arg("-H")
+        .arg(format!("x-amz-date: {amz_date}"))
+        .arg("-H")
+        .arg(format!("x-amz-content-sha256: {payload_hash}"))
+        .arg("--data-binary")
+        .arg(&data_arg)
+        .arg(&url)
+        .output()
+        .map_err(|e| anyhow::anyhow!("curl 执行失败: {e}"));
+    let _ = fs::remove_file(&tmp);
+    let out = out?;
+    let code = String::from_utf8_lossy(&out.stdout);
+    if code.starts_with('2') {
+        Ok(())
+    } else {
+        bail!("S3 推送 {name} 失败: HTTP {code}")
+    }
+}
+
+/// S3：下载对象 `name`；404 返回 `Ok(None)`。
+fn s3_get_bytes(cfg: &SyncConfig, name: &str) -> Result<Option<Vec<u8>>> {
+    if cfg.bucket.is_empty() || cfg.username.is_empty() || cfg.password.is_empty() {
+        bail!("S3 需配置 bucket、Access Key、Secret Key");
+    }
+    let (amz_date, _date) = aws_now();
+    let payload_hash = hex::encode(sha2::Sha256::digest(b""));
+    let url = s3_object_url(&cfg.url, &cfg.bucket, name);
+    let host = url
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_string();
+    let scheme_len = url.find("://").map(|j| j + 3).unwrap_or(0);
+    let path = url[scheme_len..]
+        .find('/')
+        .map(|i| url[scheme_len + i..].to_string())
+        .unwrap_or_else(|| "/".to_string());
+    let auth = aws_sigv4(
+        "GET",
+        &host,
+        &path,
+        &cfg.username,
+        &cfg.password,
+        &s3_region(&cfg.url),
+        &payload_hash,
+        &amz_date,
+    );
+    let out = std::process::Command::new("curl")
+        .arg("-sS")
+        .arg("-w")
+        .arg("\n%{http_code}")
+        .arg("-H")
+        .arg(format!("Authorization: {auth}"))
+        .arg("-H")
+        .arg(format!("x-amz-date: {amz_date}"))
+        .arg("-H")
+        .arg(format!("x-amz-content-sha256: {payload_hash}"))
+        .arg(&url)
+        .output()
+        .map_err(|e| anyhow::anyhow!("curl 执行失败: {e}"))?;
+    let (body, code) = split_curl_body_code(&out.stdout);
+    if code == "404" {
+        return Ok(None);
+    }
+    if !code.starts_with('2') {
+        bail!("S3 拉取 {name} 失败: HTTP {code}");
+    }
+    Ok(Some(body))
+}
+
 fn aws_sigv4(
     method: &str,
     host: &str,
