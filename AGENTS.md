@@ -1050,3 +1050,8 @@
   - **截图对比确认**：侧栏（200px、行高 28、应用列表滚动、全局项 7 项、底部 应用/设置）、页头（52px、图标+标题 16/600+副标题 13、搜索 32×32、橙色「＋ 添加供应商」、⋯）、模式页签（直连/路由/聚合 条件显示，分段高 36/段高 30/圆角 10/7、选中抬升、生效色+圆点）、供应商卡片（58 高/圆角 10/图标盒 32×32/官方徽章/右侧操作）与 cc-switch 基本一致。
   - **待继续对齐的可见差异**：应用页（cc-switch 为「已安装 / 未安装·N」分组 + 路径/版本/安装·升级/启用下拉/国际·国内分段，ns-switch 为供应商数量清单）；侧栏全局项图标为字形而非 lucide 图标；主题默认 dark（cc-switch 跟随系统）；OpenClaw/Hermes 应用专属页签（workspace/config/memory）未做。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **452 通过/0 失败**；实机启动 ns-switch 截图核对侧栏/页头/添加对话框。
+
+- 2026-12-31（续137）：**Codex OAuth 模型列表拉取**（对齐 cc-switch `services/codex_oauth_models.rs`；随续136 提交，补记日志）。
+  - `model_fetch.rs` 新增 `CODEX_OAUTH_MODELS_URL`（`chatgpt.com/backend-api/codex/models`）、`CODEX_OAUTH_CLIENT_VERSION="0.169.0"`、`CODEX_OAUTH_ORIGINATOR="codex_cli_rs"`、`parse_codex_oauth_models`（支持 `data`/`models`/`items`/顶层数组 + 对象映射，`slug/id/model/name` 提取、去重排序）、`fetch_codex_oauth_models`（curl 带 `Authorization: Bearer` / `originator` / `version` / `chatgpt-account-id` 头 + `client_version` 查询参数，15s 超时，401 单独提示）；2 单测（目录解析、客户端身份常量）。
+  - 供应商对话框「拉取模型」：`active_tool == Codex` 且密钥为空时自动走 Codex OAuth 模型目录（读 `~/.codex/auth.json` 的 token + account_id）。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **452 通过/0 失败**。
