@@ -8776,13 +8776,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             .text_color(theme::text())
                             .child(crate::i18n::t(lang, "auth.title")),
                     )
-                    .child(self.help_button("help-accounts", "授权中心", "托管账号与本地凭据状态：OAuth 设备码登录、Claude 多账号切换、CodeBuddy / WorkBuddy 额度查询。", cx))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(theme::text_faint())
-                            .child(crate::i18n::t(lang, "auth.subtitle")),
-                    ),
+                    .child(self.help_button("help-accounts", "授权中心", "托管账号与本地凭据状态：OAuth 设备码登录、Claude 多账号切换、CodeBuddy / WorkBuddy 额度查询。", cx)),
             
             )
             .child(
@@ -15260,6 +15254,15 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                             .items_center()
                             .flex_wrap()
                             .gap(px(8.))
+                            .child(
+                                widgets::primary_button(("plugins-add-market", 0usize), "添加市场")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.plugin_view = 2;
+                                        this.plugins.status =
+                                            "在下方输入市场来源（URL / 本地路径 / 仓库）后点「安装 / 添加市场」".into();
+                                        cx.notify();
+                                    })),
+                            )
                             .when(tool != Tool::Mcode && tool != Tool::Pi && tool != Tool::Agy, |el| {
                                 el.child(
                                 widgets::ghost_button(("plugins-market-refresh", 0usize), "刷新市场")
