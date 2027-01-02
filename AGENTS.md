@@ -875,3 +875,7 @@
   - `ns-store::Store`：`backup_storage_buckets()`（遍历 `backups/` 一级目录统计文件数与字节数，按大小降序）、`prune_backups(older_than_days)`（删除早于 N 天的文件并清理空目录，保留 `skills/` 技能备份）；`BackupBucket { name, files, bytes }` + 单测 `backup_storage_buckets_and_prune`（构造手动/首写/技能备份、改 mtime 为 10 天前、断言只删旧文件且 skills 保留）。
   - 设置 → 数据「备份与环境」卡片新增「备份存储占用（N 组，合计 X）」分组明细 + 「清理 30 天前备份」按钮（`backup_status` 反馈）。
   - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **375 通过/0 失败**。
+
+- 2026-12-31（续106）：**用量「导出数据」对话框**（对比 cc-switch `UsageExportDialog.tsx`）。
+  - `SwitchApp` 新增 `usage_export_open`/`usage_export_format`（xlsx/csv）/`usage_export_scope`（range/all）；用量页头导出按钮改为单个「导出数据」打开 `render_usage_export_dialog`（520 宽：格式卡片 Excel/CSV + 范围卡片 当前日期范围/全部数据 + 取消/导出，选中金色描边）；`export_usage_from_dialog` 按范围过滤明细（`filter_usage_details_by_days`：days=0 不过滤，否则保留最近 N 天，含单测）后调用 `export_usage_xlsx_with`/`export_usage_csv_with`（原 `export_usage_xlsx`/`export_usage_csv` 重构为带明细参数版本）；Esc 关闭。
+  - 验证：`cargo check --workspace` 0 错误/0 项目警告；`cargo test --workspace` **376 通过/0 失败**。

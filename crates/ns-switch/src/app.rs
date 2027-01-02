@@ -497,6 +497,10 @@ pub struct SwitchApp {
     pub(crate) usage_chart_tools: std::collections::BTreeMap<String, bool>,
     /// 用量图表日期范围（天数；0 = 全部）。对齐 cc-switch UsageDateRangePicker。
     pub(crate) usage_range_days: usize,
+    /// 用量「导出数据」对话框：是否打开、格式（xlsx/csv）、范围（range/all）。
+    pub(crate) usage_export_open: bool,
+    pub(crate) usage_export_format: String,
+    pub(crate) usage_export_scope: String,
     /// M10 会话列表。
     pub(crate) sessions: Vec<ns_sessions::SessionMeta>,
     /// 会话页搜索输入。
@@ -779,6 +783,9 @@ impl SwitchApp {
             usage_daily_by_tool: Default::default(),
             usage_chart_tools: Default::default(),
             usage_range_days: 30,
+            usage_export_open: false,
+            usage_export_format: "xlsx".into(),
+            usage_export_scope: "range".into(),
             sessions: Vec::new(),
             session_search: cx.new(|cx| crate::text_field::TextField::new("搜索会话…", cx)),
             session_delete: None,
@@ -2316,8 +2323,12 @@ impl SwitchApp {
 
     /// 导出当前请求明细为 CSV（cc-switch 用量导出 CSV 形态）。
     /// 导出用量为 Excel（xlsx：请求明细/模型统计/每日趋势 三工作表）。
-    fn export_usage_xlsx(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) {
-        let details = self.usage_details.clone();
+    fn export_usage_xlsx_with(
+        &mut self,
+        details: Vec<ns_usage::RequestDetail>,
+        _: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
         let stats = self.session_stats.clone();
         if details.is_empty() && stats.is_empty() {
             self.status = "暂无可导出的用量数据（先刷新用量）".into();
@@ -2403,8 +2414,12 @@ impl SwitchApp {
         .detach();
     }
 
-    fn export_usage_csv(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) {
-        let details = self.usage_details.clone();
+    fn export_usage_csv_with(
+        &mut self,
+        details: Vec<ns_usage::RequestDetail>,
+        _: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
         if details.is_empty() {
             self.status = "暂无可导出的请求明细（先刷新用量）".into();
             self.status_tone = StatusTone::Error;
@@ -3103,6 +3118,214 @@ impl SwitchApp {
         .detach();
     }
 
+    /// 「导出数据」对话框：按所选格式与范围导出（范围 = 当前日期范围 / 全部）。
+    fn export_usage_from_dialog(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let format = self.usage_export_format.clone();
+        let details = if self.usage_export_scope == "all" {
+            self.usage_details.clone()
+        } else {
+            filter_usage_details_by_days(&self.usage_details, self.usage_range_days)
+        };
+        self.usage_export_open = false;
+        if format == "csv" {
+            self.export_usage_csv_with(details, window, cx);
+        } else {
+            self.export_usage_xlsx_with(details, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// 渲染用量「导出数据」对话框（对齐 cc-switch `UsageExportDialog`）。
+    fn render_usage_export_dialog(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let fmt_opt = |this: &Self, key: &str, title: &str, desc: &str, idx: usize, cx: &mut Context<Self>| {
+            let selected = this.usage_export_format == key;
+            let key = key.to_string();
+            div()
+                .id(("usage-export-fmt", idx))
+                .flex()
+                .items_start()
+                .gap(px(8.))
+                .p(px(10.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(if selected { theme::accent() } else { theme::stroke() })
+                .bg(if selected { theme::panel_a(0.6) } else { theme::panel_a(0.25) })
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.usage_export_format = key.clone();
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme::text())
+                        .child(title.to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(theme::text_faint())
+                        .child(desc.to_string()),
+                )
+        };
+        let scope_opt = |this: &Self, key: &str, title: &str, desc: &str, idx: usize, cx: &mut Context<Self>| {
+            let selected = this.usage_export_scope == key;
+            let key = key.to_string();
+            div()
+                .id(("usage-export-scope", idx))
+                .flex()
+                .items_start()
+                .gap(px(8.))
+                .p(px(10.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(if selected { theme::accent() } else { theme::stroke() })
+                .bg(if selected { theme::panel_a(0.6) } else { theme::panel_a(0.25) })
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.usage_export_scope = key.clone();
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(theme::text())
+                        .child(title.to_string()),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(theme::text_faint())
+                        .child(desc.to_string()),
+                )
+        };
+        let range_desc = if self.usage_range_days == 0 {
+            "当前全部时间范围".to_string()
+        } else {
+            format!("近 {} 日（当前日期范围）", self.usage_range_days)
+        };
+        div()
+            .id("usage-export-dialog")
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::alpha(0x000000, 0.55))
+            .child(
+                div()
+                    .w(px(520.))
+                    .rounded(px(12.))
+                    .bg(theme::panel())
+                    .border_1()
+                    .border_color(theme::stroke_a(0.25))
+                    .shadow_lg()
+                    .p(px(24.))
+                    .flex_col()
+                    .gap(px(14.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child("导出数据"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .child("选择导出格式与数据范围，保存位置由系统对话框选择。"),
+                    )
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_faint())
+                                    .child("格式"),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(8.))
+                                    .child(fmt_opt(
+                                        self,
+                                        "xlsx",
+                                        "Excel（.xlsx）",
+                                        "请求明细 / 模型统计 / 趋势 / 代理日志等多工作表",
+                                        0,
+                                        cx,
+                                    ))
+                                    .child(fmt_opt(
+                                        self,
+                                        "csv",
+                                        "CSV（.csv）",
+                                        "仅请求明细表，通用文本格式",
+                                        1,
+                                        cx,
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(theme::text_faint())
+                                    .child("范围"),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap(px(8.))
+                                    .child(scope_opt(
+                                        self,
+                                        "range",
+                                        "当前日期范围",
+                                        &range_desc,
+                                        0,
+                                        cx,
+                                    ))
+                                    .child(scope_opt(
+                                        self,
+                                        "all",
+                                        "全部数据",
+                                        "忽略日期筛选，导出所有已扫描数据",
+                                        1,
+                                        cx,
+                                    )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                widgets::ghost_button("usage-export-cancel", "取消").on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        this.usage_export_open = false;
+                                        cx.notify();
+                                    }),
+                                ),
+                            )
+                            .child(
+                                widgets::primary_button("usage-export-run", "导出").on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.export_usage_from_dialog(window, cx);
+                                    }),
+                                ),
+                            ),
+                    ),
+            )
+    }
+
     /// 从定价表单添加/覆盖自定义模型定价。
     fn add_custom_price(&mut self, cx: &mut Context<Self>) {
         let model = self.price_model.read(cx).text().trim().to_string();
@@ -3407,16 +3630,10 @@ impl SwitchApp {
                             ),
                     )
                     .child(
-                        widgets::ghost_button(("usage-export-csv", 0usize), "导出 CSV").on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.export_usage_csv(window, cx);
-                            }),
-                        ),
-                    )
-                    .child(
-                        widgets::ghost_button(("usage-export-xlsx", 0usize), "导出 Excel").on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.export_usage_xlsx(window, cx);
+                        widgets::ghost_button(("usage-export-open", 0usize), "导出数据").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.usage_export_open = true;
+                                cx.notify();
                             }),
                         ),
                     )
@@ -4781,6 +4998,8 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             self.mcp.sync_targets_open = None;
         } else if self.mcp.dialog_open {
             self.mcp.dialog_open = false;
+        } else if self.usage_export_open {
+            self.usage_export_open = false;
         } else if self.skills.backup_open {
             self.skills.backup_open = false;
         } else if self.prompts.copy_open {
@@ -14211,6 +14430,11 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             } else {
                 div().into_any_element()
             })
+            .child(if self.usage_export_open {
+                self.render_usage_export_dialog(cx).into_any_element()
+            } else {
+                div().into_any_element()
+            })
             .child(if self.skills.confirm_close {
                 self.render_skill_confirm_close(cx).into_any_element()
             } else {
@@ -18279,6 +18503,26 @@ impl Render for SwitchApp {
 }
 }
 
+/// 按日期范围过滤请求明细（`days == 0` = 不过滤；否则保留最近 `days` 天）。
+fn filter_usage_details_by_days(
+    details: &[ns_usage::RequestDetail],
+    days: usize,
+) -> Vec<ns_usage::RequestDetail> {
+    if days == 0 {
+        return details.to_vec();
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let cutoff = now_ms.saturating_sub(days as u64 * 86_400_000);
+    details
+        .iter()
+        .filter(|d| d.ts_ms >= cutoff)
+        .cloned()
+        .collect()
+}
+
 /// 计算某供应商用量的节奏徽标（文案 + 颜色）：宽裕/正常玉色、偏快金色、极快朱色。
 /// 无周期/重置/已用完/无总量时返回 None。
 fn quota_pace_badge(provider_name: &str, u: &ns_usage::Usage) -> Option<(String, gpui::Hsla)> {
@@ -18500,7 +18744,7 @@ fn icon_glyph(icon_id: &str, fallback: char) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{cache_hit_rate, format_tokens, icon_glyph, is_coding_plan, quota_pace_badge};
+    use super::{cache_hit_rate, filter_usage_details_by_days, format_tokens, icon_glyph, is_coding_plan, quota_pace_badge};
 
     #[test]
     fn coding_plan_detection() {
@@ -18570,5 +18814,27 @@ mod tests {
             ..u
         };
         assert!(quota_pace_badge("火山 Coding Plan", &u3).is_none());
+    }
+
+    #[test]
+    fn filter_usage_details_by_days_keeps_recent() {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap();
+        let mk = |ts_ms: u64| ns_usage::RequestDetail {
+            ts_ms,
+            tool: "claude".into(),
+            model: "m".into(),
+            input_tokens: 0,
+            output_tokens: 0,
+        };
+        let details = vec![
+            mk(now_ms - 2 * 86_400_000),
+            mk(now_ms - 10 * 86_400_000),
+        ];
+        assert_eq!(filter_usage_details_by_days(&details, 7).len(), 1);
+        assert_eq!(filter_usage_details_by_days(&details, 0).len(), 2);
+        assert_eq!(filter_usage_details_by_days(&details, 30).len(), 2);
     }
 }
