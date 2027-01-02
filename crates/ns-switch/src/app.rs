@@ -21071,6 +21071,13 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
             })
             .count();
         let menu_open = self.open_menu.as_deref() == Some("apps-more");
+        // 页头「?」帮助（在 row 闭包借用 cx 之前构造）。
+        let help_apps = self.help_button(
+            "help-apps",
+            "应用",
+            "已安装与未安装的 CLI 工具：检测版本、安装/升级、启用/隐藏/禁用，⋯ 菜单里有工具管理、项目快照、工具配置与通用供应商。",
+            cx,
+        );
         let row = |tool: Tool, idx: usize, last: bool| -> gpui::AnyElement {
             let probe = probe_of(tool);
             let state = {
@@ -21328,6 +21335,7 @@ fn deeplink_summary(action: &crate::deeplink::DeepLinkAction) -> String {
                                     .text_color(theme::text())
                                     .child("应用"),
                             )
+                            .child(help_apps)
                             .child(
                                 div()
                                     .size(px(16.))
